@@ -6,8 +6,10 @@ add_library(nds_raven_core STATIC
     src/cartridge/save_memory.cpp
     src/gpu/affine_background.cpp
     src/gpu/compositor.cpp
+    src/gpu/geometry/clipper.cpp
     src/gpu/geometry/geometry_engine.cpp
     src/gpu/geometry/matrix_unit.cpp
+    src/gpu/geometry/polygon_assembler.cpp
     src/gpu/engine2d.cpp
     src/gpu/object_renderer.cpp
     src/machine/direct_boot.cpp
@@ -55,6 +57,12 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_geometry_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_geometry_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_geometry COMMAND nds_raven_geometry_tests)
+
+    # Des sommets aux polygones : découpage, faces, viewport, RAM des polygones.
+    add_executable(nds_raven_polygons_tests tests/nds_polygon_test.cpp)
+    target_include_directories(nds_raven_polygons_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_polygons_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_polygons COMMAND nds_raven_polygons_tests)
 endif()
 
 # Homebrew de démonstration, écrit pour RavenCore : il faut Clang et ld.lld

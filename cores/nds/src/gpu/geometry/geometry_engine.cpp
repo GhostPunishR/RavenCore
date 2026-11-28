@@ -84,6 +84,7 @@ void GeometryEngine::on_vblank(Cycles now) {
     run(now);
     if (!waiting_vblank_) return;
     waiting_vblank_ = false;
+    assembler_.swap(swap_parameters_);
     executing_ = swap_buffers;
     busy_until_ = now + swap_after_vblank;
 }
@@ -104,15 +105,33 @@ void GeometryEngine::execute(std::uint8_t command, const std::array<std::uint32_
     case 0x1a: matrices_.multiply(from_3x3(p), false); break;
     case 0x1b: matrices_.multiply(scale(p), true); break;
     case 0x1c: matrices_.multiply(translation(p), false); break;
+    case 0x20: assembler_.set_color(p[0]); break;
+    case 0x22: assembler_.set_texcoord(p[0], matrices_.texture()); break;
+    case 0x23:
+    case 0x24:
+    case 0x25:
+    case 0x26:
+    case 0x27:
+    case 0x28: assembler_.vertex(command, p[0], p[1], matrices_.clip(), matrices_.texture()); break;
+    case 0x29: assembler_.set_polygon_attributes(p[0]); break;
+    case 0x2a: assembler_.set_texture(p[0]); break;
+    case 0x2b: assembler_.set_palette(p[0]); break;
+    case 0x40: assembler_.begin(p[0]); break;
+    case 0x60: assembler_.set_viewport(p[0]); break;
     case swap_buffers:
         waiting_vblank_ = true;
+        swap_parameters_ = p[0];
         busy_until_ = time_;
         break;
     case 0x70: box_result_ = true; break;
-    case 0x71:  // POS_TEST : (x, y, z, 1) × matrice de découpage
-        position_result_ = transform({sign_extend(p[0], 16), sign_extend(p[0] >> 16U, 16), sign_extend(p[1], 16), one},
-                                     matrices_.clip());
+    case 0x71: {  // POS_TEST : (x, y, z, 1) × matrice de découpage ; remplace le dernier sommet
+        const auto x = sign_extend(p[0], 16);
+        const auto y = sign_extend(p[0] >> 16U, 16);
+        const auto z = sign_extend(p[1], 16);
+        position_result_ = transform({x, y, z, one}, matrices_.clip());
+        assembler_.set_position(x, y, z);
         break;
+    }
     case 0x72: {  // VEC_TEST : (x, y, z, 0) × matrice des vecteurs ; 4 bits de signe, 12 de fraction
         const auto x = sign_extend(p[0], 10) * 8;
         const auto y = sign_extend(p[0] >> 10U, 10) * 8;
@@ -139,7 +158,11 @@ Cycles GeometryEngine::write(std::uint32_t offset, std::uint32_t value, std::uin
         irq_mode_ = ((irq_mode_ & ~mask) | (value & mask)) & 0xc000'0000U;
         return now;
     }
-    if (offset >= 0x200) return now;  // DISP_1DOT_DEPTH, résultats : pas d'écriture
+    if (offset == 0x210) {  // DISP_1DOT_DEPTH, hors du FIFO
+        if ((mask & 0x7fffU) != 0) assembler_.set_one_dot_depth(value);
+        return now;
+    }
+    if (offset >= 0x200) return now;  // résultats : pas d'écriture
     // Le FIFO plein bloque le CPU jusqu'à ce qu'une commande le libère.
     auto resume = now;
     while (fifo_.full() && busy_until_ > time_) {
@@ -155,7 +178,7 @@ Cycles GeometryEngine::write(std::uint32_t offset, std::uint32_t value, std::uin
 std::uint32_t GeometryEngine::read(std::uint32_t offset, Cycles now) {
     run(now);
     if (offset == 0x200) return status();
-    if (offset == 0x204) return 0;  // RAM_COUNT : pas encore de polygones
+    if (offset == 0x204) return assembler_.building().count();  // RAM_COUNT
     if (offset >= 0x220 && offset < 0x230) return static_cast<std::uint32_t>(position_result_[(offset - 0x220) / 4]);
     if (offset >= 0x230 && offset < 0x236) {
         const auto index = (offset - 0x230) / 2;

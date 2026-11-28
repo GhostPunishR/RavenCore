@@ -2,6 +2,7 @@
 
 #include "gpu/geometry/command_fifo.hpp"
 #include "gpu/geometry/matrix_unit.hpp"
+#include "gpu/geometry/polygon_assembler.hpp"
 #include "machine/scheduler.hpp"
 
 #include <array>
@@ -26,9 +27,11 @@
 // - POS_TEST et VEC_TEST rendent leurs résultats (0x04000620, 0x04000630) ;
 //   CLIPMTX_RESULT et VECMTX_RESULT (0x04000640, 0x04000680) relisent les
 //   matrices.
-// Les commandes de sommets, de polygones, de textures et de lumières, et
-// VIEWPORT, prennent leurs paramètres et leur durée, sans effet encore.
-// BOX_TEST répond « dedans » : le découpage n'existe pas encore.
+// - sommets et polygones : polygon_assembler.hpp ; RAM_COUNT (0x04000604)
+//   compte le jeu en cours de remplissage, SWAP_BUFFERS l'échange au V-Blank ;
+//   DISP_1DOT_DEPTH (0x04000610) s'applique tout de suite, sans le FIFO.
+// NORMAL, les matériaux et les lumières prennent leurs paramètres et leur
+// durée, sans effet encore. BOX_TEST répond « dedans ».
 namespace ravenemu::nds::geometry {
 
 class GeometryEngine {
@@ -48,6 +51,10 @@ public:
     [[nodiscard]] bool wants_dma() const noexcept { return fifo_.fifo_count() < CommandFifo::fifo_capacity / 2; }
 
     [[nodiscard]] const MatrixUnit& matrices() const noexcept { return matrices_; }
+    [[nodiscard]] const PolygonAssembler& polygons() const noexcept { return assembler_; }
+    // DISP3DCNT bit 13 : RAM des polygones ou des sommets pleine.
+    [[nodiscard]] bool overflow() const noexcept { return assembler_.overflow(); }
+    void acknowledge_overflow() noexcept { assembler_.acknowledge_overflow(); }
     [[nodiscard]] std::uint32_t status() const noexcept;
 
 private:
@@ -59,6 +66,8 @@ private:
     CommandFifo fifo_;
     PackedCommands packed_;
     MatrixUnit matrices_;
+    PolygonAssembler assembler_;
+    std::uint32_t swap_parameters_{};
     Cycles time_{};
     Cycles busy_until_{};
     std::uint8_t executing_{};

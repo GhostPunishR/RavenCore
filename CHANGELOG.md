@@ -174,11 +174,23 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - quatre modes de matrice, et les piles de projection, de coordonnées, de directions et de texture, avec leurs erreurs (`gpu/geometry/matrix_unit.cpp`) ;
   - GXSTAT : tests, piles, FIFO, moteur occupé, et l'IRQ 21 du FIFO, tenue tant que sa condition est vraie. Le registre relit aussi CLIPMTX_RESULT et VECMTX_RESULT ; POS_TEST et VEC_TEST rendent leurs résultats ;
   - DMA de géométrie (mode 7) : jusqu'à 112 mots à la fois, chaque fois que le FIFO passe sous la moitié ;
-  - pas encore : l'effet des commandes de sommets, de polygones, de textures et de lumières, et de VIEWPORT, qui prennent déjà leurs paramètres et leur durée. BOX_TEST répond « dedans », faute de découpage. Le rendu viendra ensuite.
+  - pas encore : l'éclairage (NORMAL, matériaux, lumières), qui prend déjà ses paramètres et sa durée. BOX_TEST répond « dedans ». Le rendu viendra ensuite.
 - `run_dma` peut s'arrêter après un nombre d'unités, le canal restant actif jusqu'à la dernière.
 - Tests :
   - `nds_raven_geometry` (nouveau fichier) : produits et arrondis, ordre C = M × C, modes, chargements 4 × 3, piles et leurs erreurs, commandes groupées et invalides, PIPE et FIFO, durées, IRQ, SWAP_BUFFERS, POS_TEST, VEC_TEST et son débordement ;
   - `nds_raven_machine` : IRQ 21 tenue malgré l'acquittement, CPU arrêté devant le FIFO plein, SWAP_BUFFERS libéré au V-Blank, DMA de géométrie par blocs de 112 mots.
+- **Cœur NDS, 3D : sommets et polygones** (GBATEK, « DS 3D Polygon Attributes », « DS 3D Polygon Definitions by Vertices », « DS 3D Texture Attributes », « DS 3D Texture Coordinates », « DS 3D Display Control », « DS 3D Status ») :
+  - sommets : COLOR (5 bits étendus à 6), TEXCOORD, VTX_16, VTX_10, VTX_XY, VTX_XZ, VTX_YZ et VTX_DIFF. POS_TEST remplace le dernier sommet ;
+  - coordonnées de texture : modes 0, 1 (au TEXCOORD) et 3 (au VTX), sur 16 bits. Le mode 2 attend l'éclairage ;
+  - BEGIN_VTXS et POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE. Triangles et quadrilatères séparés ou en bandes : une bande de triangles sur deux est retournée, et les quadrilatères en bande se lisent v0, v1, v3, v2 ;
+  - découpage contre les six faces du volume de vue (`gpu/geometry/clipper.cpp`), attributs interpolés. Un polygone qui coupe le plan lointain est caché sans POLYGON_ATTR bit 12 ;
+  - faces avant et arrière d'après l'aire à l'écran, cachées par les bits 6 et 7 ; les segments sont toujours gardés. Polygones d'un point au-delà de DISP_1DOT_DEPTH ;
+  - viewport, (0, 0) en bas à gauche ;
+  - RAM des polygones et des sommets (`gpu/geometry/polygon_ram.hpp`) : 2048 polygones, 6144 sommets, sommets partagés dans les bandes sans découpage. Le jeu est échangé au SWAP_BUFFERS, avec ses deux bits. RAM_COUNT, et DISP3DCNT bit 13 en cas de débordement ;
+  - choix de RavenCore, faute de détail dans GBATEK : l'ordre des faces et l'arrondi du découpage, le test de face, et les polygones cachés par leur face laissés hors de la RAM.
+- Tests :
+  - `nds_raven_polygons` (nouveau fichier) : triangles, formats des sommets, faces, segments, bandes et partage des sommets, découpage sur chaque bord, plans lointain et proche, viewport, polygones d'un point, coordonnées de texture, échange, RAM pleine ;
+  - `nds_raven_machine` : débordement par le bus de l'ARM9, relu puis acquitté dans DISP3DCNT.
 
 ### Modifié
 
