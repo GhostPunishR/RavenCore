@@ -8,6 +8,7 @@ add_library(nds_raven_core STATIC
     src/gpu/compositor.cpp
     src/gpu/geometry/clipper.cpp
     src/gpu/geometry/geometry_engine.cpp
+    src/gpu/geometry/lighting.cpp
     src/gpu/geometry/matrix_unit.cpp
     src/gpu/geometry/polygon_assembler.cpp
     src/gpu/engine2d.cpp
@@ -63,6 +64,12 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_polygons_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_polygons_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_polygons COMMAND nds_raven_polygons_tests)
+
+    # Éclairage : NORMAL, matériaux, lumières, brillance.
+    add_executable(nds_raven_lighting_tests tests/nds_lighting_test.cpp)
+    target_include_directories(nds_raven_lighting_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_lighting_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_lighting COMMAND nds_raven_lighting_tests)
 endif()
 
 # Homebrew de démonstration, écrit pour RavenCore : il faut Clang et ld.lld

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/geometry/command_fifo.hpp"
+#include "gpu/geometry/lighting.hpp"
 #include "gpu/geometry/matrix_unit.hpp"
 #include "gpu/geometry/polygon_assembler.hpp"
 #include "machine/scheduler.hpp"
@@ -30,8 +31,10 @@
 // - sommets et polygones : polygon_assembler.hpp ; RAM_COUNT (0x04000604)
 //   compte le jeu en cours de remplissage, SWAP_BUFFERS l'échange au V-Blank ;
 //   DISP_1DOT_DEPTH (0x04000610) s'applique tout de suite, sans le FIFO.
-// NORMAL, les matériaux et les lumières prennent leurs paramètres et leur
-// durée, sans effet encore. BOX_TEST répond « dedans ».
+// - éclairage : lighting.hpp. NORMAL dure 9 cycles, plus un par lumière
+//   active au-delà de la première (GBATEK : 9 à 12 cycles selon le nombre
+//   de lumières, sans la table exacte).
+// BOX_TEST répond « dedans ».
 namespace ravenemu::nds::geometry {
 
 class GeometryEngine {
@@ -52,6 +55,7 @@ public:
 
     [[nodiscard]] const MatrixUnit& matrices() const noexcept { return matrices_; }
     [[nodiscard]] const PolygonAssembler& polygons() const noexcept { return assembler_; }
+    [[nodiscard]] const Lighting& lighting() const noexcept { return lighting_; }
     // DISP3DCNT bit 13 : RAM des polygones ou des sommets pleine.
     [[nodiscard]] bool overflow() const noexcept { return assembler_.overflow(); }
     void acknowledge_overflow() noexcept { assembler_.acknowledge_overflow(); }
@@ -67,6 +71,7 @@ private:
     PackedCommands packed_;
     MatrixUnit matrices_;
     PolygonAssembler assembler_;
+    Lighting lighting_;
     std::uint32_t swap_parameters_{};
     Cycles time_{};
     Cycles busy_until_{};

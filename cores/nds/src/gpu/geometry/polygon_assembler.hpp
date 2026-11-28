@@ -15,8 +15,8 @@
 //   VTX_10, VTX_XY, VTX_XZ, VTX_YZ, VTX_DIFF (÷ 8 vers 12 bits de fraction) ;
 //   POS_TEST remplace aussi les coordonnées du dernier sommet ;
 // - texture : modes 0 (S, T), 1 (S, T, 1/16, 1/16 × matrice de texture, au
-//   TEXCOORD) et 3 (sommet × matrice, au VTX), résultat sur 16 bits. Le mode
-//   2 (normale) attend l'éclairage ;
+//   TEXCOORD), 2 (normale × matrice, au NORMAL) et 3 (sommet × matrice, au
+//   VTX), résultat sur 16 bits ;
 // - BEGIN_VTXS choisit triangles, quadrilatères, bandes de triangles ou de
 //   quadrilatères, et applique POLYGON_ATTR ; END_VTXS n'a pas d'effet. Un
 //   VTX hors d'une liste est ignoré ;
@@ -42,6 +42,11 @@ class PolygonAssembler {
 public:
     void set_color(std::uint32_t parameter) noexcept;
     void set_texcoord(std::uint32_t parameter, const Matrix& texture) noexcept;
+    // NORMAL en mode 2 : (Nx, Ny, Nz, 1,0) × matrice, la dernière ligne
+    // remplacée par S et T.
+    void set_normal_texcoord(std::uint32_t parameter, const Matrix& texture) noexcept;
+    // Lumières actives : POLYGON_ATTR bits 0-3 du dernier BEGIN_VTXS.
+    [[nodiscard]] unsigned enabled_lights() const noexcept { return attributes_ & 15U; }
     void set_polygon_attributes(std::uint32_t parameter) noexcept { pending_attributes_ = parameter; }
     void set_texture(std::uint32_t parameter) noexcept { texture_ = parameter; }
     void set_palette(std::uint32_t parameter) noexcept { palette_ = parameter & 0x1fffU; }

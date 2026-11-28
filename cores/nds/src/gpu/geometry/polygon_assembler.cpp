@@ -39,6 +39,16 @@ void PolygonAssembler::set_texcoord(std::uint32_t parameter, const Matrix& m) no
     }
 }
 
+void PolygonAssembler::set_normal_texcoord(std::uint32_t parameter, const Matrix& m) noexcept {
+    if ((texture_ >> 30U) != 2) return;
+    // Normale sur 9 bits de fraction × matrice (12) : 21 bits, ramenés à 4.
+    const std::int64_t x = sign_extend(parameter, 10);
+    const std::int64_t y = sign_extend(parameter >> 10U, 10);
+    const std::int64_t z = sign_extend(parameter >> 20U, 10);
+    const auto product = [&](unsigned column) { return (x * m[column] + y * m[4 + column] + z * m[8 + column]) >> 17; };
+    texture_coordinates_ = {wrap16(product(0) + texcoord_[0]), wrap16(product(1) + texcoord_[1])};
+}
+
 void PolygonAssembler::begin(std::uint32_t parameter) noexcept {
     in_list_ = true;
     primitive_ = parameter & 3U;

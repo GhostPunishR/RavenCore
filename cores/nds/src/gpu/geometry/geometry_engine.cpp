@@ -1,6 +1,7 @@
 #include "gpu/geometry/geometry_engine.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <span>
 
 namespace ravenemu::nds::geometry {
@@ -53,6 +54,10 @@ constexpr std::int32_t sign_extend(std::uint32_t value, unsigned bits) noexcept 
 } // namespace
 
 Cycles GeometryEngine::duration(std::uint8_t command) const noexcept {
+    if (command == 0x21) {  // NORMAL : un cycle par lumière active au-delà de la première
+        const auto lights = static_cast<Cycles>(std::popcount(assembler_.enabled_lights()));
+        return base_duration(command) + (lights > 1 ? lights - 1 : 0);
+    }
     const auto extra = matrices_.mode() == 2 && (command == 0x18 || command == 0x19 || command == 0x1a || command == 0x1c);
     return base_duration(command) + (extra ? 30U : 0U);
 }
@@ -106,6 +111,20 @@ void GeometryEngine::execute(std::uint8_t command, const std::array<std::uint32_
     case 0x1b: matrices_.multiply(scale(p), true); break;
     case 0x1c: matrices_.multiply(translation(p), false); break;
     case 0x20: assembler_.set_color(p[0]); break;
+    case 0x21:  // NORMAL : texture en mode 2, puis couleur éclairée
+        assembler_.set_normal_texcoord(p[0], matrices_.texture());
+        assembler_.set_color(lighting_.normal(p[0], matrices_.vector(), assembler_.enabled_lights()));
+        break;
+    case 0x30:  // DIF_AMB ; bit 15 : la couleur diffuse devient celle du sommet
+        lighting_.set_material0(p[0]);
+        if ((p[0] & 0x8000U) != 0) assembler_.set_color(p[0]);
+        break;
+    case 0x31: lighting_.set_material1(p[0]); break;
+    case 0x32: lighting_.set_light_vector(p[0], matrices_.vector()); break;
+    case 0x33: lighting_.set_light_color(p[0]); break;
+    case 0x34:
+        for (unsigned index = 0; index < 32; ++index) lighting_.set_shininess(index, p[index]);
+        break;
     case 0x22: assembler_.set_texcoord(p[0], matrices_.texture()); break;
     case 0x23:
     case 0x24:
