@@ -68,6 +68,9 @@ std::uint32_t Bus9::io_word(std::uint32_t address) {
     if (offset >= 0x2b0 && offset < 0x2c0) return hw.square_root.read(offset, now);
     if (offset >= 0x1a0 && offset < 0x1c0) return hw.card_arm7() ? 0U : hw.card.read(offset - 0x1a0, now);
     if (offset == 0x068) return 0;  // DISP_MMEM_FIFO : en écriture seule
+    if (offset == 0x060) {  // DISP3DCNT : bit 13, RAM des polygones pleine
+        return (hw.engine_a.read(offset) & ~0x2000U) | (hw.geometry.overflow() ? 0x2000U : 0U);
+    }
     if (offset >= 0x400 && offset < 0x6a4) return hw.geometry.read(offset - 0x400, now);
     if (offset != 0x004 && offset < 0x070) return hw.engine_a.read(offset);
     switch (offset) {
@@ -114,6 +117,7 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
     // DISP_MMEM_FIFO, en mots de 32 bits ; une écriture plus étroite pousse
     // un mot complété de zéros.
     if (offset == 0x068) return hw.main_memory_display.push(value & mask);
+    if (offset == 0x060 && (value & mask & 0x2000U) != 0) hw.geometry.acknowledge_overflow();  // écrire 1 l'acquitte
     if (offset != 0x004 && offset < 0x070) return hw.engine_a.write(offset, value, mask);
     if (offset >= 0x100 && offset < 0x110) return hw.timers9.write(offset - 0x100, value, mask, now);
     if (offset >= 0x400 && offset < 0x6a4) {

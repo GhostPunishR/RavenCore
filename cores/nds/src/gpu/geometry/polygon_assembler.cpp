@@ -1,0 +1,205 @@
+#include "gpu/geometry/polygon_assembler.hpp"
+
+#include <algorithm>
+
+namespace ravenemu::nds::geometry {
+
+namespace {
+
+constexpr unsigned separate_triangles = 0;
+constexpr unsigned separate_quads = 1;
+constexpr unsigned triangle_strip = 2;
+
+constexpr std::int32_t sign_extend(std::uint32_t value, unsigned bits) noexcept {
+    const auto shift = 32U - bits;
+    return static_cast<std::int32_t>(value << shift) >> shift;
+}
+
+constexpr std::uint8_t expand_color(std::uint32_t five) noexcept { return static_cast<std::uint8_t>(five * 2 + (five + 31) / 32); }
+
+constexpr std::int16_t wrap16(std::int64_t value) noexcept { return static_cast<std::int16_t>(static_cast<std::uint16_t>(value & 0xffff)); }
+
+} // namespace
+
+void PolygonAssembler::set_color(std::uint32_t parameter) noexcept {
+    color_ = {expand_color(parameter & 31U), expand_color((parameter >> 5U) & 31U), expand_color((parameter >> 10U) & 31U)};
+}
+
+void PolygonAssembler::set_texcoord(std::uint32_t parameter, const Matrix& m) noexcept {
+    texcoord_ = {static_cast<std::int16_t>(parameter & 0xffffU), static_cast<std::int16_t>(parameter >> 16U)};
+    switch (texture_ >> 30U) {
+    case 0: texture_coordinates_ = texcoord_; break;
+    case 1: {  // (S, T, 1/16, 1/16) × matrice : 4 + 12 bits de fraction, ramenés à 4
+        const std::int64_t s = texcoord_[0];
+        const std::int64_t t = texcoord_[1];
+        texture_coordinates_ = {wrap16((s * m[0] + t * m[4] + m[8] + m[12]) >> 12), wrap16((s * m[1] + t * m[5] + m[9] + m[13]) >> 12)};
+        break;
+    }
+    default: break;  // modes 2 et 3 : au NORMAL et au VTX
+    }
+}
+
+void PolygonAssembler::begin(std::uint32_t parameter) noexcept {
+    in_list_ = true;
+    primitive_ = parameter & 3U;
+    attributes_ = pending_attributes_;
+    pending_.clear();
+    strip_polygons_ = 0;
+    previous_stored_whole_ = false;
+}
+
+void PolygonAssembler::vertex(unsigned command, std::uint32_t first, std::uint32_t second, const Matrix& clip, const Matrix& texture) {
+    auto& [x, y, z] = position_;
+    const auto low = static_cast<std::int32_t>(static_cast<std::int16_t>(first & 0xffffU));
+    const auto high = static_cast<std::int32_t>(static_cast<std::int16_t>(first >> 16U));
+    switch (command) {
+    case 0x23:  // VTX_16
+        x = low;
+        y = high;
+        z = static_cast<std::int16_t>(second & 0xffffU);
+        break;
+    case 0x24:  // VTX_10 : 6 bits de fraction
+        x = sign_extend(first, 10) * 64;
+        y = sign_extend(first >> 10U, 10) * 64;
+        z = sign_extend(first >> 20U, 10) * 64;
+        break;
+    case 0x25:  // VTX_XY
+        x = low;
+        y = high;
+        break;
+    case 0x26:  // VTX_XZ
+        x = low;
+        z = high;
+        break;
+    case 0x27:  // VTX_YZ
+        y = low;
+        z = high;
+        break;
+    default:  // VTX_DIFF : 9 bits de fraction ÷ 8, soit des unités de 12 bits
+        x = wrap16(std::int64_t{x} + sign_extend(first, 10));
+        y = wrap16(std::int64_t{y} + sign_extend(first >> 10U, 10));
+        z = wrap16(std::int64_t{z} + sign_extend(first >> 20U, 10));
+        break;
+    }
+    if (!in_list_) return;
+    add_vertex(clip, texture);
+}
+
+void PolygonAssembler::add_vertex(const Matrix& clip, const Matrix& m) {
+    const auto [x, y, z] = position_;
+    if ((texture_ >> 30U) == 3) {  // sommet × matrice (24 bits de fraction) + S, T (4 bits)
+        const auto product = [&](unsigned column) {
+            return (std::int64_t{x} * m[column] + std::int64_t{y} * m[4 + column] + std::int64_t{z} * m[8 + column]) >> 20;
+        };
+        texture_coordinates_ = {wrap16(product(0) + texcoord_[0]), wrap16(product(1) + texcoord_[1])};
+    }
+    const auto position = transform({x, y, z, one}, clip);
+    ClipVertex vertex;
+    for (unsigned index = 0; index < 4; ++index) vertex.position[index] = position[index];
+    for (unsigned index = 0; index < 3; ++index) vertex.color[index] = color_[index];
+    vertex.texture = {texture_coordinates_[0], texture_coordinates_[1]};
+    pending_.push_back(vertex);
+
+    switch (primitive_) {
+    case separate_triangles:
+    case separate_quads:
+        if (pending_.size() < (primitive_ == separate_triangles ? 3U : 4U)) return;
+        complete(pending_, false, 0);
+        pending_.clear();
+        return;
+    case triangle_strip:
+        if (pending_.size() < 3) return;
+        complete(pending_, (strip_polygons_ & 1U) != 0, strip_polygons_ > 0 ? 2 : 0);
+        pending_.erase(pending_.begin());
+        break;
+    default:  // bande de quadrilatères : v0, v1, v3, v2
+        if (pending_.size() < 4) return;
+        complete({pending_[0], pending_[1], pending_[3], pending_[2]}, false, strip_polygons_ > 0 ? 2 : 0);
+        pending_.erase(pending_.begin(), pending_.begin() + 2);
+        break;
+    }
+    ++strip_polygons_;
+}
+
+Vertex PolygonAssembler::to_vertex(const ClipVertex& source) const noexcept {
+    Vertex vertex;
+    for (unsigned index = 0; index < 4; ++index) vertex.clip[index] = static_cast<std::int32_t>(source.position[index]);
+    const std::int64_t x1 = viewport_ & 0xffU;
+    const std::int64_t y1 = (viewport_ >> 8U) & 0xffU;
+    const std::int64_t width = static_cast<std::int64_t>((viewport_ >> 16U) & 0xffU) - x1 + 1;
+    const std::int64_t height = static_cast<std::int64_t>(viewport_ >> 24U) - y1 + 1;
+    const auto w = source.position[3];
+    vertex.screen_x = static_cast<std::int32_t>(w == 0 ? x1 : (source.position[0] + w) * width / (2 * w) + x1);
+    vertex.screen_y = static_cast<std::int32_t>(w == 0 ? y1 : (source.position[1] + w) * height / (2 * w) + y1);
+    for (unsigned index = 0; index < 3; ++index) vertex.color[index] = static_cast<std::uint8_t>(source.color[index]);
+    vertex.s = static_cast<std::int16_t>(source.texture[0]);
+    vertex.t = static_cast<std::int16_t>(source.texture[1]);
+    return vertex;
+}
+
+bool PolygonAssembler::hidden_one_dot(const std::vector<Vertex>& vertices) const noexcept {
+    if ((attributes_ & 0x2000U) != 0) return false;
+    const auto& first = vertices.front();
+    const auto one_point = std::all_of(vertices.begin(), vertices.end(), [&](const Vertex& vertex) {
+        return vertex.screen_x == first.screen_x && vertex.screen_y == first.screen_y;
+    });
+    // W sur 12 bits de fraction, DISP_1DOT_DEPTH sur 3 : visible si un sommet est assez proche.
+    const auto far = std::all_of(vertices.begin(), vertices.end(),
+                                 [&](const Vertex& vertex) { return vertex.clip[3] > std::int32_t(one_dot_depth_ << 9U); });
+    return one_point && far;
+}
+
+void PolygonAssembler::complete(const std::vector<ClipVertex>& polygon, bool flip, std::size_t shared) {
+    const auto stored_before = previous_stored_whole_;
+    previous_stored_whole_ = false;
+    const auto result = clip_polygon(polygon);
+    if (result.vertices.empty() || (result.crosses_far && (attributes_ & 0x1000U) == 0)) return;
+    std::vector<Vertex> vertices;
+    for (const auto& vertex : result.vertices) vertices.push_back(to_vertex(vertex));
+    // Aire signée à l'écran (y vers le haut) : positive dans le sens inverse
+    // des aiguilles d'une montre, la face avant ; nulle pour un segment.
+    std::int64_t area = 0;
+    for (std::size_t index = 0; index < vertices.size(); ++index) {
+        const auto& a = vertices[index];
+        const auto& b = vertices[(index + 1) % vertices.size()];
+        area += std::int64_t{a.screen_x} * b.screen_y - std::int64_t{b.screen_x} * a.screen_y;
+    }
+    const auto back = (area < 0) != flip && area != 0;
+    if (area != 0 && (attributes_ & (back ? 0x40U : 0x80U)) == 0) return;
+    if (hidden_one_dot(vertices)) return;
+
+    const auto reuse = shared > 0 && stored_before && !result.clipped ? shared : 0;
+    if (building_.polygons.size() >= PolygonRam::max_polygons ||
+        building_.vertices.size() + vertices.size() - reuse > PolygonRam::max_vertices) {
+        overflow_ = true;
+        return;
+    }
+    Polygon stored;
+    stored.attributes = attributes_;
+    stored.texture = texture_;
+    stored.palette = palette_;
+    stored.count = static_cast<unsigned>(vertices.size());
+    stored.back_face = back;
+    for (std::size_t index = 0; index < vertices.size(); ++index) {
+        if (index < reuse) {
+            stored.vertices[index] = previous_shared_[index];
+            continue;
+        }
+        stored.vertices[index] = static_cast<std::uint16_t>(building_.vertices.size());
+        building_.vertices.push_back(vertices[index]);
+    }
+    building_.polygons.push_back(stored);
+    if (result.clipped) return;
+    previous_stored_whole_ = true;
+    previous_shared_ = primitive_ == triangle_strip ? std::array<std::uint16_t, 2>{stored.vertices[1], stored.vertices[2]}
+                                                    : std::array<std::uint16_t, 2>{stored.vertices[3], stored.vertices[2]};
+}
+
+void PolygonAssembler::swap(std::uint32_t parameters) {
+    rendering_ = std::move(building_);
+    building_ = PolygonRam{};
+    building_.swap_parameters = parameters & 3U;
+    previous_stored_whole_ = false;  // ses sommets sont dans l'autre jeu
+}
+
+} // namespace ravenemu::nds::geometry

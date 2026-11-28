@@ -321,6 +321,25 @@ void geometry_machine_test() {
     machine.run_frame();
     check(clip(12) == 23U << 12U && !machine.hw.dma9[3].enabled() && machine.hw.dma9[3].current_source == at,
           "DMA de géométrie : toute la liste, puis canal arrêté");
+
+    // 2049 triangles : la RAM des polygones déborde, DISP3DCNT bit 13 le dit
+    // jusqu'à ce qu'on y écrive 1.
+    bus.write32(0x0400'0440U, 0);  // projection
+    bus.write32(0x0400'0454U, 0);
+    bus.write32(0x0400'0440U, 1);  // position
+    bus.write32(0x0400'0454U, 0);
+    bus.write32(0x0400'04a4U, 0x001f'00c0U);  // POLYGON_ATTR : deux faces, opaque
+    bus.write32(0x0400'0500U, 0);              // BEGIN_VTXS : triangles
+    for (int triangle = 0; triangle < 2049; ++triangle)
+        for (const auto xy : {0U, 0x800U, 0x0800'0000U}) {
+            bus.write32(0x0400'048cU, xy);
+            bus.write32(0x0400'048cU, 0);
+        }
+    machine.run_for(LcdTiming::line_cycles * 40);
+    check((bus.read32(0x0400'0060U) & 0x2000U) != 0 && bus.read32(0x0400'0604U) == (2048U | (6144U << 16U)),
+          "DISP3DCNT bit 13 : RAM pleine ; RAM_COUNT à 2048 et 6144");
+    bus.write32(0x0400'0060U, 0x2000U);
+    check((bus.read32(0x0400'0060U) & 0x2000U) == 0, "écrire 1 au bit 13 l'acquitte");
 }
 
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
