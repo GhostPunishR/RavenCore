@@ -1,5 +1,7 @@
 #include "gpu/raster/renderer.hpp"
 
+#include "gpu/raster/edge_marking.hpp"
+#include "gpu/raster/fog.hpp"
 #include "gpu/raster/rasterizer.hpp"
 #include "gpu/raster/texture_blend.hpp"
 
@@ -46,6 +48,7 @@ void Renderer::clear(const Frame& frame) noexcept {
     pixel.alpha = static_cast<std::uint8_t>((color >> 16U) & 31U);
     pixel.polygon_id = static_cast<std::uint8_t>((color >> 24U) & 63U);
     pixel.depth = expand_depth(frame.registers.clear_depth());
+    pixel.fog = (color & 0x8000U) != 0;
     pixels_.fill(pixel);
     stencil_.fill(0);
     if ((frame.display_control & 0x4000U) == 0) return;
@@ -58,7 +61,9 @@ void Renderer::clear(const Frame& frame) noexcept {
             auto& target = pixels_[y * width + x];
             target.color = expand_color(rear_color);
             target.alpha = static_cast<std::uint8_t>((rear_color & 0x8000U) != 0 ? 31 : 0);
-            target.depth = expand_depth(frame.vram.read(Vram::texture, 0x6'0000U + index * 2, 2) & 0x7fffU);
+            const auto rear_depth = frame.vram.read(Vram::texture, 0x6'0000U + index * 2, 2);
+            target.depth = expand_depth(rear_depth & 0x7fffU);
+            target.fog = (rear_depth & 0x8000U) != 0;
         }
 }
 
@@ -74,6 +79,8 @@ void Renderer::render(const geometry::PolygonRam& ram, std::uint32_t display_con
     if ((ram.swap_parameters & 1U) == 0)
         std::stable_sort(translucents.begin(), translucents.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& entry : translucents) draw(ram, *entry.second, frame);
+    if ((display_control & 0x20U) != 0) mark_edges(pixels_, registers);
+    if ((display_control & 0x80U) != 0) apply_fog(pixels_, registers, display_control);
 }
 
 // Couleur et alpha d'un point : texel et couleur du sommet mêlés selon le
@@ -95,13 +102,17 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     const auto shadow = ((polygon.attributes >> 4U) & 3U) == 3;
     const auto mask = shadow && id == 0;  // masque d'ombre : le pochoir seul
     const auto wireframe = polygon_alpha(polygon) == 0;
+    const auto opaque = !translucent(polygon, (frame.display_control & 1U) != 0);
+    const auto fog = (polygon.attributes & 0x8000U) != 0;
     const auto alpha = wireframe ? 31U : polygon_alpha(polygon);
     const auto equal_test = (polygon.attributes & 0x4000U) != 0;
     const auto translucent_depth = (polygon.attributes & 0x800U) != 0;
     const auto blending = (frame.display_control & 8U) != 0;
     // Test alpha : seuls les points d'alpha supérieur à ALPHA_TEST_REF, ou à 0.
     const auto reference = (frame.display_control & 4U) != 0 ? frame.registers.alpha_test() : 0U;
-    for (const auto& fragment : rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0)) {
+    // Pleine taille : fil de fer, opaque avec contours ou anticrénelage, translucide avec mélange.
+    const auto full_size = wireframe || (opaque ? (frame.display_control & 0x30U) != 0 : blending);
+    for (const auto& fragment : rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size)) {
         if (wireframe && !fragment.edge) continue;
         const auto index = static_cast<std::size_t>(fragment.y) * width + static_cast<std::size_t>(fragment.x);
         auto& pixel = pixels_[index];
@@ -127,7 +138,9 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
             pixel.alpha = std::max(point.alpha, pixel.alpha);
         }
         if (point.alpha == 31 || translucent_depth) pixel.depth = fragment.depth;
-        pixel.polygon_id = id;
+        pixel.fog = point.alpha == 31 ? fog : pixel.fog && fog;
+        if (opaque) pixel.edge = fragment.edge;
+        if (opaque || shadow) pixel.polygon_id = id;
     }
 }
 
