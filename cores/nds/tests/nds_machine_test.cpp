@@ -342,6 +342,45 @@ void geometry_machine_test() {
     check((bus.read32(0x0400'0060U) & 0x2000U) == 0, "écrire 1 au bit 13 l'acquitte");
 }
 
+// La 3D jusqu'à l'écran : l'ARM9 envoie un triangle rouge et SWAP_BUFFERS ; le
+// rendu de la ligne 214 passe en BG0 du moteur A (écran du bas), décalé par
+// BG0HOFS.
+void render_3d_test() {
+    Machine machine{test_rom("####", {0xeafffffeU}, {0xeafffffeU})};
+    auto& bus = machine.bus9;
+    const auto bottom = [&](unsigned x, unsigned y) { return machine.frame()[Hardware::screen_pixels + y * 256 + x]; };
+    bus.write32(0x0400'0000U, 0x0001'0108U);  // DISPCNT : affichage normal, BG0 en 3D
+    bus.write32(0x0400'0354U, 0x7fffU);       // CLEAR_DEPTH : le plus loin ; CLEAR_COLOR : alpha 0
+    for (const auto mode : {0U, 1U}) {
+        bus.write32(0x0400'0440U, mode);  // MTX_MODE, MTX_IDENTITY
+        bus.write32(0x0400'0454U, 0);
+    }
+    bus.write32(0x0400'04a4U, 0x001f'00c0U);  // POLYGON_ATTR : deux faces, opaque
+    bus.write32(0x0400'0500U, 0);              // BEGIN_VTXS : triangles
+    bus.write32(0x0400'0480U, 0x001f);         // COLOR : rouge
+    for (const auto xy : {0xf000'f000U, 0xf000'0800U, 0x0800'f000U}) {  // (-1, -1), (0,5, -1), (-1, 0,5)
+        bus.write32(0x0400'048cU, xy);
+        bus.write32(0x0400'048cU, 0);
+    }
+    bus.write32(0x0400'0540U, 0);  // SWAP_BUFFERS
+    for (int frame = 0; frame < 3; ++frame) machine.run_frame();
+    check(bottom(10, 180) == 0xffff'0000U && bottom(250, 10) != 0xffff'0000U, "triangle rouge en bas à gauche de l'écran du bas");
+    check((bus.read32(0x0400'0320U) & 0x3fU) == 46 && bus.read32(0x0400'0354U) == 0, "RDLINES_COUNT lisible, CLEAR_DEPTH en écriture seule");
+    bus.write32(0x0400'0010U, 256);  // BG0HOFS : la moitié transparente
+    machine.run_frame();
+    check(bottom(10, 180) != 0xffff'0000U, "BG0HOFS = 256 : la moitié transparente du calque 3D");
+    bus.write32(0x0400'0010U, 512 - 100);  // l'image 100 points plus à droite
+    machine.run_frame();
+    check(bottom(110, 180) == 0xffff'0000U && bottom(10, 180) != 0xffff'0000U, "BG0HOFS = 412 : l'image décalée de 100 points");
+    bus.write32(0x0400'0010U, 0);
+    bus.write32(0x0400'0000U, 0x0001'0106U);  // mode 6 : BG0 en 3D sans le bit 3 (GBATEK)
+    machine.run_frame();
+    check(bottom(10, 180) == 0xffff'0000U, "mode 6 : BG0 est la 3D");
+    bus.write32(0x0400'0000U, 0x0001'0100U);  // mode 0 sans le bit 3 : BG0 en texte
+    machine.run_frame();
+    check(bottom(10, 180) != 0xffff'0000U, "mode 0, bit 3 à 0 : BG0 en texte, pas la 3D");
+}
+
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
 void video_test() {
     const std::initializer_list<std::uint32_t> program{
@@ -594,6 +633,7 @@ int main() {
     main_memory_display_test();
     rtc_interrupt_test();
     geometry_machine_test();
+    render_3d_test();
     video_test();
     dma_test();
     two_processors_test();

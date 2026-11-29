@@ -38,13 +38,15 @@ void Engine2d::write(std::uint32_t offset, std::uint32_t value, std::uint32_t ma
     if (offset == 0x38 || offset == 0x3c) reload_reference(3);
 }
 
-// Fonds selon le mode (GBATEK, « BG Mode ») ; BG0 passe au calque 3D quand
-// DISPCNT bit 3 le demande (moteur A seul), et le mode 6 n'existe que sur A.
+// Fonds selon le mode (GBATEK, « BG Mode ») ; BG0 est le calque 3D quand
+// DISPCNT bit 3 le demande, et en mode 6 (moteur A seul, comme le mode 6).
 auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
     const auto control = display_control();
     const auto mode = control & 7U;
     switch (bg) {
-    case 0: return mode != 6 && !(main_ && (control & 8U) != 0) ? Layer::text : Layer::none;
+    case 0:
+        if (main_ && ((control & 8U) != 0 || mode == 6)) return Layer::three_d;
+        return mode != 6 ? Layer::text : Layer::none;
     case 1: return mode <= 5 ? Layer::text : Layer::none;
     case 2:
         if (mode == 0 || mode == 1 || mode == 3) return Layer::text;
@@ -58,8 +60,8 @@ auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
     }
 }
 
-void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory,
-                           std::span<std::uint16_t, width> out) {
+void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
+                           const std::uint16_t* layer3d) {
     if (line == 0) {
         reload_reference(2);
         reload_reference(3);
@@ -68,12 +70,12 @@ void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory
         mosaic_x_ = reference_x_;
         mosaic_y_ = reference_y_;
     }
-    compose_line(line, vram, memory, out);
+    compose_line(line, vram, memory, out, layer3d);
     advance_references();
 }
 
-void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memory,
-                            std::span<std::uint16_t, width> out) const {
+void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
+                            const std::uint16_t* layer3d) const {
     const auto control = display_control();
     const auto display_mode = (control >> 16U) & (main_ ? 3U : 1U);
     if (display_mode == 0 || (control & 0x80U) != 0) {  // éteint ou blanc forcé
@@ -94,6 +96,14 @@ void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memor
         const auto kind = layer_kind(bg);
         if ((control & (0x100U << bg)) == 0 || kind == Layer::none) continue;
         layers.present[bg] = true;
+        if (kind == Layer::three_d) {
+            const auto scroll = bg_offset(0, false);
+            for (unsigned x = 0; x < width; ++x) {
+                const auto source = (x + scroll) & 511U;
+                layers.colors[0][x] = layer3d != nullptr && source < width ? layer3d[source] : std::uint16_t{0x8000};
+            }
+            continue;
+        }
         if (kind == Layer::text) draw_text_layer(bg, line, vram, memory, layers.colors[bg]);
         else draw_affine_layer(bg, kind, vram, memory, layers.colors[bg]);
         if ((bg_control(bg) & 0x40U) != 0) apply_mosaic(layers.colors[bg], (half(0x4c) & 15U) + 1U);

@@ -1,0 +1,270 @@
+#include "gpu/geometry/polygon_ram.hpp"
+#include "gpu/raster/rasterizer.hpp"
+#include "gpu/raster/renderer.hpp"
+
+#include "check.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <initializer_list>
+#include <set>
+#include <utility>
+
+// Rendu 3D, d'après GBATEK (« DS 3D Rear-Plane », « DS 3D Polygon
+// Attributes », « DS 3D Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing ») et
+// les choix de RavenCore pour le remplissage (rasterizer.hpp). Polygones
+// posés à la main dans la RAM de rendu ; écran du moteur de géométrie,
+// (0, 0) en bas à gauche.
+namespace {
+
+using namespace ravenemu::nds;
+using geometry::PolygonRam;
+using ravenemu::testing::check;
+
+constexpr std::uint32_t opaque = 0xc0U | (31U << 16U);
+constexpr std::int32_t one = 4096;
+
+struct Scene {
+    PolygonRam ram;
+    RenderRegisters registers;
+    Renderer renderer;
+
+    Scene() { registers.write(0x354 - 0x320, 0x7fff, 0xffffU); }  // CLEAR_DEPTH : le plus loin, comme les jeux
+
+    std::uint16_t vertex(int x, int y, std::array<std::uint8_t, 3> color = {63, 63, 63}, std::int32_t z = 0, std::int32_t w = one) {
+        geometry::Vertex vertex;
+        vertex.screen_x = x;
+        vertex.screen_y = y;
+        vertex.clip = {0, 0, z, w};
+        vertex.color = color;
+        ram.vertices.push_back(vertex);
+        return static_cast<std::uint16_t>(ram.vertices.size() - 1);
+    }
+    void polygon(std::initializer_list<std::uint16_t> vertices, std::uint32_t attributes = opaque) {
+        geometry::Polygon polygon;
+        polygon.attributes = attributes;
+        for (const auto index : vertices) polygon.vertices[polygon.count++] = index;
+        ram.polygons.push_back(polygon);
+    }
+    // Rectangle de (x0, y0) à (x1, y1), coordonnées de l'écran 3D.
+    void rectangle(int x0, int y0, int x1, int y1, std::array<std::uint8_t, 3> color, std::uint32_t attributes = opaque, std::int32_t z = 0,
+                   std::int32_t w = one) {
+        polygon({vertex(x0, y0, color, z, w), vertex(x1, y0, color, z, w), vertex(x1, y1, color, z, w), vertex(x0, y1, color, z, w)}, attributes);
+    }
+    void render(std::uint32_t display_control = 0) { renderer.render(ram, display_control, registers); }
+    // Point (x, ligne depuis le haut).
+    [[nodiscard]] const Renderer::Pixel& at(unsigned x, unsigned row) const { return renderer.pixel(x, row); }
+};
+
+void clear_test() {
+    Scene scene;
+    scene.registers.write(0x350 - 0x320, 31U | (16U << 16U) | (5U << 24U), 0xffff'ffffU);
+    scene.registers.write(0x354 - 0x320, 0xc000, 0xffff'ffffU);  // bit 15 inutilisé
+    scene.render();
+    check(scene.at(0, 0).color == std::array<std::uint8_t, 3>{63, 0, 0} && scene.at(255, 191).alpha == 16 &&
+              scene.at(7, 9).polygon_id == 5 && scene.at(7, 9).depth == 0x80'0000U,
+          "plan arrière : CLEAR_COLOR (couleur, alpha, identifiant), CLEAR_DEPTH");
+    check(expand_depth(0x7fff) == 0xff'ffffU && expand_depth(0) == 0 && expand_depth(1) == 0x200, "profondeur de 15 bits étendue à 24");
+}
+
+void coverage_test() {
+    Scene scene;
+    scene.rectangle(10, 100, 20, 110, {63, 0, 0});
+    scene.render();
+    unsigned covered = 0;
+    for (unsigned row = 0; row < 192; ++row)
+        for (unsigned x = 0; x < 256; ++x) covered += scene.at(x, row).alpha != 0 ? 1U : 0U;
+    check(covered == 100 && scene.at(10, 82).alpha == 31 && scene.at(19, 91).alpha == 31 && scene.at(20, 82).alpha == 0 &&
+              scene.at(10, 92).alpha == 0,
+          "rectangle de 10 × 10 : bords gauche et haut compris, droit et bas exclus");
+
+    // Deux triangles qui partagent une diagonale : chaque point une fois.
+    Scene pair;
+    const auto a = pair.vertex(30, 30);
+    const auto b = pair.vertex(77, 41);
+    const auto c = pair.vertex(52, 90);
+    const auto d = pair.vertex(21, 70);
+    pair.polygon({a, b, c});
+    pair.polygon({a, c, d});
+    std::set<std::pair<int, int>> seen;
+    std::size_t total = 0;
+    for (const auto& polygon : pair.ram.polygons)
+        for (const auto& fragment : rasterize(pair.ram, polygon, false)) {
+            seen.insert({fragment.x, fragment.y});
+            ++total;
+        }
+    check(total == seen.size() && total > 1000, "arête partagée : aucun point compté deux fois");
+    // Ni trou : les deux triangles couvrent exactement le quadrilatère.
+    Scene whole;
+    whole.polygon({whole.vertex(30, 30), whole.vertex(77, 41), whole.vertex(52, 90), whole.vertex(21, 70)});
+    std::set<std::pair<int, int>> quad;
+    for (const auto& fragment : rasterize(whole.ram, whole.ram.polygons.front(), false)) quad.insert({fragment.x, fragment.y});
+    check(seen == quad, "arête partagée : ni trou, les deux triangles couvrent le quadrilatère");
+}
+
+void depth_test() {
+    Scene scene;
+    scene.rectangle(0, 0, 50, 50, {63, 0, 0}, opaque, one / 2);   // plus loin
+    scene.rectangle(25, 25, 75, 75, {0, 63, 0}, opaque, -one / 2);  // plus proche, dessiné après
+    scene.rectangle(10, 10, 60, 60, {0, 0, 63}, opaque, 0);        // entre les deux
+    scene.render();
+    check(scene.at(30, 150).color == std::array<std::uint8_t, 3>{0, 63, 0} && scene.at(15, 160).color == std::array<std::uint8_t, 3>{0, 0, 63},
+          "le plus proche gagne, quel que soit l'ordre");
+    // w = 4,0 : un pas de z (1/4096) décale la profondeur de 200h.
+    Scene equal;
+    equal.rectangle(0, 0, 50, 50, {63, 0, 0}, opaque, 0, 4 * one);
+    equal.rectangle(0, 0, 50, 50, {0, 63, 0}, opaque, 0, 4 * one);              // même profondeur : « plus proche » échoue
+    equal.rectangle(0, 0, 50, 50, {0, 0, 63}, opaque | 0x4000U, 1, 4 * one);    // plus loin de 200h : « égal » passe
+    equal.rectangle(60, 0, 110, 50, {63, 0, 0}, opaque, 0, 4 * one);
+    equal.rectangle(60, 0, 110, 50, {0, 0, 63}, opaque | 0x4000U, 2, 4 * one);  // 400h : échoue
+    equal.render();
+    check(equal.at(10, 180).color == std::array<std::uint8_t, 3>{0, 0, 63} && equal.at(70, 180).color == std::array<std::uint8_t, 3>{63, 0, 0},
+          "test d'égalité (bit 14), à 200h près");
+    Scene same;
+    same.rectangle(0, 0, 10, 10, {63, 0, 0});
+    same.rectangle(0, 0, 10, 10, {0, 63, 0});
+    same.render();
+    check(same.at(5, 185).color == std::array<std::uint8_t, 3>{63, 0, 0}, "test « plus proche » strict : à profondeur égale, le premier reste");
+}
+
+void translucency_test() {
+    Scene scene;
+    scene.rectangle(0, 0, 40, 40, {0, 0, 63}, 0xc0U | (15U << 16U), -one / 2);  // translucide, devant, en premier
+    scene.rectangle(0, 0, 40, 40, {63, 0, 0});                                 // opaque, derrière
+    scene.render(8);                                                          // mélange
+    check(scene.at(5, 180).color == std::array<std::uint8_t, 3>{31, 0, 31} && scene.at(5, 180).alpha == 31,
+          "translucide après l'opaque : (P × 16 + F × 16) / 32, alpha max");
+    scene.render(0);
+    check(scene.at(5, 180).color == std::array<std::uint8_t, 3>{0, 0, 63} && scene.at(5, 180).alpha == 15, "sans mélange : remplacé");
+    Scene over_clear;
+    over_clear.rectangle(0, 0, 40, 40, {0, 0, 63}, 0xc0U | (15U << 16U));
+    over_clear.render(8);
+    check(over_clear.at(5, 180).color == std::array<std::uint8_t, 3>{0, 0, 63}, "sur un point d'alpha 0 : pas de mélange");
+
+    Scene depth;
+    depth.rectangle(0, 0, 40, 40, {0, 0, 63}, 0xc0U | (15U << 16U), -one / 2);  // n'écrit pas sa profondeur
+    depth.rectangle(0, 0, 40, 40, {0, 63, 0}, 0xc0U | (15U << 16U), 0);
+    depth.render(8);
+    check(depth.at(5, 180).color[1] != 0, "translucide sans bit 11 : la profondeur reste, le suivant passe");
+    Scene keep;
+    keep.rectangle(0, 0, 40, 40, {0, 0, 63}, 0xc0U | 0x800U | (15U << 16U), -one / 2);
+    keep.rectangle(0, 0, 40, 40, {0, 63, 0}, 0xc0U | (15U << 16U), 0);
+    keep.render(8);
+    check(keep.at(5, 180).color[1] == 0, "bit 11 : la profondeur est écrite, le suivant, derrière, échoue");
+}
+
+void wireframe_and_alpha_test() {
+    Scene scene;
+    scene.rectangle(10, 100, 20, 110, {63, 63, 0}, 0xc0U);  // alpha 0 : fil de fer
+    scene.render();
+    check(scene.at(10, 85).alpha == 31 && scene.at(19, 85).alpha == 31 && scene.at(15, 82).alpha == 31 && scene.at(15, 91).alpha == 31 &&
+              scene.at(15, 85).alpha == 0,
+          "fil de fer : les bords seuls, à l'alpha 31");
+    Scene test;
+    test.registers.write(0x340 - 0x320, 20U | 0x60U, 0xffff'ffffU);  // 5 bits
+    test.rectangle(0, 0, 40, 40, {63, 0, 0}, 0xc0U | (20U << 16U));
+    test.rectangle(50, 0, 90, 40, {63, 0, 0}, 0xc0U | (21U << 16U));
+    test.render(4);
+    check(test.at(5, 180).alpha == 0 && test.at(60, 180).alpha == 21, "test alpha : dessiné si alpha > ALPHA_TEST_REF");
+    Scene shadow;
+    shadow.rectangle(0, 0, 40, 40, {63, 0, 0}, opaque | 0x30U);
+    shadow.render();
+    check(shadow.at(5, 180).alpha == 0, "polygone d'ombre (mode 3) : pas encore dessiné");
+    Scene segment;
+    const auto start = segment.vertex(10, 100, {63, 0, 0});
+    const auto end = segment.vertex(20, 110, {63, 0, 0});
+    segment.polygon({start, end, end});  // segment : deux sommets égaux
+    segment.render();
+    unsigned drawn = 0;
+    for (unsigned x = 0; x < 256; ++x)
+        for (unsigned row = 0; row < 192; ++row) drawn += segment.at(x, row).alpha != 0 ? 1U : 0U;
+    const auto fragments = rasterize(segment.ram, segment.ram.polygons.front(), false);
+    check(fragments.size() == 11, "segment : 11 fragments, sans doublon aux sommets");
+    check(drawn == 11 && segment.at(10, 92).alpha == 31 && segment.at(15, 87).alpha == 31 && segment.at(20, 82).alpha == 31,
+          "segment (aire nulle) : une ligne de 11 points, extrémités comprises");
+    Scene dot;
+    const auto v = dot.vertex(100, 100, {0, 63, 0});
+    dot.polygon({v, dot.vertex(100, 100), dot.vertex(100, 100)});
+    dot.render();
+    check(dot.at(100, 92).color == std::array<std::uint8_t, 3>{0, 63, 0}, "polygone d'un point : un point, couleur du premier sommet");
+    // Un demi-point d'aire, qui ne couvre aucun centre : un point.
+    Scene tiny;
+    tiny.polygon({tiny.vertex(100, 100, {0, 0, 63}), tiny.vertex(101, 100), tiny.vertex(100, 101)});
+    const auto pieces = rasterize(tiny.ram, tiny.ram.polygons.front(), false);
+    check(pieces.size() == 1 && pieces.front().x == 100 && pieces.front().y == 92 && pieces.front().color[2] == 63,
+          "polygone sans centre couvert : un point, au premier sommet");
+}
+
+void interpolation_test() {
+    Scene scene;
+    const auto left = scene.vertex(0, 0, {0, 0, 0});
+    const auto right = scene.vertex(64, 0, {62, 0, 0});
+    const auto top = scene.vertex(64, 64, {62, 0, 0});
+    const auto top_left = scene.vertex(0, 64, {0, 0, 0});
+    scene.polygon({left, right, top, top_left});
+    scene.render();
+    check(scene.at(32, 160).color[0] == 31, "couleur interpolée : 31 au milieu, w égaux");
+    Scene perspective;
+    const auto l = perspective.vertex(0, 0, {0, 0, 0}, 0, one);
+    const auto r = perspective.vertex(64, 0, {62, 0, 0}, 0, 3 * one);
+    const auto t = perspective.vertex(64, 64, {62, 0, 0}, 0, 3 * one);
+    const auto tl = perspective.vertex(0, 64, {0, 0, 0}, 0, one);
+    perspective.polygon({l, r, t, tl});
+    perspective.render();
+    // a / w et 1 / w interpolés : (31 / 3) / (2 / 3) = 15,5.
+    check(perspective.at(32, 160).color[0] == 15, "en perspective : 15 au milieu, w de 1 et 3");
+    Scene far;  // w de 2^24 et 3 × 2^24 : réduits à 20 bits, sans débordement
+    const auto fl = far.vertex(0, 0, {0, 0, 0}, 0, one << 12);
+    const auto fr = far.vertex(64, 0, {62, 0, 0}, 0, (3 * one) << 12);
+    const auto ft = far.vertex(64, 64, {62, 0, 0}, 0, (3 * one) << 12);
+    const auto ftl = far.vertex(0, 64, {0, 0, 0}, 0, one << 12);
+    far.polygon({fl, fr, ft, ftl});
+    far.render();
+    check(far.at(32, 160).color[0] == 15, "en perspective, w de 24 bits et plus : 15 au milieu");
+    Scene w_depth;  // w en perspective : 1 / w interpolé, 1 / ((1 - t) / w0 + t / w1)
+    w_depth.ram.swap_parameters = 2;
+    w_depth.polygon({w_depth.vertex(0, 0, {63, 0, 0}, 0, one), w_depth.vertex(64, 0, {63, 0, 0}, 0, 3 * one),
+                     w_depth.vertex(64, 64, {63, 0, 0}, 0, 3 * one), w_depth.vertex(0, 64, {63, 0, 0}, 0, one)});
+    w_depth.render();
+    const auto middle = static_cast<int>(w_depth.at(32, 160).depth);  // t = 32,5 / 64 : 6192,4
+    check(std::abs(middle - 6192) <= 1, "profondeur en W, en perspective : w interpolé par 1 / w");
+
+    Scene depth;
+    depth.rectangle(0, 0, 10, 10, {63, 0, 0}, opaque, 0);
+    depth.rectangle(20, 0, 30, 10, {63, 0, 0}, opaque, one);
+    depth.rectangle(40, 0, 50, 10, {63, 0, 0}, opaque, -one);
+    depth.render();
+    check(depth.at(5, 185).depth == 0x80'0000U && depth.at(25, 185).depth == 0xff'ffffU && depth.at(45, 185).depth == 0,
+          "profondeur en Z : (z / w + 1) × 800000h, bornée à 24 bits");
+    Scene w_buffer;
+    w_buffer.ram.swap_parameters = 2;
+    w_buffer.rectangle(0, 0, 10, 10, {63, 0, 0}, opaque, 0);
+    w_buffer.rectangle(20, 0, 30, 10, {63, 0, 0}, opaque, 0, one << 10);  // w de 23 bits, réduit puis rétabli
+    w_buffer.render();
+    check(w_buffer.at(5, 185).depth == static_cast<std::uint32_t>(one) && w_buffer.at(25, 185).depth == 0x40'0000U,
+          "profondeur en W (SWAP_BUFFERS bit 1) : w");
+}
+
+void line_test() {
+    Scene scene;
+    scene.rectangle(0, 191, 2, 192, {63, 32, 10});
+    scene.render();
+    std::array<std::uint16_t, Renderer::width> line{};
+    scene.renderer.line(0, line);
+    check(line[0] == (31U | (16U << 5U) | (5U << 10U)) && line[1] == line[0] && line[2] == Renderer::transparent,
+          "ligne en BGR555 (6 bits ramenés à 5), points d'alpha 0 vides");
+}
+
+} // namespace
+
+int main() {
+    clear_test();
+    coverage_test();
+    depth_test();
+    translucency_test();
+    wireframe_and_alpha_test();
+    interpolation_test();
+    line_test();
+    return 0;
+}

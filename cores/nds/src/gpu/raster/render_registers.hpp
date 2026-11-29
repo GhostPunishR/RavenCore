@@ -1,0 +1,26 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+// Registres du rendu 3D (GBATEK, « DS 3D I/O Map », « DS 3D Rear-Plane », «
+// DS 3D Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing ») : 0x04000320 à
+// 0x040003BF, en écriture seule, sauf RDLINES_COUNT. Le rendu les lit à
+// chaque image.
+namespace ravenemu::nds {
+
+struct RenderRegisters {
+    std::array<std::uint32_t, 0xa0 / 4> words{};  // 0x320 à 0x3BF
+
+    // `offset` depuis 0x04000320.
+    void write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask) noexcept {
+        auto& word = words[offset / 4];
+        word = (word & ~mask) | (value & mask);
+    }
+    [[nodiscard]] std::uint32_t word(std::uint32_t address) const noexcept { return words[(address - 0x320U) / 4]; }
+    [[nodiscard]] std::uint32_t clear_color() const noexcept { return word(0x350); }   // CLEAR_COLOR
+    [[nodiscard]] std::uint32_t clear_depth() const noexcept { return word(0x354) & 0x7fffU; }  // CLEAR_DEPTH
+    [[nodiscard]] std::uint32_t alpha_test() const noexcept { return word(0x340) & 31U; }  // ALPHA_TEST_REF
+};
+
+} // namespace ravenemu::nds

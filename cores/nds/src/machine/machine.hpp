@@ -25,6 +25,7 @@ using Arm7 = arm::Cpu<arm::Architecture::armv4t, Bus7>;
 class Machine {
 public:
     static constexpr Cycles max_slice = 64;
+    static constexpr unsigned render_3d_line = 214;
 
     // Démarrage direct de la ROM, sans BIOS ni firmware de Nintendo : l'état
     // que ceux-ci laissent est reconstitué (direct_boot.cpp).
