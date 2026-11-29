@@ -174,14 +174,14 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - quatre modes de matrice, et les piles de projection, de coordonnées, de directions et de texture, avec leurs erreurs (`gpu/geometry/matrix_unit.cpp`) ;
   - GXSTAT : tests, piles, FIFO, moteur occupé, et l'IRQ 21 du FIFO, tenue tant que sa condition est vraie. Le registre relit aussi CLIPMTX_RESULT et VECMTX_RESULT ; POS_TEST et VEC_TEST rendent leurs résultats ;
   - DMA de géométrie (mode 7) : jusqu'à 112 mots à la fois, chaque fois que le FIFO passe sous la moitié ;
-  - pas encore : l'éclairage (NORMAL, matériaux, lumières), qui prend déjà ses paramètres et sa durée. BOX_TEST répond « dedans ». Le rendu viendra ensuite.
+  - pas encore : BOX_TEST répond « dedans ». Le rendu viendra ensuite.
 - `run_dma` peut s'arrêter après un nombre d'unités, le canal restant actif jusqu'à la dernière.
 - Tests :
   - `nds_raven_geometry` (nouveau fichier) : produits et arrondis, ordre C = M × C, modes, chargements 4 × 3, piles et leurs erreurs, commandes groupées et invalides, PIPE et FIFO, durées, IRQ, SWAP_BUFFERS, POS_TEST, VEC_TEST et son débordement ;
   - `nds_raven_machine` : IRQ 21 tenue malgré l'acquittement, CPU arrêté devant le FIFO plein, SWAP_BUFFERS libéré au V-Blank, DMA de géométrie par blocs de 112 mots.
 - **Cœur NDS, 3D : sommets et polygones** (GBATEK, « DS 3D Polygon Attributes », « DS 3D Polygon Definitions by Vertices », « DS 3D Texture Attributes », « DS 3D Texture Coordinates », « DS 3D Display Control », « DS 3D Status ») :
   - sommets : COLOR (5 bits étendus à 6), TEXCOORD, VTX_16, VTX_10, VTX_XY, VTX_XZ, VTX_YZ et VTX_DIFF. POS_TEST remplace le dernier sommet ;
-  - coordonnées de texture : modes 0, 1 (au TEXCOORD) et 3 (au VTX), sur 16 bits. Le mode 2 attend l'éclairage ;
+  - coordonnées de texture : modes 0, 1 (au TEXCOORD) et 3 (au VTX), sur 16 bits. Le mode 2 vient avec l'éclairage ;
   - BEGIN_VTXS et POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE. Triangles et quadrilatères séparés ou en bandes : une bande de triangles sur deux est retournée, et les quadrilatères en bande se lisent v0, v1, v3, v2 ;
   - découpage contre les six faces du volume de vue (`gpu/geometry/clipper.cpp`), attributs interpolés. Un polygone qui coupe le plan lointain est caché sans POLYGON_ATTR bit 12 ;
   - faces avant et arrière d'après l'aire à l'écran, cachées par les bits 6 et 7 ; les segments sont toujours gardés. Polygones d'un point au-delà de DISP_1DOT_DEPTH ;
@@ -191,6 +191,19 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - Tests :
   - `nds_raven_polygons` (nouveau fichier) : triangles, formats des sommets, faces, segments, bandes et partage des sommets, découpage sur chaque bord, plans lointain et proche, viewport, polygones d'un point, coordonnées de texture, échange, RAM pleine ;
   - `nds_raven_machine` : débordement par le bus de l'ARM9, relu puis acquitté dans DISP3DCNT.
+- **Cœur NDS, 3D : éclairage** (GBATEK, « DS 3D Polygon Light Parameters ») :
+  - DIF_AMB (le bit 15 fait de la couleur diffuse celle du sommet), SPE_EMI, LIGHT_VECTOR, LIGHT_COLOR et SHININESS ;
+  - NORMAL calcule la couleur du sommet selon le pseudo-code de GBATEK : émission, puis, pour chaque lumière active (POLYGON_ATTR bits 0-3), le spéculaire, le diffus et l'ambiant. Le diffus vaut max(0, -L · N), et la brillance max(0, -H · N)², ou la table de brillance ;
+  - le vecteur de la lumière et la normale passent par la matrice des directions. H = (L + (0, 0, -1)) / 2, car la ligne de visée ne tourne jamais ;
+  - coordonnées de texture en mode 2, calculées depuis la normale ;
+  - NORMAL dure 9 cycles, plus un par lumière active au-delà de la première ;
+  - précision, faute de détail dans GBATEK : les composantes de 0 à 31 valent 0 à 1,0, les niveaux gardent 12 bits de fraction, la somme est arrondie au plus proche et bornée à 31.
+- Test : `nds_raven_lighting` (nouveau fichier) couvre :
+  - l'émission, l'ambiant, la somme bornée et la couleur par DIF_AMB ;
+  - le diffus plein, à moitié et de dos, et deux lumières de couleurs différentes ;
+  - les rotations par la matrice des directions, et le vecteur H ;
+  - la brillance, sans table et avec ;
+  - la durée de NORMAL selon les lumières, et la texture en mode 0 et 2.
 
 ### Modifié
 
