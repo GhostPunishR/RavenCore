@@ -72,6 +72,7 @@ std::uint32_t Bus9::io_word(std::uint32_t address) {
         return (hw.engine_a.read(offset) & ~0x2000U) | (hw.geometry.overflow() ? 0x2000U : 0U);
     }
     if (offset >= 0x400 && offset < 0x6a4) return hw.geometry.read(offset - 0x400, now);
+    if (offset == 0x320) return 46;  // RDLINES_COUNT : jamais à court ; les autres registres du rendu se lisent 0
     if (offset != 0x004 && offset < 0x070) return hw.engine_a.read(offset);
     switch (offset) {
     case 0x004: return hw.lcd.read(0);
@@ -120,6 +121,7 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
     if (offset == 0x060 && (value & mask & 0x2000U) != 0) hw.geometry.acknowledge_overflow();  // écrire 1 l'acquitte
     if (offset != 0x004 && offset < 0x070) return hw.engine_a.write(offset, value, mask);
     if (offset >= 0x100 && offset < 0x110) return hw.timers9.write(offset - 0x100, value, mask, now);
+    if (offset >= 0x320 && offset < 0x3c0) return hw.render_registers.write(offset - 0x320, value, mask);
     if (offset >= 0x400 && offset < 0x6a4) {
         // Le CPU attend qu'une place se libère dans le FIFO plein (2 cycles de
         // l'ARM9 par cycle système).

@@ -13,6 +13,8 @@ add_library(nds_raven_core STATIC
     src/gpu/geometry/polygon_assembler.cpp
     src/gpu/engine2d.cpp
     src/gpu/object_renderer.cpp
+    src/gpu/raster/rasterizer.cpp
+    src/gpu/raster/renderer.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
     src/memory/io7.cpp
@@ -70,6 +72,12 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_lighting_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_lighting_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_lighting COMMAND nds_raven_lighting_tests)
+
+    # Rendu 3D : remplissage, profondeur, translucides, plan arrière.
+    add_executable(nds_raven_render_tests tests/nds_render_test.cpp)
+    target_include_directories(nds_raven_render_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_render_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_render COMMAND nds_raven_render_tests)
 endif()
 
 # Homebrew de démonstration, écrit pour RavenCore : il faut Clang et ld.lld

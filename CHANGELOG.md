@@ -204,6 +204,25 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - les rotations par la matrice des directions, et le vecteur H ;
   - la brillance, sans table et avec ;
   - la durée de NORMAL selon les lumières, et la texture en mode 0 et 2.
+- **Cœur NDS, 3D : rendu** (`gpu/raster/`, d'après GBATEK, « DS 3D Rear-Plane », « DS 3D Polygon Attributes », « DS 3D Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing », « DS 3D Final 2D Output ») :
+  - registres du rendu, de 0x04000320 à 0x040003BF, en écriture seule. RDLINES_COUNT se lit 46 : le tampon de lignes n'est jamais à court ;
+  - image de 256 × 192 points, refaite à la ligne 214 de chaque image depuis la RAM de rendu. Elle part du plan arrière : CLEAR_COLOR (couleur, alpha, identifiant) et CLEAR_DEPTH, étendu de 15 à 24 bits ;
+  - polygones opaques et en fil de fer (les bords seuls), puis translucides, dans l'ordre de la RAM ;
+  - profondeur en Z, (z / w + 1) × 800000h, ou en W (SWAP_BUFFERS bit 1). Le test garde le plus proche, ou l'égal à ±200h près (POLYGON_ATTR bit 14). Un translucide n'écrit sa profondeur qu'avec le bit 11 ;
+  - test alpha (DISP3DCNT bit 2, ALPHA_TEST_REF) et mélange des translucides (bit 3), en (P × (A + 1) + F × (31 - A)) / 32 ;
+  - couleurs des sommets et coordonnées de texture interpolées en perspective, par 1 / w. Le calcul se fait en entiers seulement : le rendu reste déterministe pour les états instantanés et RetroAchievements ;
+  - calque 3D en BG0 du moteur A, avec DISPCNT bit 3 ou en mode 6, défilé par BG0HOFS sur 512 points ;
+  - choix de RavenCore, faute de règle dans GBATEK : un point est couvert si son centre est dans le polygone, bords gauche et haut compris. Deux polygones qui partagent une arête ne laissent ni trou ni doublon. Un polygone qui ne couvre aucun centre en couvre un, à son premier sommet. Un polygone d'aire nulle se trace comme une ligne ;
+  - pas encore : textures, plan arrière en bitmap, tri automatique des translucides, polygones d'ombre, contours, brouillard, anticrénelage, ombrage toon, mélange de la 3D avec la 2D, capture d'écran.
+- En local, Pokémon Perle affiche sa scène 3D en BG0, en blanc faute de textures. Quelques trous d'un point restent entre des polygones voisins qui ne partagent pas leurs sommets : la géométrie y laisse un vrai jour de moins d'un point, que la règle du centre ne couvre pas.
+- Tests :
+  - `nds_raven_render` (nouveau fichier) couvre :
+    - le plan arrière, et la couverture d'un rectangle, d'une arête partagée et d'un quadrilatère coupé en deux ;
+    - les tests de profondeur, la translucidité et le bit 11 ;
+    - le fil de fer, le test alpha, les segments et les polygones d'un point ou sans centre couvert ;
+    - l'interpolation linéaire et en perspective, avec des w de plus de 20 bits, et les profondeurs en Z et en W ;
+    - la ligne en BGR555 ;
+  - `nds_raven_machine` : un triangle envoyé par le bus de l'ARM9 sort rouge à l'écran du bas. Le test vérifie aussi le défilé par BG0HOFS, le mode 6, le mode 0 sans le bit 3 et RDLINES_COUNT.
 
 ### Modifié
 

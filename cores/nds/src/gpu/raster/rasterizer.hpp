@@ -1,0 +1,37 @@
+#pragma once
+
+#include "gpu/geometry/polygon_ram.hpp"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+// Tracé d'un polygone convexe à l'écran (256 × 192 points), ligne par ligne.
+// GBATEK ne donne pas la règle de remplissage ; choix de RavenCore :
+// - y vers le bas : ligne = 192 - y de l'écran du moteur de géométrie ;
+// - un point est couvert si son centre est dans le polygone, bords gauche
+//   et haut compris, droit et bas exclus ;
+// - un polygone qui ne couvre le centre d'aucun point en couvre un, aux
+//   attributs de son premier sommet (GBATEK : taille arrondie à 1 × 1 au
+//   moins) ;
+// - un polygone d'aire nulle (segment, point : GBATEK les rend toujours) est
+//   tracé comme une ligne entre ses sommets, un point par pas ;
+// - profondeur en Z : (z / w + 1) × 800000h, interpolée à l'écran ; en W :
+//   w, et couleur et texture, interpolés en perspective (par 1 / w).
+namespace ravenemu::nds {
+
+struct Fragment {
+    int x{};
+    int y{};
+    std::uint32_t depth{};                // 24 bits
+    std::array<std::uint8_t, 3> color{};  // 6 bits par composante
+    std::int32_t s{};                     // texture, 4 bits de fraction
+    std::int32_t t{};
+    bool edge{};  // premier ou dernier point de sa ligne, ou ligne du haut ou du bas
+};
+
+// Les fragments du polygone, dans l'ordre des lignes puis des points.
+// `w_buffer` : profondeur en W (SWAP_BUFFERS bit 1).
+std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer);
+
+} // namespace ravenemu::nds

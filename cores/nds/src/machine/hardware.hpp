@@ -5,6 +5,8 @@
 #include "dma/dma_channel.hpp"
 #include "gpu/engine2d.hpp"
 #include "gpu/geometry/geometry_engine.hpp"
+#include "gpu/raster/render_registers.hpp"
+#include "gpu/raster/renderer.hpp"
 #include "gpu/main_memory_display.hpp"
 #include "gpu/vram.hpp"
 #include "gpu/lcd_timing.hpp"
@@ -63,6 +65,8 @@ struct Hardware {
     Engine2d engine_b{false};
     MainMemoryDisplay main_memory_display;  // DISP_MMEM_FIFO, mode 3 du moteur A
     geometry::GeometryEngine geometry;
+    RenderRegisters render_registers;  // 0x04000320 à 0x040003BF
+    Renderer renderer;
 
     // Après un changement du moteur de géométrie : IRQ 21 (un niveau, que
     // l'acquittement n'efface pas) et prochain rendez-vous.

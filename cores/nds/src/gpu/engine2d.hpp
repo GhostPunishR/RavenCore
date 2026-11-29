@@ -21,8 +21,9 @@
 //   éclaircissement, assombrissement (compositor.cpp).
 // - palettes étendues (DISPCNT bit 30) des tuiles de 256 couleurs à carte de
 //   16 bits, en mode texte ou étendu ; mosaïque des fonds et des objets.
-// Pas encore : calque 3D, affichage depuis la RAM principale (mode 3, rendu
-// noir).
+// - calque 3D en BG0 du moteur A (DISPCNT bit 3, GBATEK « DS 3D Final 2D
+//   Output ») : la ligne du rendu, décalée par BG0HOFS sur 512 points (256
+//   de l'image, 256 transparents) ; BG0VOFS est sans effet.
 namespace ravenemu::nds {
 
 class Engine2d {
@@ -36,7 +37,9 @@ public:
     void write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask) noexcept;
 
     // Dessine la ligne, puis avance les points de référence des fonds affines.
-    void render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out);
+    // `layer3d` : la ligne du rendu 3D (bit 15 : point vide), pour BG0.
+    void render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
+                     const std::uint16_t* layer3d = nullptr);
 
     [[nodiscard]] std::uint32_t display_control() const noexcept { return registers_[0]; }
     // MASTER_BRIGHT (0x6C) : facteur (bits 0-4), mode (bits 14-15).
@@ -51,9 +54,10 @@ private:
         return (registers_[offset / 4] >> ((offset & 2U) * 8U)) & 0x1ffU;
     }
     // Type de chaque fond selon le mode (DISPCNT bits 0-2, GBATEK « BG Mode »).
-    enum class Layer { none, text, affine, extended, large };
+    enum class Layer { none, text, affine, extended, large, three_d };
     [[nodiscard]] Layer layer_kind(unsigned bg) const noexcept;
-    void compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out) const;
+    void compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
+                      const std::uint16_t* layer3d) const;
     void draw_text_layer(unsigned bg, unsigned line, const Vram& vram, const Memory& memory,
                          std::span<std::uint16_t, width> colors) const;
     // Fonds affines, étendus et grand bitmap (affine_background.cpp).
