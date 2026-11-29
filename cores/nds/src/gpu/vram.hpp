@@ -10,20 +10,25 @@
 // Les neuf banques de VRAM (656 Kio) et leur projection par VRAMCNT_A à
 // VRAMCNT_I (GBATEK, « DS Memory Control - VRAM »), par pages de 16 Kio.
 // Deux banques projetées au même endroit : la lecture combine leurs octets
-// (OU) et l'écriture va dans les deux. Les palettes étendues ne sont vues que
-// par les moteurs 2D, hors de l'espace du CPU ; les textures ne sont pas
-// encore projetées.
+// (OU) et l'écriture va dans les deux. Les palettes étendues, les textures
+// et leurs palettes ne sont vues que par les moteurs 2D et 3D, hors de
+// l'espace du CPU.
 namespace ravenemu::nds {
 
 class Vram {
 public:
     // Zones vues par le CPU et les moteurs 2D, puis palettes étendues des
-    // moteurs : 4 emplacements de 8 Kio pour les fonds, 8 Kio pour les objets.
-    enum Area : unsigned { lcdc, bg_a, obj_a, bg_b, obj_b, arm7, bg_ext_a, obj_ext_a, bg_ext_b, obj_ext_b, area_count };
+    // moteurs (4 emplacements de 8 Kio pour les fonds, 8 Kio pour les objets),
+    // et, pour la 3D, les textures (4 emplacements de 128 Kio) et leurs
+    // palettes (6 emplacements de 16 Kio).
+    enum Area : unsigned {
+        lcdc, bg_a, obj_a, bg_b, obj_b, arm7, bg_ext_a, obj_ext_a, bg_ext_b, obj_ext_b, texture, texture_palette, area_count
+    };
     static constexpr std::size_t page_size = 16 * 1024;
     static constexpr std::array<unsigned, 9> bank_pages{8, 8, 8, 8, 4, 1, 1, 2, 1};       // A à I
-    // 656, 512, 256, 128, 128, 256 Kio ; 32 et 16 Kio (8 Kio servent) par palette étendue.
-    static constexpr std::array<unsigned, area_count> area_pages{41, 32, 16, 8, 8, 16, 2, 1, 2, 1};
+    // 656, 512, 256, 128, 128, 256 Kio ; 32 et 16 Kio (8 Kio servent) par palette étendue ;
+    // 512 Kio de textures, 96 Kio de palettes de textures.
+    static constexpr std::array<unsigned, area_count> area_pages{41, 32, 16, 8, 8, 16, 2, 1, 2, 1, 32, 6};
 
     Vram() {
         unsigned offset = 0;
@@ -99,22 +104,26 @@ private:
         case 1:
             if (mst == 1) set(bg_a, ofs * 8);
             else if (mst == 2) set(obj_a, (ofs & 1U) * 8);
+            else if (mst == 3) set(texture, ofs * 8);  // emplacement de texture OFS
             break;
         case 2:
         case 3:
             if (mst == 1) set(bg_a, ofs * 8);
             else if (mst == 2) set(arm7, (ofs & 1U) * 8);
+            else if (mst == 3) set(texture, ofs * 8);
             else if (mst == 4) set(bank == 2 ? bg_b : obj_b, 0);
             break;
         case 4:  // E : palettes étendues des fonds, 32 Kio bas seuls
             if (mst == 1) set(bg_a, 0);
             else if (mst == 2) set(obj_a, 0);
+            else if (mst == 3) set(texture_palette, 0);  // emplacements 0 à 3
             else if (mst == 4) set(bg_ext_a, 0);
             break;
         case 5:
         case 6:  // F, G : emplacements 0-1 (OFS = 0) ou 2-3 (OFS = 1)
             if (mst == 1) set(bg_a, small_page);
             else if (mst == 2) set(obj_a, small_page);
+            else if (mst == 3) set(texture_palette, small_page);  // emplacement 0, 1, 4 ou 5
             else if (mst == 4) set(bg_ext_a, ofs & 1U);
             else if (mst == 5) set(obj_ext_a, 0);
             break;
