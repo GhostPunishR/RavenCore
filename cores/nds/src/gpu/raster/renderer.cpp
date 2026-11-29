@@ -4,6 +4,8 @@
 #include "gpu/raster/texture_blend.hpp"
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace ravenemu::nds {
 
@@ -19,26 +21,59 @@ constexpr bool translucent(const geometry::Polygon& polygon, bool textures) noex
     return (alpha != 0 && alpha != 31) || format == 1 || format == 6;
 }
 
+// Clé du tri par Y : ligne du haut, puis ligne du bas (ligne = 192 - y).
+std::pair<int, int> rows(const geometry::PolygonRam& ram, const geometry::Polygon& polygon) noexcept {
+    int low = 1 << 30;
+    int high = -(1 << 30);
+    for (unsigned index = 0; index < polygon.count; ++index) {
+        const auto y = ram.vertices[polygon.vertices[index]].screen_y;
+        low = std::min(low, y);
+        high = std::max(high, y);
+    }
+    return {192 - high, 192 - low};
+}
+
+bool depth_passes(const Fragment& fragment, const Renderer::Pixel& pixel, bool equal_test) noexcept {
+    return equal_test ? (fragment.depth + 0x200U >= pixel.depth && fragment.depth <= pixel.depth + 0x200U) : fragment.depth < pixel.depth;
+}
+
 } // namespace
 
-void Renderer::clear(const RenderRegisters& registers) noexcept {
-    const auto color = registers.clear_color();
+void Renderer::clear(const Frame& frame) noexcept {
+    const auto color = frame.registers.clear_color();
     Pixel pixel;
     pixel.color = expand_color(color);
     pixel.alpha = static_cast<std::uint8_t>((color >> 16U) & 31U);
     pixel.polygon_id = static_cast<std::uint8_t>((color >> 24U) & 63U);
-    pixel.depth = expand_depth(registers.clear_depth());
+    pixel.depth = expand_depth(frame.registers.clear_depth());
     pixels_.fill(pixel);
+    stencil_.fill(0);
+    if ((frame.display_control & 0x4000U) == 0) return;
+    // Plan arrière en bitmap : couleur dans l'emplacement 2, profondeur dans le 3.
+    const auto offset = frame.registers.word(0x354) >> 16U;  // CLRIMAGE_OFFSET
+    for (unsigned y = 0; y < height; ++y)
+        for (unsigned x = 0; x < width; ++x) {
+            const auto index = (((y + (offset >> 8U)) & 255U) << 8U) | ((x + offset) & 255U);
+            const auto rear_color = frame.vram.read(Vram::texture, 0x4'0000U + index * 2, 2);
+            auto& target = pixels_[y * width + x];
+            target.color = expand_color(rear_color);
+            target.alpha = static_cast<std::uint8_t>((rear_color & 0x8000U) != 0 ? 31 : 0);
+            target.depth = expand_depth(frame.vram.read(Vram::texture, 0x6'0000U + index * 2, 2) & 0x7fffU);
+        }
 }
 
 void Renderer::render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram) {
-    clear(registers);
     const Frame frame{vram, registers, display_control};
+    clear(frame);
     const auto textures = (display_control & 1U) != 0;
-    for (const auto& polygon : ram.polygons)
-        if (!translucent(polygon, textures)) draw(ram, polygon, frame);
-    for (const auto& polygon : ram.polygons)
-        if (translucent(polygon, textures)) draw(ram, polygon, frame);
+    std::vector<std::pair<std::pair<int, int>, const geometry::Polygon*>> translucents;
+    for (const auto& polygon : ram.polygons) {
+        if (translucent(polygon, textures)) translucents.push_back({rows(ram, polygon), &polygon});
+        else draw(ram, polygon, frame);
+    }
+    if ((ram.swap_parameters & 1U) == 0)
+        std::stable_sort(translucents.begin(), translucents.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& entry : translucents) draw(ram, *entry.second, frame);
 }
 
 // Couleur et alpha d'un point : texel et couleur du sommet mêlés selon le
@@ -56,8 +91,9 @@ Shade Renderer::shade(const geometry::Polygon& polygon, const Fragment& fragment
 }
 
 void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame) {
-    const auto mode = (polygon.attributes >> 4U) & 3U;
-    if (mode == 3) return;  // polygones d'ombre : pas encore
+    const auto id = static_cast<std::uint8_t>((polygon.attributes >> 24U) & 63U);
+    const auto shadow = ((polygon.attributes >> 4U) & 3U) == 3;
+    const auto mask = shadow && id == 0;  // masque d'ombre : le pochoir seul
     const auto wireframe = polygon_alpha(polygon) == 0;
     const auto alpha = wireframe ? 31U : polygon_alpha(polygon);
     const auto equal_test = (polygon.attributes & 0x4000U) != 0;
@@ -67,10 +103,18 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     const auto reference = (frame.display_control & 4U) != 0 ? frame.registers.alpha_test() : 0U;
     for (const auto& fragment : rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0)) {
         if (wireframe && !fragment.edge) continue;
-        auto& pixel = pixels_[static_cast<std::size_t>(fragment.y) * width + static_cast<std::size_t>(fragment.x)];
-        const auto passes = equal_test ? (fragment.depth + 0x200U >= pixel.depth && fragment.depth <= pixel.depth + 0x200U)
-                                       : fragment.depth < pixel.depth;
-        if (!passes) continue;
+        const auto index = static_cast<std::size_t>(fragment.y) * width + static_cast<std::size_t>(fragment.x);
+        auto& pixel = pixels_[index];
+        if (shadow && !mask) {  // rendu d'ombre : le pochoir lu puis vidé, un autre identifiant
+            const auto masked = stencil_[index] != 0;
+            stencil_[index] = 0;
+            if (masked || pixel.polygon_id == id) continue;
+        }
+        if (!depth_passes(fragment, pixel, equal_test)) continue;
+        if (mask) {
+            stencil_[index] = 1;
+            continue;
+        }
         const auto point = shade(polygon, fragment, alpha, frame);
         if (point.alpha <= reference) continue;
         if (point.alpha == 31 || !blending || pixel.alpha == 0) {
@@ -83,7 +127,7 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
             pixel.alpha = std::max(point.alpha, pixel.alpha);
         }
         if (point.alpha == 31 || translucent_depth) pixel.depth = fragment.depth;
-        pixel.polygon_id = static_cast<std::uint8_t>((polygon.attributes >> 24U) & 63U);
+        pixel.polygon_id = id;
     }
 }
 
