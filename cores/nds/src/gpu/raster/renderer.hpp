@@ -16,9 +16,13 @@
 // ligne 214 de chaque image depuis la RAM de rendu, et lue en BG0 par le
 // moteur A.
 // - plan arrière : CLEAR_COLOR (couleur, alpha, identifiant) et CLEAR_DEPTH
-//   (15 bits étendus à 24 : X × 200h + ((X + 1) / 8000h) × 1FFh) ;
+//   (15 bits étendus à 24 : X × 200h + ((X + 1) / 8000h) × 1FFh), ou, avec
+//   DISP3DCNT bit 14, des bitmaps de 256 × 256 points dans les emplacements
+//   de texture 2 (couleur, alpha sur 1 bit) et 3 (profondeur), décalés par
+//   CLRIMAGE_OFFSET et répétés ; l'identifiant reste celui de CLEAR_COLOR ;
 // - polygones opaques (alpha 31) et en fil de fer (alpha 0 : seuls les bords,
-//   à l'alpha 31), puis translucides (1 à 30), dans l'ordre de la RAM ;
+//   à l'alpha 31) dans l'ordre de la RAM, puis translucides (1 à 30), triés
+//   par Y sauf avec SWAP_BUFFERS bit 0 ;
 // - test de profondeur : plus proche, ou égal à ±200h près (POLYGON_ATTR bit
 //   14) ; un translucide n'écrit sa profondeur qu'avec le bit 11 ;
 // - test alpha (DISP3DCNT bit 2, ALPHA_TEST_REF) ;
@@ -29,8 +33,19 @@
 //   (texture_blend.hpp) : l'alpha devient propre à chaque point. Un point
 //   d'alpha 0 n'est pas dessiné ; un point translucide se mêle au tampon. Les
 //   polygones à texture A3I5 ou A5I3 sont tracés avec les translucides.
-// Pas encore : plan arrière en bitmap, tri automatique des translucides,
-// polygones d'ombre, contours, brouillard, anticrénelage.
+// - polygones d'ombre (mode 3, GBATEK « DS 3D Shadow Polygons ») : ceux
+//   d'identifiant 0 (le masque) marquent le tampon de pochoir là où ils
+//   passent le test de profondeur, sans rien dessiner ; les autres (le rendu)
+//   se dessinent là où ce tampon est vide, puis le vident, et seulement sur
+//   un point d'un autre identifiant.
+// Choix de RavenCore, faute de détail dans GBATEK :
+// - le tri des translucides se fait par ligne du haut, puis par ligne du bas,
+//   l'ordre de la RAM départageant les égalités ;
+// - CLRIMAGE_OFFSET : X en bits 0-7, Y en bits 8-15 (0 à 255) ;
+// - le rendu d'une ombre vide le pochoir de chaque point qu'il couvre, avant
+//   le test de profondeur ; l'ombre prend la couleur du mode modulation ;
+// - chaque point dessiné, translucide ou non, écrit son identifiant.
+// Pas encore : contours, brouillard, anticrénelage.
 namespace ravenemu::nds {
 
 class Renderer {
@@ -59,12 +74,13 @@ private:
         std::uint32_t display_control;
     };
 
-    void clear(const RenderRegisters& registers) noexcept;
+    void clear(const Frame& frame) noexcept;
     void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame);
     [[nodiscard]] static Shade shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha,
                                      const Frame& frame) noexcept;
 
     std::array<Pixel, width * height> pixels_{};
+    std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
 };
 
 // CLEAR_DEPTH, 15 bits vers 24 (GBATEK).

@@ -171,7 +171,7 @@ void wireframe_and_alpha_test() {
     Scene shadow;
     shadow.rectangle(0, 0, 40, 40, {63, 0, 0}, opaque | 0x30U);
     shadow.render();
-    check(shadow.at(5, 180).alpha == 0, "polygone d'ombre (mode 3) : pas encore dessiné");
+    check(shadow.at(5, 180).alpha == 0, "masque d'ombre (mode 3, identifiant 0) : rien n'est dessiné");
     Scene segment;
     const auto start = segment.vertex(10, 100, {63, 0, 0});
     const auto end = segment.vertex(20, 110, {63, 0, 0});
@@ -247,6 +247,82 @@ void interpolation_test() {
           "profondeur en W (SWAP_BUFFERS bit 1) : w");
 }
 
+void rear_plane_test() {
+    Scene scene;
+    scene.vram.set_control(2, 0x93);  // C : emplacement 2, couleurs
+    scene.vram.set_control(3, 0x9b);  // D : emplacement 3, profondeurs
+    const auto rear = [&](unsigned x, unsigned y, std::uint16_t color, std::uint16_t depth) {
+        scene.vram.write(Vram::texture, 0x4'0000U + (y * 256 + x) * 2, color, 2);
+        scene.vram.write(Vram::texture, 0x6'0000U + (y * 256 + x) * 2, depth, 2);
+    };
+    rear(5, 7, 0x801f, 0x4000);
+    rear(6, 7, 0x03e0, 0x0001);
+    rear(7, 7, 0x0000, 0x7fff);
+    rear(8, 7, 0x801f, 0xc000);  // bit 15 : brouillard, hors de la profondeur
+    rear(4, 130, 0x83e0, 0x7fff);
+    scene.registers.write(0x350 - 0x320, 9U << 24U, 0xffff'ffffU);  // identifiant 9
+    scene.render(0x4000);
+    check(scene.at(5, 7).color == std::array<std::uint8_t, 3>{63, 0, 0} && scene.at(5, 7).alpha == 31 && scene.at(5, 7).depth == 0x80'0000U &&
+              scene.at(5, 7).polygon_id == 9 && scene.at(6, 7).alpha == 0 && scene.at(6, 7).depth == 0x200,
+          "plan arrière en bitmap : couleur et alpha (bit 15) en emplacement 2, profondeur en 3, identifiant de CLEAR_COLOR");
+    scene.registers.write(0x354 - 0x320, (250U << 24U) | (3U << 16U), 0xffff'0000U);  // CLRIMAGE_OFFSET : X 3, Y 250
+    scene.render(0x4000);
+    check(scene.at(2, 13).color == std::array<std::uint8_t, 3>{63, 0, 0}, "CLRIMAGE_OFFSET : bitmap décalé, et répété en bas");
+    check(scene.at(8, 7).depth == 0, "CLRIMAGE_OFFSET : la ligne 7 vient de la ligne 1 du bitmap");
+    scene.registers.write(0x354 - 0x320, 120U << 24U, 0xffff'0000U);  // Y 120 : la ligne 10 lit la 130
+    scene.render(0x4000);
+    check(scene.at(4, 10).color == std::array<std::uint8_t, 3>{0, 63, 0}, "CLRIMAGE_OFFSET : Y sur 8 bits");
+    scene.registers.write(0x354 - 0x320, 0, 0xffff'0000U);
+    scene.render(0x4000);
+    check(scene.at(8, 7).depth == 0x80'0000U, "profondeur du bitmap : 15 bits, le bit 15 est le brouillard");
+    scene.registers.write(0x354 - 0x320, 0, 0xffff'0000U);
+    scene.rectangle(0, 0, 256, 192, {0, 0, 63}, opaque, 0);  // profondeur 800000h
+    scene.render(0x4000);
+    check(scene.at(5, 7).color[0] == 63 && scene.at(6, 7).alpha == 0 && scene.at(7, 7).color[2] == 63,
+          "le polygone passe derrière un point du bitmap plus proche, ou à profondeur égale");
+}
+
+void sort_test() {
+    // Deux translucides qui se chevauchent : A (plus bas) avant B dans la RAM.
+    Scene scene;
+    scene.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);  // plan arrière noir, alpha 31
+    scene.rectangle(0, 72, 20, 92, {63, 0, 0}, 0xc0U | (15U << 16U));   // lignes 100 à 119
+    scene.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U));  // lignes 90 à 109
+    scene.render(8);
+    check(scene.at(5, 105).color == std::array<std::uint8_t, 3>{31, 0, 15}, "tri par Y : B, plus haut, dessiné le premier");
+    scene.ram.swap_parameters = 1;
+    scene.render(8);
+    check(scene.at(5, 105).color == std::array<std::uint8_t, 3>{15, 0, 31}, "SWAP_BUFFERS bit 0 : ordre de la RAM");
+    Scene ties;  // même ligne du haut : la ligne du bas, puis l'ordre de la RAM
+    ties.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
+    ties.rectangle(0, 72, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U));  // lignes 90 à 119
+    ties.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U));  // lignes 90 à 109
+    ties.render(8);
+    check(ties.at(5, 100).color == std::array<std::uint8_t, 3>{31, 0, 15}, "même ligne du haut : la plus courte d'abord");
+    Scene tall;  // la ligne du haut d'abord : A (90 à 129) avant B (100 à 109)
+    tall.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
+    tall.rectangle(0, 82, 20, 92, {0, 0, 63}, 0xc0U | (15U << 16U));   // B : lignes 100 à 109
+    tall.rectangle(0, 62, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U));  // A : lignes 90 à 129
+    tall.render(8);
+    check(tall.at(5, 105).color == std::array<std::uint8_t, 3>{15, 0, 31}, "tri par la ligne du haut avant la ligne du bas");
+    Scene many;  // 40 translucides aux mêmes lignes : le tri garde l'ordre de la RAM
+    many.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
+    for (unsigned index = 0; index < 40; ++index)
+        many.rectangle(0, 82, 20, 102, {static_cast<std::uint8_t>(index * 3 % 64), static_cast<std::uint8_t>(index * 7 % 64), 0},
+                       0xc0U | (15U << 16U));
+    many.render(8);
+    const auto sorted = many.at(5, 100).color;
+    many.ram.swap_parameters = 1;
+    many.render(8);
+    check(sorted == many.at(5, 100).color, "tri stable : 40 polygones égaux restent dans l'ordre de la RAM");
+    Scene same;
+    same.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
+    same.rectangle(0, 82, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U));
+    same.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U));
+    same.render(8);
+    check(same.at(5, 100).color == std::array<std::uint8_t, 3>{15, 0, 31}, "mêmes lignes : l'ordre de la RAM");
+}
+
 void line_test() {
     Scene scene;
     scene.rectangle(0, 191, 2, 192, {63, 32, 10});
@@ -266,6 +342,8 @@ int main() {
     translucency_test();
     wireframe_and_alpha_test();
     interpolation_test();
+    rear_plane_test();
+    sort_test();
     line_test();
     return 0;
 }

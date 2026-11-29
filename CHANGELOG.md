@@ -244,6 +244,22 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - les formules de mélange ;
     - le rendu d'un carré texturé : transparence, décalque, toon, surbrillance, translucides A3I5 et A5I3, test alpha et profondeur par point ;
   - `nds_raven_machine` : un triangle texturé par le bus de l'ARM9, VRAMCNT et TEXIMAGE_PARAM compris.
+- **Cœur NDS, 3D : ombres, plan arrière en bitmap, tri des translucides** (d'après GBATEK, « DS 3D Shadow Polygons », « DS 3D Rear-Plane », « SWAP_BUFFERS ») :
+  - polygones d'ombre (mode 3) :
+    - ceux d'identifiant 0, le masque, marquent un tampon de pochoir là où ils passent le test de profondeur, sans rien dessiner ;
+    - les autres, le rendu, se dessinent seulement là où le pochoir est vide et sur un point d'un autre identifiant ; ils vident le pochoir qu'ils lisent ;
+    - deux ombres superposées de même identifiant ombrent donc une fois, et deux d'identifiants différents deux fois ;
+  - plan arrière en bitmap (DISP3DCNT bit 14) : couleur et alpha sur 1 bit dans l'emplacement de texture 2, profondeur dans le 3. Le bitmap de 256 × 256 points est décalé par CLRIMAGE_OFFSET et répété ; l'identifiant reste celui de CLEAR_COLOR ;
+  - tri automatique des translucides, sauf avec SWAP_BUFFERS bit 0 ;
+  - choix de RavenCore, faute de détail dans GBATEK :
+    - le tri se fait par ligne du haut, puis par ligne du bas, et l'ordre de la RAM départage ;
+    - CLRIMAGE_OFFSET prend Y en bits 8 à 15, pour couvrir 0 à 255 ;
+    - le rendu d'une ombre vide le pochoir de chaque point qu'il couvre, avant le test de profondeur, et prend la couleur du mode modulation ;
+    - chaque point dessiné, translucide ou non, écrit son identifiant.
+- En local, Pokémon Perle n'utilise jusqu'à l'image 3000 ni ombres ni plan arrière en bitmap, mais trie ses translucides. Son image reste identique à celle de la tranche précédente.
+- Tests :
+  - `nds_raven_shadow` (nouveau fichier) : sol dans le volume, devant et derrière, masque sans dessin, identifiants, pochoir vidé par le rendu et à chaque image ;
+  - `nds_raven_render` : plan arrière en bitmap, décalage, profondeur sur 15 bits, tri par lignes, égalités et stabilité sur 40 polygones.
 
 ### Modifié
 
