@@ -1,7 +1,10 @@
 #pragma once
 
 #include "gpu/geometry/polygon_ram.hpp"
+#include "gpu/raster/rasterizer.hpp"
 #include "gpu/raster/render_registers.hpp"
+#include "gpu/raster/texture_blend.hpp"
+#include "gpu/vram.hpp"
 
 #include <array>
 #include <cstdint>
@@ -20,11 +23,14 @@
 //   14) ; un translucide n'écrit sa profondeur qu'avec le bit 11 ;
 // - test alpha (DISP3DCNT bit 2, ALPHA_TEST_REF) ;
 // - mélange des translucides (DISP3DCNT bit 3) : (P × (A + 1) + F × (31 - A))
-//   / 32, alpha max(P, F) ; sans mélange si le point du dessous a l'alpha 0.
-// Couleurs : celles des sommets, interpolées (rasterizer.hpp).
-// Pas encore : textures, plan arrière en bitmap, tri automatique des
-// translucides, polygones d'ombre, contours, brouillard, anticrénelage,
-// ombrage toon.
+//   / 32, alpha max(P, F) ; sans mélange si le point du dessous a l'alpha 0 ;
+// - textures (DISP3DCNT bit 0, texture_sampler.hpp) et couleurs des sommets
+//   interpolées (rasterizer.hpp), mêlées selon le mode du polygone
+//   (texture_blend.hpp) : l'alpha devient propre à chaque point. Un point
+//   d'alpha 0 n'est pas dessiné ; un point translucide se mêle au tampon. Les
+//   polygones à texture A3I5 ou A5I3 sont tracés avec les translucides.
+// Pas encore : plan arrière en bitmap, tri automatique des translucides,
+// polygones d'ombre, contours, brouillard, anticrénelage.
 namespace ravenemu::nds {
 
 class Renderer {
@@ -40,15 +46,23 @@ public:
         std::uint8_t polygon_id{};
     };
 
-    void render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers);
+    void render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram);
     // Ligne en BGR555 ; `transparent` là où l'alpha est nul.
     void line(unsigned row, std::span<std::uint16_t, width> out) const noexcept;
     [[nodiscard]] const Pixel& pixel(unsigned x, unsigned y) const noexcept { return pixels_[y * width + x]; }
 
 private:
+    // Ce que le rendu d'une image lit, hors de la RAM des polygones.
+    struct Frame {
+        const Vram& vram;
+        const RenderRegisters& registers;
+        std::uint32_t display_control;
+    };
+
     void clear(const RenderRegisters& registers) noexcept;
-    void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, std::uint32_t display_control,
-              const RenderRegisters& registers);
+    void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame);
+    [[nodiscard]] static Shade shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha,
+                                     const Frame& frame) noexcept;
 
     std::array<Pixel, width * height> pixels_{};
 };

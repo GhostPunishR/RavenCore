@@ -29,6 +29,7 @@ struct Scene {
     PolygonRam ram;
     RenderRegisters registers;
     Renderer renderer;
+    Vram vram;
 
     Scene() { registers.write(0x354 - 0x320, 0x7fff, 0xffffU); }  // CLEAR_DEPTH : le plus loin, comme les jeux
 
@@ -52,7 +53,7 @@ struct Scene {
                    std::int32_t w = one) {
         polygon({vertex(x0, y0, color, z, w), vertex(x1, y0, color, z, w), vertex(x1, y1, color, z, w), vertex(x0, y1, color, z, w)}, attributes);
     }
-    void render(std::uint32_t display_control = 0) { renderer.render(ram, display_control, registers); }
+    void render(std::uint32_t display_control = 0) { renderer.render(ram, display_control, registers, vram); }
     // Point (x, ligne depuis le haut).
     [[nodiscard]] const Renderer::Pixel& at(unsigned x, unsigned row) const { return renderer.pixel(x, row); }
 };

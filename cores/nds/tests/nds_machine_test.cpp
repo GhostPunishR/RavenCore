@@ -381,6 +381,38 @@ void render_3d_test() {
     check(bottom(10, 180) != 0xffff'0000U, "mode 0, bit 3 à 0 : BG0 en texte, pas la 3D");
 }
 
+// Triangle texturé : la banque A, remplie de vert par le LCDC, devient
+// l'emplacement de texture 0 ; TEXIMAGE_PARAM choisit une texture directe.
+void texture_3d_test() {
+    Machine machine{test_rom("####", {0xeafffffeU}, {0xeafffffeU})};
+    auto& bus = machine.bus9;
+    const auto bottom = [&](unsigned x, unsigned y) { return machine.frame()[Hardware::screen_pixels + y * 256 + x]; };
+    bus.write8(0x0400'0240U, 0x80);  // VRAMCNT_A : LCDC
+    for (unsigned texel = 0; texel < 64; ++texel) bus.write16(0x0680'0000U + texel * 2, 0x83e0U);
+    bus.write8(0x0400'0240U, 0x83);           // VRAMCNT_A : textures, emplacement 0
+    bus.write32(0x0400'0000U, 0x0001'0108U);  // DISPCNT : BG0 en 3D
+    bus.write32(0x0400'0060U, 1);             // DISP3DCNT : textures
+    bus.write32(0x0400'0354U, 0x7fffU);
+    for (const auto mode : {0U, 1U}) {
+        bus.write32(0x0400'0440U, mode);
+        bus.write32(0x0400'0454U, 0);
+    }
+    bus.write32(0x0400'04a4U, 0x001f'00c0U);                         // POLYGON_ATTR : opaque, modulation
+    bus.write32(0x0400'04a8U, (7U << 26U) | (1U << 16U) | (1U << 17U));  // TEXIMAGE_PARAM : directe, 8 × 8 répétée
+    bus.write32(0x0400'0500U, 0);
+    bus.write32(0x0400'0480U, 0x7fff);  // COLOR : blanc
+    for (const auto xy : {0xf000'f000U, 0xf000'0800U, 0x0800'f000U}) {
+        bus.write32(0x0400'048cU, xy);
+        bus.write32(0x0400'048cU, 0);
+    }
+    bus.write32(0x0400'0540U, 0);
+    for (int frame = 0; frame < 3; ++frame) machine.run_frame();
+    check(bottom(10, 180) == 0xff00'ff00U, "triangle texturé par le bus de l'ARM9 : vert de la texture");
+    bus.write32(0x0400'0060U, 0);  // DISP3DCNT : sans texture
+    machine.run_frame();
+    check(bottom(10, 180) == 0xffff'ffffU, "sans texture : la couleur du sommet");
+}
+
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
 void video_test() {
     const std::initializer_list<std::uint32_t> program{
@@ -634,6 +666,7 @@ int main() {
     rtc_interrupt_test();
     geometry_machine_test();
     render_3d_test();
+    texture_3d_test();
     video_test();
     dma_test();
     two_processors_test();

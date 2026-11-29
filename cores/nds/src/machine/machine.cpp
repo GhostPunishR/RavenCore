@@ -110,7 +110,7 @@ void Machine::on_lcd_event(LcdTiming::Phase phase, Cycles now) {
         // Le rendu 3D commence à la ligne 214 (GBATEK, RDLINES_COUNT), pour
         // l'image suivante : la RAM de rendu, échangée au V-Blank.
         if (line == render_3d_line)
-            hw.renderer.render(hw.geometry.polygons().rendering(), hw.engine_a.read(0x60) & 0xffffU, hw.render_registers);
+            hw.renderer.render(hw.geometry.polygons().rendering(), hw.engine_a.read(0x60) & 0xffffU, hw.render_registers, hw.vram);
         if (line == LcdTiming::visible_lines) {
             bus9.trigger_dma(DmaTiming::vblank);
             bus7.trigger_dma(DmaTiming::vblank);

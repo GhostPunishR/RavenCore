@@ -21,6 +21,10 @@ struct RenderRegisters {
     [[nodiscard]] std::uint32_t clear_color() const noexcept { return word(0x350); }   // CLEAR_COLOR
     [[nodiscard]] std::uint32_t clear_depth() const noexcept { return word(0x354) & 0x7fffU; }  // CLEAR_DEPTH
     [[nodiscard]] std::uint32_t alpha_test() const noexcept { return word(0x340) & 31U; }  // ALPHA_TEST_REF
+    // TOON_TABLE : couleur `index` (0 à 31), en BGR555.
+    [[nodiscard]] std::uint16_t toon_color(unsigned index) const noexcept {
+        return static_cast<std::uint16_t>((word(0x380 + (index / 2) * 4) >> ((index & 1U) * 16U)) & 0x7fffU);
+    }
 };
 
 } // namespace ravenemu::nds

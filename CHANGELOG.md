@@ -223,6 +223,27 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - l'interpolation linéaire et en perspective, avec des w de plus de 20 bits, et les profondeurs en Z et en W ;
     - la ligne en BGR555 ;
   - `nds_raven_machine` : un triangle envoyé par le bus de l'ARM9 sort rouge à l'écran du bas. Le test vérifie aussi le défilé par BG0HOFS, le mode 6, le mode 0 sans le bit 3 et RDLINES_COUNT.
+- **Cœur NDS, 3D : textures** (`gpu/raster/texture_sampler.cpp`, `texture_blend.hpp`, d'après GBATEK, « DS Memory Control - VRAM », « DS 3D Texture Attributes », « DS 3D Texture Formats », « DS 3D Texture Blending ») :
+  - VRAM : les banques A à D deviennent les emplacements de texture 0 à 3 (MST 3), E les emplacements de palette 0 à 3, F et G l'emplacement 0, 1, 4 ou 5. Le CPU ne les voit plus ;
+  - TEXIMAGE_PARAM : adresse, taille de 8 à 1024 texels par côté, bornage ou répétition, retournement, couleur 0 transparente. PLTT_BASE, par pas de 16 octets (8 pour 4 couleurs) ;
+  - les sept formats : A3I5 (alpha étendu en A × 4 + A / 2), 4, 16 et 256 couleurs, compressé 4 × 4 et ses quatre modes, A5I3 et couleur directe ;
+  - mélange avec la couleur du sommet selon le mode du polygone : modulation, décalque, toon et surbrillance par TOON_TABLE (DISP3DCNT bit 1) ;
+  - DISP3DCNT bit 0 coupe les textures ;
+  - l'alpha devient propre à chaque point. Un point d'alpha 0 n'est pas dessiné, le test alpha porte sur l'alpha final, et un point translucide se mêle au tampon sans écrire sa profondeur (sauf POLYGON_ATTR bit 11). Les polygones à texture A3I5 ou A5I3 sont tracés avec les translucides ;
+  - choix de RavenCore, faute de détail dans GBATEK :
+    - l'adresse d'un texel boucle sur les 512 Kio des textures ;
+    - les couleurs mêlées du format compressé se calculent sur 5 bits par composante ;
+    - Rv indexe la table toon par ses 5 bits hauts ;
+    - sans texture, le décalque rend la couleur du sommet, et le toon utilise un texel blanc.
+- En local, Pokémon Perle affiche maintenant sa scène texturée : arbres, clôtures, fleurs, chemins et personnage. Elle tourne à environ 88 images par seconde en Release sur la machine de test.
+- Tests :
+  - `nds_raven_texture` (nouveau fichier) couvre :
+    - les emplacements de VRAM ;
+    - les sept formats et les quatre modes du format compressé, dans les emplacements 0 et 2 ;
+    - bornage, répétition et retournement dans les deux directions ;
+    - les formules de mélange ;
+    - le rendu d'un carré texturé : transparence, décalque, toon, surbrillance, translucides A3I5 et A5I3, test alpha et profondeur par point ;
+  - `nds_raven_machine` : un triangle texturé par le bus de l'ARM9, VRAMCNT et TEXIMAGE_PARAM compris.
 
 ### Modifié
 
