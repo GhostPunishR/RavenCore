@@ -2,6 +2,8 @@
 
 #include "check.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <vector>
@@ -125,10 +127,58 @@ void save_detection_test() {
           "fichier de 512 Kio sur une puce inconnue : Flash de 512 Kio");
 }
 
+// Contenu de l'hôte (un fichier de taille libre) : la puce le prend quand la
+// détection choisit son type, coupé ou complété à sa taille.
+void save_backing_test() {
+    constexpr std::uint32_t command_instruction = 0x0380'0670U;
+    constexpr std::uint32_t data_instruction = 0x0380'06b4U;
+    SaveMemory chip;
+    const auto command = [&](std::initializer_list<std::uint8_t> head, std::initializer_list<std::uint8_t> data) {
+        std::vector<std::uint8_t> replies;
+        for (const auto byte : head) replies.push_back(chip.transfer(byte, command_instruction));
+        for (const auto byte : data) replies.push_back(chip.transfer(byte, data_instruction));
+        chip.deselect();
+        return replies;
+    };
+    const auto content = [](std::size_t size) {
+        std::vector<std::uint8_t> bytes(size);
+        for (std::size_t index = 0; index < size; ++index)
+            bytes[index] = static_cast<std::uint8_t>((index * 7U + (index >> 8U)) ^ 0x5aU);
+        return bytes;
+    };
+    const auto large = content(256 * 1024);
+    chip.set_backing(large);
+    chip.set_type(SaveType::automatic);
+    check(command({0x0b, 0x05}, {0x00})[2] == large[0x105] && chip.data().size() == 512 &&
+              std::equal(chip.data().begin(), chip.data().end(), large.begin()) && !chip.dirty(),
+          "EEPROM de 0,5 Kio : le début du contenu, lu dès la détection");
+    const auto small = content(100);
+    chip.set_backing(small);
+    chip.set_type(SaveType::automatic);
+    command({0x06}, {});
+    command({0x02, 0x01, 0x23}, {0x77});
+    check(chip.type() == SaveType::eeprom_64k && chip.data()[0x50] == small[0x50] && chip.data()[99] == small[99] &&
+              chip.data()[100] == 0xff && chip.data()[0x0123] == 0x77,
+          "EEPROM de 64 Kio : contenu court complété par des 0xFF, écriture rejouée par-dessus");
+    chip.set_backing(large);
+    chip.set_type(SaveType::automatic);
+    check(command({0x03, 0x00, 0x00, 0x10}, {0x00})[4] == large[0x10] && chip.data().size() == 1024 * 1024 &&
+              chip.data()[large.size()] == 0xff,
+          "Flash de 1 Mio en attendant une écriture : le contenu se lit déjà");
+    command({0x06}, {});
+    command({0x02, 0x00, 0x00, 0x10}, {0x00});
+    check(chip.type() == SaveType::eeprom_128k && chip.data().size() == 128 * 1024 && chip.data()[0x10] == 0x00 &&
+              chip.data()[0x11] == large[0x11] && chip.data()[0x1ffff] == large[0x1ffff],
+          "puis WR : l'EEPROM de 128 Kio reprend le contenu");
+    chip.set_type(SaveType::eeprom_8k);
+    check(chip.data()[0] == 0xff && chip.data()[0x1fff] == 0xff, "type imposé : puce vierge, sans le contenu");
+}
+
 } // namespace
 
 int main() {
     save_memory_test();
     save_detection_test();
+    save_backing_test();
     return 0;
 }
