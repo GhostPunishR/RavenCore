@@ -153,7 +153,10 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
     }
     switch (offset) {
     case 0x004: hw.lcd.write(0, value, mask); break;
-    case 0x130: hw.key_control[0] = merge(hw.key_control[0], value >> 16U, mask >> 16U) & 0xc3ffU; break;
+    case 0x130:
+        hw.key_control[0] = merge(hw.key_control[0], value >> 16U, mask >> 16U) & 0xc3ffU;
+        hw.keypad_changed(1);
+        break;
     case 0x180: hw.ipc.write_sync(0, value, mask); break;
     case 0x184: hw.ipc.write_control(0, value, mask); break;
     case 0x188: hw.ipc.send(0, value); break;

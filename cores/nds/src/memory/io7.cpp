@@ -77,7 +77,10 @@ void Bus7::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
     if (offset == 0x134) return hw.rtc_interrupt.write_rcnt(value, mask & 0xffffU);  // EXTKEYIN en lecture seule
     switch (offset) {
     case 0x004: hw.lcd.write(1, value, mask); break;
-    case 0x130: hw.key_control[1] = merge(hw.key_control[1], value >> 16U, mask >> 16U) & 0xc3ffU; break;
+    case 0x130:
+        hw.key_control[1] = merge(hw.key_control[1], value >> 16U, mask >> 16U) & 0xc3ffU;
+        hw.keypad_changed(2);
+        break;
     case 0x180: hw.ipc.write_sync(1, value, mask); break;
     case 0x184: hw.ipc.write_control(1, value, mask); break;
     case 0x188: hw.ipc.send(1, value); break;

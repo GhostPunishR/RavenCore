@@ -8,6 +8,7 @@
 #include "gpu/raster/render_registers.hpp"
 #include "gpu/raster/renderer.hpp"
 #include "gpu/display_capture.hpp"
+#include "input/keypad.hpp"
 #include "gpu/main_memory_display.hpp"
 #include "gpu/vram.hpp"
 #include "gpu/lcd_timing.hpp"
@@ -72,6 +73,12 @@ struct Hardware {
 
     // Après un changement du moteur de géométrie : IRQ 21 (un niveau, que
     // l'acquittement n'efface pas) et prochain rendez-vous.
+    // KEYINPUT ou KEYCNT changés : IRQ 12 des CPU vérifiés (bit 0 : ARM9, bit
+    // 1 : ARM7) dont la condition est vraie.
+    void keypad_changed(unsigned cpus) noexcept {
+        if ((cpus & 1U) != 0 && keypad_interrupt(keys, key_control[0])) irq9.request(irq::keypad);
+        if ((cpus & 2U) != 0 && keypad_interrupt(keys, key_control[1])) irq7.request(irq::keypad);
+    }
     void geometry_changed() noexcept {
         if (geometry.irq_condition()) irq9.request(irq::geometry_fifo);
         const auto next = geometry.next_event();

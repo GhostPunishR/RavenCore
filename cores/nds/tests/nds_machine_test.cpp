@@ -440,6 +440,85 @@ void capture_test() {
           "capture de la FIFO : la ligne écrite, puis des points noirs");
 }
 
+// Boutons, couvercle et IRQ du clavier, lus par les bus des deux CPU
+// (GBATEK, « GBA Keypad Input », « EXTKEYIN »).
+void input_test() {
+    Machine machine{test_rom("####", {0xeafffffeU}, {0xeafffffeU})};
+    auto& bus9 = machine.bus9;
+    auto& bus7 = machine.bus7;
+    const std::initializer_list<Button> keys{Button::a, Button::b,    Button::select, Button::start, Button::right,
+                                             Button::left, Button::up, Button::down,   Button::r,     Button::l};
+    unsigned bit = 0;
+    bool all = true;
+    for (const auto button : keys) {
+        machine.set_button(button, true);
+        all = all && bus9.read16(0x0400'0130U) == (0x3ffU & ~(1U << bit)) && bus7.read16(0x0400'0130U) == (0x3ffU & ~(1U << bit));
+        machine.set_button(button, false);
+        ++bit;
+    }
+    check(all && bus9.read16(0x0400'0130U) == 0x3ff, "KEYINPUT : A, B, Select, Start, croix, R, L en bits 0 à 9, lus par les deux CPU");
+    machine.set_button(Button::x, true);
+    machine.set_button(Button::debug, true);
+    check(bus7.read16(0x0400'0136U) == 0x76 && bus9.read16(0x0400'0130U) == 0x3ff, "EXTKEYIN : X (bit 0), Debug (bit 3)");
+    machine.set_button(Button::x, false);
+    machine.set_button(Button::debug, false);
+    machine.set_button(Button::y, true);
+    check(bus7.read16(0x0400'0136U) == 0x7d, "EXTKEYIN : Y (bit 1)");
+    machine.set_button(Button::y, false);
+
+    const auto if9 = [&] { return bus9.read32(0x0400'0214U) & (1U << 12U); };
+    const auto if7 = [&] { return bus7.read32(0x0400'0214U) & (1U << 12U); };
+    const auto acknowledge = [&] {
+        bus9.write32(0x0400'0214U, 1U << 12U);
+        bus7.write32(0x0400'0214U, 1U << 12U);
+    };
+    bus9.write16(0x0400'0132U, 0xffff);
+    check(bus9.read16(0x0400'0132U) == 0xc3ff, "KEYCNT : bits 10 à 13 inutilisés");
+    bus9.write16(0x0400'0132U, 0x4003);  // A ou B
+    machine.set_button(Button::a, true);
+    check(if9() != 0 && if7() == 0, "KEYCNT de l'ARM9, OU : A appuyé, IRQ 12 de l'ARM9 seulement");
+    acknowledge();
+    machine.set_button(Button::a, true);
+    machine.set_button(Button::x, true);
+    check(if9() == 0, "même état, ou bouton hors KEYINPUT : pas de nouvelle IRQ");
+    machine.set_button(Button::x, false);
+    bus7.write16(0x0400'0132U, 0x4001);  // KEYCNT de l'ARM7 écrit pendant que A est appuyé
+    check(if7() != 0 && if9() == 0, "KEYCNT écrit, condition vraie : IRQ du seul CPU qui l'écrit");
+    acknowledge();
+    machine.set_button(Button::a, false);
+    bus9.write16(0x0400'0132U, 0xc003);  // A et B
+    machine.set_button(Button::a, true);
+    check(if9() == 0, "ET : A seul ne suffit pas");
+    machine.set_button(Button::b, true);
+    check(if9() != 0, "ET : A et B appuyés");
+    acknowledge();
+    bus9.write16(0x0400'0132U, 0xc000);  // ET, aucun bouton choisi
+    machine.set_button(Button::l, true);
+    bus9.write16(0x0400'0132U, 0x0003);  // IRQ coupée
+    machine.set_button(Button::r, true);
+    check(if9() == 0, "ET sans bouton choisi, ou bit 14 à 0 : pas d'IRQ");
+    machine.set_button(Button::l, false);
+    machine.set_button(Button::r, false);
+    machine.set_button(Button::a, false);
+    machine.set_button(Button::b, false);
+    acknowledge();
+    bus7.write16(0x0400'0132U, 0x4200);  // ARM7 : L
+    machine.set_button(Button::l, true);
+    check(if7() != 0 && if9() == 0, "bouton appuyé : IRQ 12 de l'ARM7 selon son KEYCNT (L, bit 9)");
+    acknowledge();
+    bus9.write16(0x0400'0132U, 0x4200);  // KEYCNT de l'ARM9 écrit, L appuyé
+    check(if9() != 0 && if7() == 0, "KEYCNT de l'ARM9 écrit : IRQ de l'ARM9 seul, pas de l'ARM7");
+
+    const auto hinge = [&] { return bus7.read32(0x0400'0214U) & (1U << 22U); };
+    machine.set_lid_closed(true);
+    check((bus7.read16(0x0400'0136U) & 0x80U) != 0 && hinge() == 0, "couvercle fermé : EXTKEYIN bit 7, pas d'IRQ");
+    machine.set_lid_closed(false);
+    check((bus7.read16(0x0400'0136U) & 0x80U) == 0 && hinge() != 0, "couvercle ouvert : IRQ 22 de l'ARM7");
+    bus7.write32(0x0400'0214U, 1U << 22U);
+    machine.set_lid_closed(false);
+    check(hinge() == 0, "déjà ouvert : pas de nouvelle IRQ");
+}
+
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
 void video_test() {
     const std::initializer_list<std::uint32_t> program{
@@ -695,6 +774,7 @@ int main() {
     render_3d_test();
     texture_3d_test();
     capture_test();
+    input_test();
     video_test();
     dma_test();
     two_processors_test();

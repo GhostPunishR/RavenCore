@@ -41,6 +41,11 @@ public:
     // Écran tactile : point touché (pixels de l'écran du bas), ou relâché ;
     // EXTKEYIN bit 6 suit le crayon.
     void set_touch(bool pressed, unsigned x = 0, unsigned y = 0) noexcept;
+    // Bouton appuyé ou relâché (input/keypad.hpp) ; l'IRQ 12 suit KEYCNT.
+    void set_button(Button button, bool pressed) noexcept;
+    // Couvercle fermé ou ouvert (EXTKEYIN bit 7) : l'ouverture demande l'IRQ
+    // 22 de l'ARM7 (GBATEK, « Screens unfolding »).
+    void set_lid_closed(bool closed) noexcept;
     // Son produit depuis le dernier retrait, en stéréo (gauche, droite) à
     // 32 728,5 Hz (1024 périodes système) : l'hôte le lit puis le vide.
     [[nodiscard]] std::vector<std::int16_t>& audio() noexcept { return hw.sound.output(); }
