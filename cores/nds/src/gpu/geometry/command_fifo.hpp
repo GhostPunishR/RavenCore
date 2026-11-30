@@ -15,16 +15,6 @@
 // les autres sont ignorées sans prendre de paramètre.
 namespace ravenemu::nds::geometry {
 
-struct Entry {
-    // État instantané (state/state_archive.hpp).
-    template <class Archive>
-    void serialize(Archive& archive) {
-        archive(command, parameter);
-    }
-    std::uint8_t command{};
-    std::uint32_t parameter{};
-};
-
 // Nombre de paramètres d'une commande, -1 si elle n'existe pas.
 constexpr int parameter_count(unsigned command) noexcept {
     switch (command) {
@@ -75,6 +65,17 @@ constexpr std::size_t entries_of(unsigned command) noexcept {
     return count <= 0 ? 1U : static_cast<std::size_t>(count);
 }
 
+struct Entry {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(command, parameter);
+        archive.require(parameter_count(command) >= 0);  // seules les commandes connues entrent
+    }
+    std::uint8_t command{};
+    std::uint32_t parameter{};
+};
+
 class CommandFifo {
 public:
     // État instantané (state/state_archive.hpp).
@@ -82,6 +83,9 @@ public:
     void serialize(Archive& archive) {
         archive.dynamic(pipe_, pipe_capacity);
         archive.dynamic(fifo_, 16 * fifo_capacity);
+        // Le FIFO ne se remplit qu'une fois le tube plein, et le tube se
+        // recharge du FIFO : une entrée en attente n'est jamais derrière un tube vide.
+        archive.require(fifo_.empty() || !pipe_.empty());
     }
     static constexpr std::size_t fifo_capacity = 256;
     static constexpr std::size_t pipe_capacity = 4;
@@ -119,7 +123,12 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(commands_, count_, index_, remaining_);
-        archive.require(count_ <= commands_.size() && index_ <= commands_.size());
+        // Commandes connues ; des paramètres restent à venir pour la commande
+        // en cours seulement, au plus son nombre de paramètres.
+        archive.require(count_ <= commands_.size() && index_ <= count_);
+        for (unsigned slot = 0; slot < count_; ++slot) archive.require(parameter_count(commands_[slot]) >= 0);
+        archive.require(remaining_ == 0 ||
+                        (index_ < count_ && static_cast<int>(remaining_) <= parameter_count(commands_[index_])));
     }
     template <typename Emit>
     void write(std::uint32_t word, Emit&& emit) {

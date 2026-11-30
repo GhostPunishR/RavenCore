@@ -147,7 +147,14 @@ void lcd_test() {
             static_cast<void>(lcd.on_event(scheduler, at));
         }
     };
+    check(lcd.expects_event_at(0) && lcd.expects_event_at(LcdTiming::line_cycles) && !lcd.expects_event_at(1),
+          "au démarrage, la ligne 0 commence aussitôt");
+    run_to(0);
+    check(lcd.expects_event_at(LcdTiming::hblank_start[0]) && !lcd.expects_event_at(LcdTiming::hblank_start[1]),
+          "ligne commencée : H-Blank de l'ARM9 attendu");
     run_to(LcdTiming::hblank_start[0]);
+    check(lcd.expects_event_at(LcdTiming::hblank_start[1]) && !lcd.expects_event_at(LcdTiming::line_cycles),
+          "événement attendu : celui de la phase en cours");
     check(lcd.line() == 0 && (lcd.read(0) & 2U) != 0 && (lcd.read(1) & 2U) == 0, "H-Blank de l'ARM9 avant celui de l'ARM7");
     run_to(10 * LcdTiming::line_cycles);
     check(lcd.line() == 10 && (lcd.read(0) & 4U) != 0 && (arm9.flags() & (1U << irq::vcount)) != 0, "V-Count");

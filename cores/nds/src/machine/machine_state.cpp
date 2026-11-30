@@ -68,7 +68,30 @@ void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_byt
     state::Reader reader{in, index_bytes};
     serialize(reader);
     if (!in.exhausted()) throw SaveStateError("État NDS corrompu");
+    check_times();
     hw.sound.output().clear();
+}
+
+// Dates d'un état écrit entre deux tranches de temps : tout ce qui est échu
+// avant `now` est traité. Le prochain événement d'écran, celui de la phase en
+// cours, tombe donc dans la ligne qui suit (à `now` même pour une machine
+// neuve) ; le son, les timers et les CPU ont avancé jusqu'à `now`, ou un peu
+// au-delà par un accès du CPU en fin de tranche. Un état faux ne doit ni
+// bloquer run_frame (aucune image ne finirait) ni lancer un rattrapage sans
+// fin : une image de retard au plus, aucune date démesurée.
+void Machine::check_times() const {
+    // Plus de mille ans de jeu. Sous cette borne, que `now` suit à un
+    // échantillon près par le son, les sommes de dates ne débordent pas.
+    constexpr Cycles time_limit = Cycles{1} << 60U;
+    constexpr auto frame = LcdTiming::frame_cycles;
+    const auto now = hw.now;
+    const auto recent = [now](Cycles time, Cycles lag) { return time <= time_limit && (time >= now || now - time <= lag); };
+    const auto lcd = hw.scheduler.time_of(Event::lcd);
+    const auto consistent = lcd >= now && lcd - now <= LcdTiming::line_cycles &&
+                            hw.lcd.expects_event_at(lcd) && recent(hw.sound.sample_time(), Sound::cycles_per_sample - 1) &&
+                            recent(hw.timers9.last(), frame) && recent(hw.timers7.last(), frame) &&
+                            recent(hw.arm9_time(), frame) && recent(hw.arm7_time(), frame);
+    if (!consistent) throw SaveStateError("État NDS corrompu");
 }
 
 } // namespace ravenemu::nds

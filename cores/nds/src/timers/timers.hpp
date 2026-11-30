@@ -35,6 +35,9 @@ public:
         }
     }
 
+    // Date jusqu'où les timers ont avancé.
+    [[nodiscard]] Cycles last() const noexcept { return last_; }
+
     // Date du prochain débordement d'un timer à horloge propre.
     [[nodiscard]] Cycles next_overflow() const noexcept {
         auto next = Scheduler::never;
@@ -80,6 +83,8 @@ private:
         template <class Archive>
         void serialize(Archive& archive) {
             archive(reload, control, counter, fraction);
+            // Compteur de 16 bits ; reste du prédiviseur, sous 1024 (F/1024).
+            archive.require(counter <= 0xffffU && fraction < 1024U);
         }
         std::uint16_t reload{};
         std::uint16_t control{};
