@@ -117,6 +117,21 @@ void update_save_ram() {
     auto& chip = game->machine->hw.card.save();
     if (chip.dirty()) copy_chip_to_save_ram(chip);
 }
+// Après un état relu, sa puce devient la sauvegarde. Une puce déjà détectée
+// (données présentes) remplit SAVE_RAM, 0xFF au-delà, et la machine reprend ce
+// contenu pour une détection qui reprendrait (Flash provisoire qui devient une
+// EEPROM) ; sans cela, elle reprendrait la sauvegarde d'avant l'état. Un état
+// d'avant toute détection laisse SAVE_RAM tel quel : la puce le prendra.
+void adopt_restored_chip(nds::SaveMemory& chip) {
+    const auto data = chip.data();
+    if (!data.empty()) {
+        const auto copied = std::min(data.size(), game->save_ram.size());
+        std::copy_n(data.begin(), copied, game->save_ram.begin());
+        std::fill(game->save_ram.begin() + static_cast<std::ptrdiff_t>(copied), game->save_ram.end(), std::uint8_t{0xff});
+        chip.set_backing(game->save_ram);
+    }
+    chip.clear_dirty();
+}
 void import_save_ram_once() {
     if (!game->pending_save_import) return;
     game->pending_save_import = false;
@@ -333,7 +348,7 @@ bool retro_serialize(void* data, std::size_t size) {
     }
 }
 // L'état est lu dans une machine neuve, qui ne remplace l'ancienne qu'une
-// fois l'état accepté. La puce de l'état devient la sauvegarde.
+// fois l'état accepté. La puce de l'état devient la sauvegarde (adopt_restored_chip).
 bool retro_unserialize(const void* data, std::size_t size) {
     if (!game || !data) return false;
     try {
@@ -343,7 +358,7 @@ bool retro_unserialize(const void* data, std::size_t size) {
         auto machine = machine_like(*game->machine, game->save_ram);
         machine->load_state(states->front());
         game->machine = std::move(machine);
-        copy_chip_to_save_ram(game->machine->hw.card.save());
+        adopt_restored_chip(game->machine->hw.card.save());
         return true;
     } catch (const std::exception& error) {
         log_failure(RETRO_LOG_WARN, "état refusé", error.what());

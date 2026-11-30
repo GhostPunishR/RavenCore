@@ -170,6 +170,81 @@ const std::initializer_list<std::uint32_t> arm7_program{
     0x00008201U,  // .word 0x8201
 };
 
+// Seconde ROM, pour la Flash provisoire : l'ARM9 lit le compte à 000020h
+// avec une adresse de 3 octets (la puce se prend pour une Flash de 1 Mio en
+// attendant une écriture), puis attend A ou B pour écrire le compte + 1 avec
+// WR (02h), à 000030h ou 000040h : la puce devient une EEPROM de 128 Kio.
+const std::initializer_list<std::uint32_t> flash_arm9_program{
+    0xe3a01000U,  // mov r1, #0
+    0xe3a00003U,  // mov r0, #0x03
+    0xeb000023U,  // bl .Lcommand              ; RD
+    0xe3a00000U,  // mov r0, #0x00
+    0xeb000021U,  // bl .Lcommand
+    0xe3a00000U,  // mov r0, #0x00
+    0xeb00001fU,  // bl .Lcommand
+    0xe3a00020U,  // mov r0, #0x20
+    0xeb00001dU,  // bl .Lcommand              ; adresse 000020h sur 3 octets
+    0xe3a01001U,  // mov r1, #1
+    0xe3a00000U,  // mov r0, #0
+    0xeb000027U,  // bl .Ldata                 ; compte, puce relâchée
+    0xe2805001U,  // add r5, r0, #1
+    0xe3a06301U,  // mov r6, #0x04000000
+    0xe2866c01U,  // add r6, r6, #0x100
+    // .Lwait:
+    0xe1d633b0U,  // ldrh r3, [r6, #0x30]      ; KEYINPUT
+    0xe3130001U,  // tst r3, #1
+    0x03a07030U,  // moveq r7, #0x30           ; A : à 000030h
+    0x0a000003U,  // beq .Lwrite
+    0xe3130002U,  // tst r3, #2
+    0x03a07040U,  // moveq r7, #0x40           ; B : à 000040h
+    0x0a000000U,  // beq .Lwrite
+    0xeafffff7U,  // b .Lwait
+    // .Lwrite:
+    0xe3a01001U,  // mov r1, #1
+    0xe3a00006U,  // mov r0, #0x06
+    0xeb00000cU,  // bl .Lcommand              ; WREN
+    0xe3a01000U,  // mov r1, #0
+    0xe3a00002U,  // mov r0, #0x02
+    0xeb000009U,  // bl .Lcommand              ; WR : EEPROM de 128 Kio
+    0xe3a00000U,  // mov r0, #0x00
+    0xeb000007U,  // bl .Lcommand
+    0xe3a00000U,  // mov r0, #0x00
+    0xeb000005U,  // bl .Lcommand
+    0xe1a00007U,  // mov r0, r7
+    0xeb000003U,  // bl .Lcommand
+    0xe3a01001U,  // mov r1, #1
+    0xe20500ffU,  // and r0, r5, #0xff
+    0xeb00000dU,  // bl .Ldata                 ; compte + 1
+    0xeafffffeU,  // .Ldone: b .Ldone
+    // .Lcommand et .Ldata : comme dans arm9_program
+    0xe3a02301U,  // mov r2, #0x04000000
+    0xe2822e1aU,  // add r2, r2, #0x1a0        ; AUXSPICNT
+    0xe3a03a0aU,  // mov r3, #0xa000           ; slot activé, mode SPI
+    0xe3510000U,  // cmp r1, #0
+    0x03833040U,  // orreq r3, r3, #0x40       ; puce gardée
+    0xe1c230b0U,  // strh r3, [r2]
+    0xe1c200b2U,  // strh r0, [r2, #2]         ; AUXSPIDATA
+    0xe1d230b0U,  // 1: ldrh r3, [r2]
+    0xe3130080U,  // tst r3, #0x80
+    0x1afffffcU,  // bne 1b
+    0xe1d200b2U,  // ldrh r0, [r2, #2]
+    0xe20000ffU,  // and r0, r0, #0xff
+    0xe12fff1eU,  // bx lr
+    0xe3a02301U,  // .Ldata: mov r2, #0x04000000
+    0xe2822e1aU,  // add r2, r2, #0x1a0
+    0xe3a03a0aU,  // mov r3, #0xa000
+    0xe3510000U,  // cmp r1, #0
+    0x03833040U,  // orreq r3, r3, #0x40
+    0xe1c230b0U,  // strh r3, [r2]
+    0xe1c200b2U,  // strh r0, [r2, #2]
+    0xe1d230b0U,  // 1: ldrh r3, [r2]
+    0xe3130080U,  // tst r3, #0x80
+    0x1afffffcU,  // bne 1b
+    0xe1d200b2U,  // ldrh r0, [r2, #2]
+    0xe20000ffU,  // and r0, r0, #0xff
+    0xe12fff1eU,  // bx lr
+};
+
 void put32(std::vector<std::uint8_t>& rom, std::size_t at, std::uint32_t value) {
     for (unsigned byte = 0; byte < 4; ++byte) rom[at + byte] = static_cast<std::uint8_t>(value >> (8U * byte));
 }
@@ -182,7 +257,8 @@ std::uint16_t crc16(std::span<const std::uint8_t> bytes) {
     }
     return static_cast<std::uint16_t>(crc);
 }
-std::vector<std::uint8_t> test_rom() {
+std::vector<std::uint8_t> test_rom(std::initializer_list<std::uint32_t> arm9 = arm9_program,
+                                   std::initializer_list<std::uint32_t> arm7 = arm7_program) {
     std::vector<std::uint8_t> rom(0x800);
     const std::string_view title{"RAVENTEST###"};
     std::copy(title.begin(), title.end(), rom.begin());
@@ -197,8 +273,8 @@ std::vector<std::uint8_t> test_rom() {
             offset += 4;
         }
     };
-    place(0x20, 0x200, 0x0200'0000U, arm9_program);
-    place(0x30, 0x400, 0x037f'8000U, arm7_program);
+    place(0x20, 0x200, 0x0200'0000U, arm9);
+    place(0x30, 0x400, 0x037f'8000U, arm7);
     const auto crc = crc16(std::span<const std::uint8_t>{rom}.first(0x15e));
     rom[0x15e] = static_cast<std::uint8_t>(crc);
     rom[0x15f] = static_cast<std::uint8_t>(crc >> 8U);
@@ -447,7 +523,10 @@ void reset_test() {
     retro_reset();
     run(2);
     check(save_ram()[0x20] == 43, "redémarrage : le jeu relit 42 et écrit 43");
+    save_ram()[0x30000] = 0x55;  // au-delà de la puce : un reste d'une autre sauvegarde
     check(retro_unserialize(state.data(), state.size()) && save_ram()[0x20] == 42, "état relu : la sauvegarde suit sa puce");
+    check(save_ram()[0x30000] == 0xff && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == save_capacity,
+          "état relu : au-delà de sa puce, 0xFF ; SAVE_RAM garde sa taille");
     run(2);
     check(save_ram()[0x20] == 42, "après l'état, le jeu tourne dans sa boucle, sans écrire");
 }
@@ -464,6 +543,35 @@ void state_before_detection_test(std::vector<std::uint8_t>& rom) {
     check(retro_unserialize(state.data(), state.size()) && save_ram()[0x20] == 42, "état sans puce : sauvegarde gardée");
     run(2);
     check(save_ram()[0x20] == 43, "le jeu repart du début et lit la sauvegarde du moment");
+}
+
+// Un état pris pendant la Flash provisoire : relu après une première
+// écriture (A, à 000030h), puis une autre (B, à 000040h). L'EEPROM qui se
+// décide alors prend le contenu de l'état, pas la sauvegarde écrite après lui.
+void provisional_flash_test() {
+    retro_unload_game();
+    auto rom = test_rom(flash_arm9_program, {0xeafffffeU});
+    check(load(rom), "ROM de la Flash provisoire chargée");
+    std::vector<std::uint8_t> file(128 * 1024, 0x5a);
+    file[0x20] = 41;
+    file[0x30] = 0x33;
+    file[0x40] = 0x44;
+    std::copy(file.begin(), file.end(), save_ram());
+    run(2);
+    const auto state = serialize();
+    held[RETRO_DEVICE_ID_JOYPAD_A] = true;
+    run(2);
+    held = {};
+    check(save_ram()[0x30] == 42 && save_ram()[0x40] == 0x44 && save_ram()[0x21] == 0x5a,
+          "A : EEPROM de 128 Kio décidée, le compte + 1 à 000030h");
+    check(retro_unserialize(state.data(), state.size()) && save_ram()[0x30] == 0x33 && save_ram()[0x20] == 41 &&
+              save_ram()[0x30000] == 0xff,
+          "état de la Flash provisoire relu : sa puce devient la sauvegarde");
+    held[RETRO_DEVICE_ID_JOYPAD_B] = true;
+    run(2);
+    held = {};
+    check(save_ram()[0x40] == 42 && save_ram()[0x30] == 0x33 && save_ram()[0x21] == 0x5a,
+          "B : l'EEPROM reprend le contenu de l'état, sans l'écriture d'après lui");
 }
 
 } // namespace
@@ -495,6 +603,7 @@ int main() {
         state_test();
         reset_test();
         state_before_detection_test(rom);
+        provisional_flash_test();
         retro_deinit();
     } catch (const std::exception& error) {
         std::cerr << "RavenNDS : " << error.what() << '\n';
