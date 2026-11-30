@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <initializer_list>
 #include <set>
 #include <utility>
@@ -223,13 +222,21 @@ void interpolation_test() {
     far.polygon({fl, fr, ft, ftl});
     far.render();
     check(far.at(32, 160).color[0] == 15, "en perspective, w de 24 bits et plus : 15 au milieu");
+    Scene both;  // deux bouts colorés : (32256 × 12288 × 20 + 33280 × 4096 × 62) / 532676608 = 30,7
+    const auto bl = both.vertex(0, 0, {20, 0, 0}, 0, one);
+    const auto br = both.vertex(64, 0, {62, 0, 0}, 0, 3 * one);
+    const auto bt = both.vertex(64, 64, {62, 0, 0}, 0, 3 * one);
+    const auto btl = both.vertex(0, 64, {20, 0, 0}, 0, one);
+    both.polygon({bl, br, bt, btl});
+    both.render();
+    check(both.at(32, 160).color[0] == 30, "en perspective, deux bouts colorés : 30 au milieu");
     Scene w_depth;  // w en perspective : 1 / w interpolé, 1 / ((1 - t) / w0 + t / w1)
     w_depth.ram.swap_parameters = 2;
     w_depth.polygon({w_depth.vertex(0, 0, {63, 0, 0}, 0, one), w_depth.vertex(64, 0, {63, 0, 0}, 0, 3 * one),
                      w_depth.vertex(64, 64, {63, 0, 0}, 0, 3 * one), w_depth.vertex(0, 64, {63, 0, 0}, 0, one)});
     w_depth.render();
-    const auto middle = static_cast<int>(w_depth.at(32, 160).depth);  // t = 32,5 / 64 : 6192,4
-    check(std::abs(middle - 6192) <= 1, "profondeur en W, en perspective : w interpolé par 1 / w");
+    // t = 33280 / 65536 : 4096 × 12288 × 65536 / 532676608 = 6192,4
+    check(w_depth.at(32, 160).depth == 6192, "profondeur en W, en perspective : w interpolé par 1 / w");
 
     Scene depth;
     depth.rectangle(0, 0, 10, 10, {63, 0, 0}, opaque, 0);
