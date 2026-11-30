@@ -398,6 +398,17 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - `libretro/src/nds/`, RavenNDS.
 
   Les symboles C++ des adaptateurs restent cachés dans leur bibliothèque sur tous les systèmes, macOS compris ; seule l'interface Libretro en sort, comme avant. Pour le vérifier, l'ancienne et la nouvelle bibliothèque ont été menées par la même interface, l'horloge figée, sur 64 scénarios, avec les ROM de test publiques GB, GBC et GBA et, en local, Pokémon Perle. Les scénarios couvraient les options v2 et anciennes, leur changement en jeu, les capteurs, la vibration, les boutons et le stick, le câble link, les codes de triche, les états (refus compris), le redémarrage, SAVE_RAM et la carte mémoire. Images, son, états, mémoire, messages et journal sont identiques. Le coût est nul : moins de 0,01 % d'instructions en plus.
+- **Cœur NDS encore plus rapide, aux résultats identiques**, dans la 2D et les textures. Sur Pokémon Perle, en local, pour 40 images depuis les trois mêmes moments du jeu, les instructions par image baissent encore :
+  - de 22 % (49,5 → 38,8 millions) à l'image 600 ;
+  - de 5 % (158 → 150 millions) sur l'écran-titre en 3D ;
+  - de 17 % (62,9 → 52,5 millions) dans l'introduction.
+
+  Depuis le début de ces optimisations, la baisse atteint 48 %, 22 % et 44 %. Images, son et état final restent identiques sur 300 images depuis chaque moment (empreintes). Trois changements y contribuent :
+  - **fonds texte** : l'entrée de la carte et la ligne de la tuile sont lues une fois par colonne de 8 points, au lieu d'une fois par point ;
+  - **composition** : un seul parcours des fonds triés par priorité, l'objet inséré à sa place, au lieu des quatre priorités pour chaque point ;
+  - **textures** : les paramètres d'une texture sont décodés une fois par polygone.
+
+  Tests ajoutés pour les cas que les mutations montraient sans couverture : moitié droite d'une tuile en 256 couleurs, retournement vertical des tuiles d'un fond texte, et seconde cible sous un fond transparent.
 - **Cœur NDS plus rapide, aux résultats identiques.** Sur Pokémon Perle, en local, pour 40 images depuis trois moments du jeu, les instructions par image baissent :
   - de 34 % (74,9 → 49,5 millions) à l'image 600 ;
   - de 18 % (192 → 158 millions) sur l'écran-titre en 3D ;
