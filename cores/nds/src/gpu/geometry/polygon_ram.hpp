@@ -53,10 +53,13 @@ struct PolygonRam {
         archive.dynamic(vertices, max_vertices);
         archive.dynamic(polygons, max_polygons);
         archive(swap_parameters);
-        // Les sommets d'un polygone désignent la RAM des sommets.
-        for (const auto& polygon : polygons) {
-            archive.require(polygon.count <= polygon.vertices.size());
-            for (unsigned index = 0; index < polygon.count; ++index) archive.require(polygon.vertices[index] < vertices.size());
+        // Les sommets d'un polygone désignent la RAM des sommets ; vérifiés à
+        // la lecture seulement (un objet écrit est toujours valide).
+        if constexpr (Archive::loading) {
+            for (const auto& polygon : polygons) {
+                archive.require(polygon.count <= polygon.vertices.size());
+                for (unsigned index = 0; index < polygon.count; ++index) archive.require(polygon.vertices[index] < vertices.size());
+            }
         }
     }
     static constexpr std::size_t max_polygons = 2048;
