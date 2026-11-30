@@ -53,9 +53,12 @@ public:
 
     // Lecture et écriture dans une zone, à `offset` depuis son début
     // (les miroirs sont déjà repliés par l'appelant).
+    // Une page vue par une seule banque, le cas courant, se lit directement ;
+    // sinon les banques superposées se combinent par OU.
     [[nodiscard]] std::uint32_t read(Area area, std::uint32_t offset, unsigned width) const noexcept {
         const auto page = offset / page_size;
         if (page >= area_pages[area]) return 0;
+        if (const auto start = single_[area][page]; start != shared) return load(&storage_[start + offset % page_size], width);
         unsigned banks = pages_[area][page];
         std::uint32_t value = 0;
         while (banks != 0) {
@@ -68,6 +71,7 @@ public:
     void write(Area area, std::uint32_t offset, std::uint32_t value, unsigned width) noexcept {
         const auto page = offset / page_size;
         if (page >= area_pages[area]) return;
+        if (const auto start = single_[area][page]; start != shared) return store(&storage_[start + offset % page_size], value, width);
         unsigned banks = pages_[area][page];
         while (banks != 0) {
             const auto bank = static_cast<unsigned>(std::countr_zero(banks));
@@ -88,6 +92,7 @@ public:
 
 private:
     static constexpr unsigned none = area_count;
+    static constexpr std::uint32_t shared = 0xffff'ffffU;  // aucune banque, ou plusieurs
 
     [[nodiscard]] std::uint8_t* at(unsigned bank, std::size_t page, std::uint32_t offset) noexcept {
         return &storage_[(bank_offset_[bank] + page - first_page_[bank]) * page_size + (offset % page_size)];
@@ -159,6 +164,15 @@ private:
                 if (target < area_pages[area_[bank]]) pages_[area_[bank]][target] |= static_cast<std::uint16_t>(1U << bank);
             }
         }
+        for (unsigned area = 0; area < area_count; ++area) {
+            for (unsigned page = 0; page < area_pages[area]; ++page) {
+                const unsigned banks = pages_[area][page];
+                single_[area][page] = shared;
+                if (std::popcount(banks) != 1) continue;
+                const auto bank = static_cast<unsigned>(std::countr_zero(banks));
+                single_[area][page] = static_cast<std::uint32_t>((bank_offset_[bank] + page - first_page_[bank]) * page_size);
+            }
+        }
     }
 
     std::vector<std::uint8_t> storage_;
@@ -167,6 +181,13 @@ private:
     std::array<unsigned, 9> area_{none, none, none, none, none, none, none, none, none};
     std::array<unsigned, 9> first_page_{};
     std::array<std::array<std::uint16_t, 41>, area_count> pages_{};
+    // Début dans storage_ de la page vue par une seule banque, ou `shared` ;
+    // déduit de pages_ par remap, hors état instantané.
+    std::array<std::array<std::uint32_t, 41>, area_count> single_ = [] {
+        std::array<std::array<std::uint32_t, 41>, area_count> table{};
+        for (auto& pages : table) pages.fill(shared);
+        return table;
+    }();
 };
 
 } // namespace ravenemu::nds

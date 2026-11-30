@@ -1,4 +1,5 @@
 #include "gpu/geometry/polygon_ram.hpp"
+#include "gpu/raster/exact_division.hpp"
 #include "gpu/raster/rasterizer.hpp"
 #include "gpu/raster/renderer.hpp"
 
@@ -6,7 +7,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <initializer_list>
 #include <set>
 #include <utility>
@@ -223,13 +223,21 @@ void interpolation_test() {
     far.polygon({fl, fr, ft, ftl});
     far.render();
     check(far.at(32, 160).color[0] == 15, "en perspective, w de 24 bits et plus : 15 au milieu");
+    Scene both;  // deux bouts colorés : (32256 × 12288 × 20 + 33280 × 4096 × 62) / 532676608 = 30,7
+    const auto bl = both.vertex(0, 0, {20, 0, 0}, 0, one);
+    const auto br = both.vertex(64, 0, {62, 0, 0}, 0, 3 * one);
+    const auto bt = both.vertex(64, 64, {62, 0, 0}, 0, 3 * one);
+    const auto btl = both.vertex(0, 64, {20, 0, 0}, 0, one);
+    both.polygon({bl, br, bt, btl});
+    both.render();
+    check(both.at(32, 160).color[0] == 30, "en perspective, deux bouts colorés : 30 au milieu");
     Scene w_depth;  // w en perspective : 1 / w interpolé, 1 / ((1 - t) / w0 + t / w1)
     w_depth.ram.swap_parameters = 2;
     w_depth.polygon({w_depth.vertex(0, 0, {63, 0, 0}, 0, one), w_depth.vertex(64, 0, {63, 0, 0}, 0, 3 * one),
                      w_depth.vertex(64, 64, {63, 0, 0}, 0, 3 * one), w_depth.vertex(0, 64, {63, 0, 0}, 0, one)});
     w_depth.render();
-    const auto middle = static_cast<int>(w_depth.at(32, 160).depth);  // t = 32,5 / 64 : 6192,4
-    check(std::abs(middle - 6192) <= 1, "profondeur en W, en perspective : w interpolé par 1 / w");
+    // t = 33280 / 65536 : 4096 × 12288 × 65536 / 532676608 = 6192,4
+    check(w_depth.at(32, 160).depth == 6192, "profondeur en W, en perspective : w interpolé par 1 / w");
 
     Scene depth;
     depth.rectangle(0, 0, 10, 10, {63, 0, 0}, opaque, 0);
@@ -335,6 +343,30 @@ void line_test() {
 
 } // namespace
 
+// Division par l'inverse en double (exact_division.hpp) : le quotient de `/`,
+// au bit près, sur des valeurs tirées au hasard et aux bords des quotients.
+void exact_division_test() {
+    std::uint64_t seed = 0x9e37'79b9'7f4a'7c15ULL;
+    const auto next = [&] {
+        seed ^= seed << 13U;
+        seed ^= seed >> 7U;
+        seed ^= seed << 17U;
+        return seed;
+    };
+    bool same = true;
+    for (int round = 0; round < 1'000'000 && same; ++round) {
+        const auto d = static_cast<std::int64_t>(next() % (std::uint64_t{1} << (1U + next() % 40U))) + 1;
+        const auto bits = 2U + static_cast<unsigned>(next() % 61U);  // |n| jusqu'à 2^62
+        auto n = static_cast<std::int64_t>(next() % (std::uint64_t{1} << bits)) - (std::int64_t{1} << (bits - 1U));
+        if (round % 3 == 0) n = (n / d) * d + static_cast<std::int64_t>(next() % 3U) - 1;  // autour d'un multiple
+        if (n / d >= (std::int64_t{1} << 50U) || n / d <= -(std::int64_t{1} << 50U)) continue;
+        same = divide(n, d, 1.0 / static_cast<double>(d)) == n / d;
+    }
+    check(same && divide(0, 7, 1.0 / 7.0) == 0 && divide(-14, 7, 1.0 / 7.0) == -2 && divide(-13, 7, 1.0 / 7.0) == -1 &&
+              divide(13, 7, 1.0 / 7.0) == 1,
+          "division par l'inverse : le quotient de /, tronqué vers zéro");
+}
+
 int main() {
     clear_test();
     coverage_test();
@@ -345,5 +377,6 @@ int main() {
     rear_plane_test();
     sort_test();
     line_test();
+    exact_division_test();
     return 0;
 }

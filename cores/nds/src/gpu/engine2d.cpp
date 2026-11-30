@@ -176,19 +176,21 @@ void Engine2d::draw_text_layer(unsigned bg, unsigned line, const Vram& vram, con
     }
 }
 
-std::uint32_t to_argb(std::uint16_t color, std::uint32_t master_brightness) noexcept {
+BrightnessTable brightness_table(std::uint32_t master_brightness) noexcept {
     const auto factor = std::min<std::uint32_t>(master_brightness & 31U, 16U);
     const auto brightness_mode = (master_brightness >> 14U) & 3U;
-    std::uint32_t argb = 0xff00'0000U;
-    for (unsigned channel = 0; channel < 3; ++channel) {
-        const auto five = (std::uint32_t{color} >> (channel * 5U)) & 31U;
+    BrightnessTable table{};
+    for (std::uint32_t five = 0; five < 32; ++five) {
         auto six = (five << 1U) | (five >> 4U);
         if (brightness_mode == 1) six += (63U - six) * factor / 16U;
         else if (brightness_mode == 2) six -= six * factor / 16U;
-        const auto eight = (six << 2U) | (six >> 4U);
-        argb |= eight << (16U - channel * 8U);  // R, G, B
+        table[five] = static_cast<std::uint8_t>((six << 2U) | (six >> 4U));
     }
-    return argb;
+    return table;
+}
+
+std::uint32_t to_argb(std::uint16_t color, std::uint32_t master_brightness) noexcept {
+    return to_argb(color, brightness_table(master_brightness));
 }
 
 } // namespace ravenemu::nds

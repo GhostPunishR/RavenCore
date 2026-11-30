@@ -282,8 +282,8 @@ void engine_test() {
     engine.render_line(0, vram, memory, line);
     check(line[0] == 0x7fff, "affichage éteint : blanc");
     check(to_argb(0x001f, 0) == 0xffff'0000U && to_argb(0x7c00, 0) == 0xff00'00ffU, "BGR555 vers ARGB8888");
-    check(to_argb(0, 0x4010) == 0xffff'ffffU && to_argb(0x7fff, 0x8008) == 0xff82'8282U,
-          "luminosité maîtresse vers le blanc et vers le noir");
+    check(to_argb(0, 0x4010) == 0xffff'ffffU && to_argb(0, 0x4008) == 0xff7d'7d7dU && to_argb(0x7fff, 0x8008) == 0xff82'8282U,
+          "luminosité maîtresse vers le blanc (pleine et à moitié) et vers le noir");
 }
 
 // Mémoire plate pour les décompressions du BIOS.
@@ -373,6 +373,10 @@ void objects_test() {
     object(0, 10, 20, 0x0000);
     engine.render_line(10, vram, memory, line);
     check(line[20] == 0x03e0, "objet devant un fond de même priorité");
+    engine.write(0x08, (1U << 8U) | 2U, 0xffffU);  // BG0 en priorité 2
+    object(0, 10, 20, 0x0400);
+    engine.render_line(10, vram, memory, line);
+    check(line[20] == 0x03e0 && line[19] == 0x7c00, "objet de priorité 1 devant un fond de priorité 2");
 }
 
 void affine_backgrounds_test() {

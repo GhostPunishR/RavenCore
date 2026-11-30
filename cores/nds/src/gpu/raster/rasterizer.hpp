@@ -39,5 +39,9 @@ struct Fragment {
 // taille.
 std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer,
                                 bool full_size = false);
+// La même chose dans `fragments`, vidé d'abord : le rendu garde ainsi un seul
+// tampon d'une image à l'autre.
+void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
+               std::vector<Fragment>& fragments);
 
 } // namespace ravenemu::nds
