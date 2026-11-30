@@ -21,6 +21,16 @@ struct RenderRegisters {
     [[nodiscard]] std::uint32_t clear_color() const noexcept { return word(0x350); }   // CLEAR_COLOR
     [[nodiscard]] std::uint32_t clear_depth() const noexcept { return word(0x354) & 0x7fffU; }  // CLEAR_DEPTH
     [[nodiscard]] std::uint32_t alpha_test() const noexcept { return word(0x340) & 31U; }  // ALPHA_TEST_REF
+    // EDGE_COLOR : couleur `index` (0 à 7), en BGR555.
+    [[nodiscard]] std::uint16_t edge_color(unsigned index) const noexcept {
+        return static_cast<std::uint16_t>((word(0x330 + (index / 2) * 4) >> ((index & 1U) * 16U)) & 0x7fffU);
+    }
+    [[nodiscard]] std::uint32_t fog_color() const noexcept { return word(0x358) & 0x1f'7fffU; }  // FOG_COLOR : couleur, alpha
+    [[nodiscard]] std::uint32_t fog_offset() const noexcept { return word(0x35c) & 0x7fffU; }   // FOG_OFFSET
+    // FOG_TABLE : densité `index` (0 à 31), 7 bits.
+    [[nodiscard]] std::uint32_t fog_density(unsigned index) const noexcept {
+        return (word(0x360 + (index / 4) * 4) >> ((index & 3U) * 8U)) & 0x7fU;
+    }
     // TOON_TABLE : couleur `index` (0 à 31), en BGR555.
     [[nodiscard]] std::uint16_t toon_color(unsigned index) const noexcept {
         return static_cast<std::uint16_t>((word(0x380 + (index / 2) * 4) >> ((index & 1U) * 16U)) & 0x7fffU);

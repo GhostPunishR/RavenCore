@@ -2,6 +2,7 @@
 
 #include "gpu/geometry/polygon_ram.hpp"
 #include "gpu/raster/rasterizer.hpp"
+#include "gpu/raster/render_pixel.hpp"
 #include "gpu/raster/render_registers.hpp"
 #include "gpu/raster/texture_blend.hpp"
 #include "gpu/vram.hpp"
@@ -44,22 +45,27 @@
 // - CLRIMAGE_OFFSET : X en bits 0-7, Y en bits 8-15 (0 à 255) ;
 // - le rendu d'une ombre vide le pochoir de chaque point qu'il couvre, avant
 //   le test de profondeur ; l'ombre prend la couleur du mode modulation ;
-// - chaque point dessiné, translucide ou non, écrit son identifiant.
-// Pas encore : contours, brouillard, anticrénelage.
+// - les points opaques et ceux des ombres écrivent leur identifiant, les
+//   autres points translucides non (GBATEK : seuls les translucides qui
+//   écrivent la profondeur dérangent les contours).
+// Taille des polygones (GBATEK, « Polygon Size », rasterizer.hpp) : pleine
+// taille pour les fils de fer, les opaques avec contours ou anticrénelage
+// (DISP3DCNT bits 5 et 4), les translucides avec mélange (bit 3) ; petite
+// taille sinon.
+// Fin d'image : contours (edge_marking.hpp), puis brouillard (fog.hpp) ; le
+// brouillard de chaque point vient du plan arrière (CLEAR_COLOR bit 15, ou bit
+// 15 du bitmap de profondeur), puis de POLYGON_ATTR bit 15, remplacé par un
+// point opaque, et en ET logique pour un point translucide.
+// Pas encore : anticrénelage (GBATEK ne donne pas la couverture des bords).
 namespace ravenemu::nds {
 
 class Renderer {
 public:
-    static constexpr unsigned width = 256;
-    static constexpr unsigned height = 192;
+    static constexpr unsigned width = render_width;
+    static constexpr unsigned height = render_height;
     static constexpr std::uint16_t transparent = 0x8000;  // point vide pour la composition 2D
 
-    struct Pixel {
-        std::array<std::uint8_t, 3> color{};  // 6 bits
-        std::uint8_t alpha{};                 // 5 bits
-        std::uint32_t depth{};                // 24 bits
-        std::uint8_t polygon_id{};
-    };
+    using Pixel = RenderPixel;
 
     void render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram);
     // Ligne en BGR555 ; `transparent` là où l'alpha est nul.
@@ -82,8 +88,5 @@ private:
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
 };
-
-// CLEAR_DEPTH, 15 bits vers 24 (GBATEK).
-constexpr std::uint32_t expand_depth(std::uint32_t value) noexcept { return value * 0x200U + ((value + 1U) / 0x8000U) * 0x1ffU; }
 
 } // namespace ravenemu::nds

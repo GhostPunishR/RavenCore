@@ -9,8 +9,12 @@
 // Tracé d'un polygone convexe à l'écran (256 × 192 points), ligne par ligne.
 // GBATEK ne donne pas la règle de remplissage ; choix de RavenCore :
 // - y vers le bas : ligne = 192 - y de l'écran du moteur de géométrie ;
-// - un point est couvert si son centre est dans le polygone, bords gauche
-//   et haut compris, droit et bas exclus ;
+// - « petite taille » : un point est couvert si son centre est dans le
+//   polygone, bords gauche et haut compris, droit et bas exclus ;
+// - « pleine taille » (GBATEK, « Polygon Size » : les bords bas et droit
+//   compris, sauf les bords droits verticaux) : sur chaque ligne, au centre
+//   de la ligne, tous les points que touche l'intervalle entre les bords, le
+//   point du bord droit exclu s'il commence juste sur ce bord ;
 // - un polygone qui ne couvre le centre d'aucun point en couvre un, aux
 //   attributs de son premier sommet (GBATEK : taille arrondie à 1 × 1 au
 //   moins) ;
@@ -31,7 +35,9 @@ struct Fragment {
 };
 
 // Les fragments du polygone, dans l'ordre des lignes puis des points.
-// `w_buffer` : profondeur en W (SWAP_BUFFERS bit 1).
-std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer);
+// `w_buffer` : profondeur en W (SWAP_BUFFERS bit 1) ; `full_size` : pleine
+// taille.
+std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer,
+                                bool full_size = false);
 
 } // namespace ravenemu::nds

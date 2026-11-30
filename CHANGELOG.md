@@ -255,11 +255,44 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - le tri se fait par ligne du haut, puis par ligne du bas, et l'ordre de la RAM départage ;
     - CLRIMAGE_OFFSET prend Y en bits 8 à 15, pour couvrir 0 à 255 ;
     - le rendu d'une ombre vide le pochoir de chaque point qu'il couvre, avant le test de profondeur, et prend la couleur du mode modulation ;
-    - chaque point dessiné, translucide ou non, écrit son identifiant.
+    - les points opaques et ceux des ombres écrivent leur identifiant ; les autres points translucides non (voir les contours plus bas).
 - En local, Pokémon Perle n'utilise jusqu'à l'image 3000 ni ombres ni plan arrière en bitmap, mais trie ses translucides. Son image reste identique à celle de la tranche précédente.
 - Tests :
   - `nds_raven_shadow` (nouveau fichier) : sol dans le volume, devant et derrière, masque sans dessin, identifiants, pochoir vidé par le rendu et à chaque image ;
   - `nds_raven_render` : plan arrière en bitmap, décalage, profondeur sur 15 bits, tri par lignes, égalités et stabilité sur 40 polygones.
+- **Cœur NDS, 3D : contours, brouillard, taille des polygones** (d'après GBATEK, « EDGE_COLOR », « FOG_COLOR », « FOG_OFFSET », « FOG_TABLE », « Polygon Size ») :
+  - marquage des contours (DISP3DCNT bit 5, `gpu/raster/edge_marking.cpp`), une fois tous les polygones tracés :
+    - un point marqué comme bord d'un polygone opaque prend la couleur EDGE_COLOR[identifiant / 8] ;
+    - il faut pour cela que l'un de ses quatre voisins ait un autre identifiant et une profondeur strictement plus grande ;
+    - hors de l'écran, le voisin est le plan arrière ;
+  - brouillard (DISP3DCNT bits 6 à 11, `gpu/raster/fog.cpp`) :
+    - 32 bornes à partir de FOG_OFFSET, densités de FOG_TABLE interpolées entre deux bornes, et 127 qui vaut 128 ;
+    - mélange de la couleur et de l'alpha, ou de l'alpha seul ;
+    - alpha du brouillard forcé à 31 avant la première borne (le « Fog Glitch ») ;
+    - le drapeau de brouillard vient du plan arrière (CLEAR_COLOR bit 15, ou bit 15 du bitmap de profondeur). Un point opaque le remplace par POLYGON_ATTR bit 15, un point translucide le combine en ET ;
+  - taille des polygones :
+    - pleine taille, bords bas et droit compris, pour les fils de fer, les opaques avec contours ou anticrénelage, et les translucides avec mélange ;
+    - petite taille sinon ;
+    - en pleine taille, une ligne couvre tous les points que touche l'intervalle entre ses bords. Le bord droit vertical reste exclu ;
+  - choix de RavenCore, faute de détail dans GBATEK :
+    - hors de l'écran, le voisin a la profondeur de CLEAR_DEPTH ;
+    - le brouillard compare la profondeur aux bornes sur 15 bits (profondeur / 200h) et s'applique après les contours ;
+    - les points translucides, hors ombres, n'écrivent plus leur identifiant : GBATEK ne cite que leur profondeur comme gêne pour les contours ;
+  - pas encore :
+    - l'anticrénelage, car GBATEK ne donne pas la couverture des bords ;
+    - le mélange de la 3D avec la 2D.
+- En local, Pokémon Perle utilise les contours.
+  - Ses polygones passent en pleine taille, et les trous d'un point entre ses quads voisins disparaissent : les 49 152 points de l'écran 3D sont couverts.
+  - Les personnages reçoivent le contour gris foncé du jeu.
+  - Question ouverte : le décor (identifiant 0) touche le bord de l'écran, et le plan arrière a l'identifiant 63. La règle de GBATEK, qu'il donne lui-même comme incertaine, trace donc un liseré noir d'un point tout autour de l'image 3D. Cela reste à confirmer sur une vraie console.
+- Tests :
+  - `nds_raven_edge_marking` (nouveau fichier) :
+    - couleurs, identifiants et profondeurs des voisins ;
+    - bord de l'écran, plan arrière en bitmap ;
+    - drapeaux de bord et identifiants sous un translucide ;
+    - taille des polygones, bords gauche et droit obliques et bord droit vertical ;
+  - `nds_raven_fog` (nouveau fichier) : densités et bornes, mélange, alpha seul, « Fog Glitch », drapeaux du plan arrière, des opaques et des translucides, ordre après les contours ;
+  - la scène de rendu commune des tests, `tests/render_scene.hpp`.
 
 ### Modifié
 

@@ -93,7 +93,7 @@ std::vector<Fragment> line(const std::vector<Point>& points, unsigned shift, boo
 
 } // namespace
 
-std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer) {
+std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size) {
     std::vector<Fragment> fragments;
     if (polygon.count < 3) return fragments;
     std::int64_t max_w = 1;
@@ -137,8 +137,10 @@ std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry:
         if (crossings.size() < 2) continue;
         const auto [left, right] =
             std::minmax_element(crossings.begin(), crossings.end(), [](const Edge& a, const Edge& b) { return a.x16 < b.x16; });
-        const auto first = static_cast<int>((left->x16 - 32768 + 65535) >> 16);
-        const auto last = static_cast<int>((right->x16 - 32768 + 65535) >> 16) - 1;
+        // Petite taille : les centres compris ; pleine taille : les points que touche [gauche, droite[.
+        const auto margin = full_size ? 0 : 32768;
+        const auto first = static_cast<int>(full_size ? left->x16 >> 16 : (left->x16 - margin + 65535) >> 16);
+        const auto last = static_cast<int>((right->x16 - margin + 65535) >> 16) - 1;
         if (last < first) continue;
         rows.push_back(row);
         for (int x = std::max(first, 0); x <= std::min(last, screen_width - 1); ++x) {
