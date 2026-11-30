@@ -45,6 +45,11 @@ std::uint32_t cartridge_chip_id(const CartridgeHeader& header) noexcept;
 
 class GameCard {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(chip_id_, chip_mask_, spi_control_, rom_control_, command_, length_, position_, data_, save_, spi_data_, spi_busy_until_);
+    }
     void insert(std::vector<std::uint8_t> rom, std::uint32_t chip_id);
     [[nodiscard]] std::span<const std::uint8_t> rom() const noexcept { return rom_; }
     [[nodiscard]] std::uint32_t chip_id() const noexcept { return chip_id_; }
@@ -79,7 +84,7 @@ private:
     std::uint32_t rom_control_{};  // ROMCTRL
     std::array<std::uint8_t, 8> command_{};
     std::uint32_t length_{};    // octets du transfert en cours
-    std::uint32_t position_{};  // octets déjà mis dans un mot
+    std::uint32_t position_{};  // octets du transfert déjà lus (la lecture de la ROM est bornée)
     std::uint32_t data_{};      // dernier mot reçu
     SaveMemory save_;
     std::uint8_t spi_data_{};   // AUXSPIDATA : dernier octet reçu de la puce

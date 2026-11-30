@@ -40,6 +40,17 @@ namespace ravenemu::nds::geometry {
 
 class PolygonAssembler {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(color_, texcoord_, texture_coordinates_, position_, pending_attributes_, attributes_, texture_, palette_, viewport_,
+                one_dot_depth_, in_list_, primitive_);
+        archive.dynamic(pending_, 4);
+        archive(strip_polygons_, previous_stored_whole_, previous_shared_, building_, rendering_, overflow_);
+        archive.require(primitive_ < 4);
+        archive.require(!previous_stored_whole_ ||
+                        (previous_shared_[0] < building_.vertices.size() && previous_shared_[1] < building_.vertices.size()));
+    }
     void set_color(std::uint32_t parameter) noexcept;
     void set_texcoord(std::uint32_t parameter, const Matrix& texture) noexcept;
     // NORMAL en mode 2 : (Nx, Ny, Nz, 1,0) × matrice, la dernière ligne

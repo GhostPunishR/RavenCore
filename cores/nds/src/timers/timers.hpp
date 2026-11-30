@@ -13,6 +13,11 @@ namespace ravenemu::nds {
 
 class Timers {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(timers_, last_);
+    }
     explicit Timers(InterruptController& irq) noexcept : irq_(irq) {}
 
     // Avance jusqu'à `now`, débordements et cascades compris.
@@ -68,6 +73,11 @@ public:
 
 private:
     struct Timer {
+        // État instantané (state/state_archive.hpp).
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(reload, control, counter, fraction);
+        }
         std::uint16_t reload{};
         std::uint16_t control{};
         std::uint32_t counter{};

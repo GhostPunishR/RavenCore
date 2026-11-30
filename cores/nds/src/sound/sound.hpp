@@ -37,6 +37,11 @@ namespace ravenemu::nds {
 
 class Sound {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(channels_, captures_, capture_input_, control_, bias_, ramp_, time_);
+    }
     static constexpr Cycles cycles_per_sample = 1024;
     static constexpr std::size_t buffer_limit = 2 * 65536;  // au-delà, les plus récents sont perdus
 
@@ -61,6 +66,11 @@ public:
 
 private:
     struct BiasRamp {
+        // État instantané (state/state_archive.hpp).
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(from, to, start, step, active);
+        }
         std::uint32_t from{};
         std::uint32_t to{};
         Cycles start{};

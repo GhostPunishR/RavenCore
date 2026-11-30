@@ -14,6 +14,11 @@
 namespace ravenemu::nds::geometry {
 
 struct ClipVertex {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(position, color, texture);
+    }
     std::array<std::int64_t, 4> position{};  // x, y, z, w
     std::array<std::int64_t, 3> color{};
     std::array<std::int64_t, 2> texture{};

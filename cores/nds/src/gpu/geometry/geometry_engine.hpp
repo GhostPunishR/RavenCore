@@ -39,6 +39,12 @@ namespace ravenemu::nds::geometry {
 
 class GeometryEngine {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(fifo_, packed_, matrices_, assembler_, lighting_, swap_parameters_, time_, busy_until_, executing_, waiting_vblank_,
+                irq_mode_, box_result_, position_result_, vector_result_);
+    }
     // E/S de 0x04000400 à 0x040006A3, `offset` depuis 0x04000400. Une
     // écriture rend la date où le CPU peut continuer (au moins `now`).
     Cycles write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask, Cycles now);

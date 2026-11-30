@@ -61,6 +61,11 @@ namespace ravenemu::nds {
 
 class Renderer {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(pixels_);
+    }
     static constexpr unsigned width = render_width;
     static constexpr unsigned height = render_height;
     static constexpr std::uint16_t transparent = 0x8000;  // point vide pour la composition 2D

@@ -334,12 +334,43 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - chaque bouton de KEYINPUT et d'EXTKEYIN ;
   - KEYCNT (OU, ET, sans bouton choisi, bit 14, état répété, bouton hors KEYINPUT, écriture par chaque CPU) ;
   - le couvercle et son IRQ.
+- **Cœur NDS : états instantanés de toute la machine** (`Machine::save_state`, `Machine::load_state`, `state/state_archive.hpp`) :
+  - l'en-tête est commun aux cœurs RavenCore : « RVNS », la version 1 du format NDS, la console 3 (DS) et l'empreinte SHA-256 de la ROM. L'empreinte est calculée au premier état, puis gardée ;
+  - l'état comprend :
+    - les deux CPU, CP15 et ses TCM ;
+    - les mémoires, la VRAM et ses banques ;
+    - les deux moteurs 2D, la géométrie (FIFO, matrices, éclairage, RAM des polygones des deux jeux) et l'image 3D en cours ;
+    - la capture, le son et sa capture ;
+    - la DMA, les timers, l'IPC, le diviseur et la racine ;
+    - la cartouche et sa sauvegarde, le SPI (alimentation, firmware, écran tactile) et l'horloge ;
+    - les boutons, l'ordonnanceur et l'image affichée ;
+  - chaque composant décrit son état par une seule fonction `serialize`, qui sert à l'écriture comme à la lecture : l'ordre des champs ne peut pas différer entre les deux ;
+  - à la lecture, les valeurs qui servent d'indices sont vérifiées : têtes et tailles des files, ligne et phase de l'écran, région mémoire des bus, type et taille de la sauvegarde, sommets des polygones, index ADPCM, bit de l'horloge, point touché. Un état faux, tronqué, d'une autre version, d'une autre console ou d'une autre ROM lève `SaveStateError` ;
+  - un état refusé laisse la machine à moitié restaurée. L'hôte charge donc toujours dans une machine neuve, comme le fait déjà le cœur GBA ;
+  - le son produit et pas encore retiré ne fait pas partie de l'état. Le chargement le vide ;
+  - le CPU ARM commun (`cores/common/arm`) gagne lui aussi sa fonction `serialize` (registres, banques, SPSR, position dans le flot). Le cœur GBA, qui a son propre CPU, ne change pas ;
+  - le cœur NDS se lie à `ravenemu_common`, pour les lectures et écritures binaires et SHA-256.
+- En local, sur Pokémon Perle (64 Mio) :
+  - un état pèse 7,3 Mo, dont 4 Mio de RAM principale. Il se sauve en 2,4 ms et se recharge en 1,5 ms, une fois l'empreinte de la ROM calculée ;
+  - rechargé dans une machine neuve à 8 moments du jeu, il donne 120 images identiques, le même son et le même état final. Une fois, sur 600 images avec un appui sur A, aucune image ne diffère ;
+  - sauvé puis rechargé 109 fois en 4 000 images, à des instants décalés dans l'image, il n'est jamais refusé, et la machine finit identique à une machine témoin.
+- Tests :
+  - `nds_raven_state` (nouveau fichier) couvre :
+    - l'aller-retour de chaque type et le format gros-boutiste ;
+    - le refus d'un vecteur de mauvaise taille, d'une file trop longue, d'un polygone qui désigne un sommet absent ou qui a plus de 10 sommets ;
+    - chaque valeur vérifiée, en modifiant l'octet du champ ;
+    - le son vidé au chargement ;
+  - `nds_raven_machine` : une machine active (deux CPU, timer, son, 3D, bouton, crayon), sauvée au milieu d'une ligne et rechargée dans une machine neuve, continue à l'identique (images, son, état). Les en-têtes faux, l'autre ROM, l'état tronqué ou trop long sont refusés.
 
 ### Modifié
 
 - **RavenGBA n'est plus marqué expérimental.** RetroArch l'affiche sous le nom « RavenGBA », au lieu de « RavenGBA (experimental) », et son fichier d'information sous « Nintendo - Game Boy Advance (RavenGBA) ». Le README le range, comme RavenGBC, parmi les cœurs avancés.
 
   RetroArch nomme d'après le cœur les dossiers des sauvegardes et des états quand l'option « Trier par cœur » est active, ainsi que les remaps et les surcharges de configuration. Ceux qu'il a rangés sous « RavenGBA (experimental) » sont à déplacer dans le dossier « RavenGBA ». Les fichiers ne changent pas.
+
+### Compatibilité des états instantanés
+
+- Premier format des états NDS (version 1). Les formats GB/GBC et GBA ne changent pas.
 
 ### Documentation
 

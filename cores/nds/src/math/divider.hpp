@@ -12,6 +12,11 @@ namespace ravenemu::nds {
 
 class Divider {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(control_, by_zero_, numerator_, denominator_, quotient_, remainder_, done_);
+    }
     // `offset` : adresse du mot d'E/S, de 0x280 à 0x2AC.
     [[nodiscard]] std::uint32_t read(std::uint32_t offset, Cycles now) const noexcept {
         switch (offset) {

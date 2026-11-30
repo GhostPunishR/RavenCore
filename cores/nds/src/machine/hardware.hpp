@@ -32,6 +32,14 @@
 namespace ravenemu::nds {
 
 struct Hardware {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(scheduler, irq9, irq7, ipc, divider, square_root, timers9, timers7, lcd, cp15, memory, card, spi, rtc, rtc_interrupt,
+                sound, keys, extended_keys, key_control, external_memory, post_boot, power_control9, power_control7, dma9, dma7, dma_fill,
+                vram, engine_a, engine_b, main_memory_display, display_capture, geometry, render_registers, renderer, frame, now,
+                arm9_cycles, arm7_cycles, arm9_halted, arm7_halted);
+    }
     Scheduler scheduler;
     InterruptController irq9{irq::arm9_bits};
     InterruptController irq7{irq::arm7_bits};

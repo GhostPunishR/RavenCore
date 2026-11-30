@@ -33,6 +33,11 @@ namespace ravenemu::nds {
 
 class Engine2d {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(registers_, reference_x_, reference_y_, mosaic_x_, mosaic_y_);
+    }
     static constexpr unsigned width = 256;
 
     explicit Engine2d(bool main) noexcept : main_(main) {}

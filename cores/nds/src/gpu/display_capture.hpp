@@ -27,6 +27,11 @@ namespace ravenemu::nds {
 
 class DisplayCapture {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(control_, active_);
+    }
     static constexpr unsigned width = 256;
     static constexpr std::uint32_t enable = 0x8000'0000U;
 

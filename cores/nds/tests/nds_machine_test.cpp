@@ -1,4 +1,5 @@
 #include "machine/machine.hpp"
+#include "ravenemu/core.hpp"
 
 #include "check.hpp"
 
@@ -519,6 +520,76 @@ void input_test() {
     check(hinge() == 0, "déjà ouvert : pas de nouvelle IRQ");
 }
 
+// États instantanés : une machine active (deux CPU, timer, son, 3D, bouton,
+// crayon), sauvée au milieu d'une image et rechargée dans une machine neuve,
+// continue exactement comme l'originale.
+void state_test() {
+    const auto rom = test_rom();
+    Machine original{rom};
+    auto& bus9 = original.bus9;
+    auto& bus7 = original.bus7;
+    bus9.write32(0x0400'0100U, 0x00c1'ff00U);  // TM0 de l'ARM9 : F/64, IRQ, recharge FF00h
+    bus7.write32(0x0400'0500U, 0x807fU);       // SOUNDCNT : son, volume maximal
+    bus7.write16(0x0400'0488U, 0xfc00U);       // SOUND8TMR
+    bus7.write32(0x0400'0480U, 0xe340'007fU);  // SOUND8CNT : PSG, rapport 3, centre, volume 127, départ
+    bus9.write32(0x0400'0000U, 0x0001'0108U);  // DISPCNT : BG0 en 3D
+    bus9.write32(0x0400'0354U, 0x7fffU);
+    for (const auto mode : {0U, 1U}) {
+        bus9.write32(0x0400'0440U, mode);
+        bus9.write32(0x0400'0454U, 0);
+    }
+    bus9.write32(0x0400'04a4U, 0x001f'00c0U);
+    bus9.write32(0x0400'0500U, 0);
+    bus9.write32(0x0400'0480U, 0x001f);
+    for (const auto xy : {0xf000'f000U, 0xf000'0800U, 0x0800'f000U}) {
+        bus9.write32(0x0400'048cU, xy);
+        bus9.write32(0x0400'048cU, 0);
+    }
+    bus9.write32(0x0400'0540U, 0);
+    original.set_button(Button::a, true);
+    original.set_touch(true, 100, 50);
+    original.run_frame();
+    original.run_frame();
+    original.run_for(12'345);  // au milieu d'une ligne
+    const auto saved = original.save_state();
+    original.audio().clear();
+    Machine copy{rom};
+    copy.load_state(saved);
+    check(copy.save_state() == saved, "état relu puis réécrit : les mêmes octets");
+    for (int frame = 0; frame < 3; ++frame) {
+        original.run_frame();
+        copy.run_frame();
+    }
+    original.run_for(777);
+    copy.run_for(777);
+    check(original.frame() == copy.frame() && !original.audio().empty() && original.audio() == copy.audio(),
+          "après rechargement : mêmes images et même son");
+    check(original.save_state() == copy.save_state(), "après rechargement : la machine continue à l'identique");
+
+    const auto rejects = [&](std::vector<std::uint8_t> bytes, const std::vector<std::uint8_t>& other_rom) {
+        Machine target{other_rom};
+        try {
+            target.load_state(bytes);
+        } catch (const ravenemu::SaveStateError&) {
+            return true;
+        }
+        return false;
+    };
+    auto bad = saved;
+    bad[0] ^= 1U;
+    auto version = saved;
+    version[5] ^= 1U;
+    auto console = saved;
+    console[6] = 2;  // GBA
+    auto truncated = saved;
+    truncated.pop_back();
+    auto longer = saved;
+    longer.push_back(0);
+    check(rejects(bad, rom) && rejects(version, rom) && rejects(console, rom), "en-tête refusé : signature, version, console");
+    check(rejects(saved, test_rom("ABCD")), "état d'une autre ROM refusé (empreinte SHA-256)");
+    check(rejects(truncated, rom) && rejects(longer, rom), "état tronqué ou trop long refusé");
+}
+
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
 void video_test() {
     const std::initializer_list<std::uint32_t> program{
@@ -775,6 +846,7 @@ int main() {
     texture_3d_test();
     capture_test();
     input_test();
+    state_test();
     video_test();
     dma_test();
     two_processors_test();

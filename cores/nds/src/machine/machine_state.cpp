@@ -1,0 +1,55 @@
+#include "machine/machine.hpp"
+
+#include "ravenemu/sha256.hpp"
+#include "state/state_archive.hpp"
+
+// États instantanés de la machine NDS : l'en-tête commun aux cœurs RavenCore
+// (« RVNS », version, console, empreinte de la ROM), puis l'état de chaque
+// composant, décrit une seule fois par sa fonction `serialize`.
+namespace ravenemu::nds {
+
+namespace {
+
+constexpr std::uint32_t magic = 0x52564e53U;  // « RVNS »
+constexpr std::uint16_t version = 1;
+constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
+
+} // namespace
+
+template <class Archive>
+void Machine::serialize(Archive& archive) {
+    archive(hw, bus9, bus7, arm9, arm7, bios9, bios7);
+}
+
+const std::array<std::uint8_t, 32>& Machine::rom_hash() const {
+    if (!rom_hash_) rom_hash_ = ravenemu::detail::sha256(hw.card.rom());
+    return *rom_hash_;
+}
+
+std::vector<std::uint8_t> Machine::save_state() const {
+    ravenemu::detail::BinaryWriter out(6U << 20U);
+    out.u32(magic);
+    out.u16(version);
+    out.u8(console);
+    out.raw(rom_hash());
+    state::Writer writer{out};
+    // La même fonction sert à lire : l'écriture ne change rien à la machine.
+    const_cast<Machine&>(*this).serialize(writer);
+    return std::move(out).take();
+}
+
+void Machine::load_state(std::span<const std::uint8_t> bytes) {
+    ravenemu::detail::BinaryReader in{bytes};
+    if (in.u32() != magic) throw SaveStateError("Ce fichier n'est pas un état RavenEmu");
+    if (in.u16() != version) throw SaveStateError("Version d'état NDS non prise en charge");
+    if (in.u8() != console) throw SaveStateError("État issu d'une autre console");
+    std::array<std::uint8_t, 32> hash{};
+    in.raw(hash);
+    if (hash != rom_hash()) throw SaveStateError("État issu d'une autre ROM");
+    state::Reader reader{in};
+    serialize(reader);
+    if (!in.exhausted()) throw SaveStateError("État NDS corrompu");
+    hw.sound.output().clear();
+}
+
+} // namespace ravenemu::nds

@@ -37,6 +37,12 @@ struct SampleSource {
 
 class SoundChannel {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(control_, source_, timer_, loop_, length_, counter_, position_, delay_, start_delay_, playing_, finished_, output_,
+                adpcm_, loop_state_, loop_saved_, step_, noise_);
+    }
     explicit SoundChannel(unsigned index) noexcept : index_(index) {}
 
     [[nodiscard]] std::uint32_t control() const noexcept { return control_; }

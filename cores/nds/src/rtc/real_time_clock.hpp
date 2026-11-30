@@ -54,6 +54,14 @@ struct DateTime {
 
 class RealTimeClock {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(lines_, output_, has_command_, reading_, register_, shift_, bit_, buffer_, index_, status1_, status2_, adjust_, free_,
+                alarm1_, alarm2_, base_seconds_, base_cycles_, weekday_offset_, checked_minute_, int1_latched_, int2_latched_,
+                int1_was_low_);
+        archive.require(bit_ < 8);
+    }
     void set_date_time(const DateTime& date_time, Cycles now) noexcept;
     [[nodiscard]] DateTime date_time(Cycles now) const noexcept;
     [[nodiscard]] unsigned weekday(Cycles now) const noexcept;  // 0 = lundi

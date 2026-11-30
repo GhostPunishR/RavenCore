@@ -29,12 +29,22 @@ struct SampleSink {
 
 // Valeur à capturer, en virgule fixe : `fraction` bits après la virgule.
 struct CaptureInput {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(value, fraction);
+    }
     std::int64_t value{};
     unsigned fraction{};
 };
 
 class CaptureUnit {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(control_, destination_, length_, counter_, position_);
+    }
     [[nodiscard]] std::uint32_t control() const noexcept { return control_; }
     [[nodiscard]] std::uint32_t destination() const noexcept { return destination_; }
     [[nodiscard]] bool adds() const noexcept { return (control_ & 0x81U) == 0x81U; }
