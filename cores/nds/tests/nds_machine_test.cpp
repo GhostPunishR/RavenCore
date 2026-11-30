@@ -413,6 +413,33 @@ void texture_3d_test() {
     check(bottom(10, 180) == 0xffff'ffffU, "sans texture : la couleur du sommet");
 }
 
+// Capture par le bus de l'ARM9 : le fond rouge du moteur A va dans la banque
+// A au LCDC, même pendant l'affichage de la VRAM ; le bit 31 retombe.
+void capture_test() {
+    Machine machine{test_rom("####", {0xeafffffeU}, {0xeafffffeU})};
+    auto& bus = machine.bus9;
+    bus.write8(0x0400'0240U, 0x80);              // VRAMCNT_A : LCDC
+    bus.write8(0x0400'0241U, 0x80);              // VRAMCNT_B : LCDC
+    bus.write16(0x0500'0000U, 0x001f);           // fond : rouge
+    bus.write32(0x0400'0000U, 0x0002'0000U | (1U << 18U));  // affichage de la VRAM, banque B
+    bus.write32(0x0400'0064U, 0x8030'0000U);     // DISPCAPCNT : 256 × 192, source A, banque A
+    check(bus.read32(0x0400'0064U) == 0x8030'0000U, "DISPCAPCNT lisible");
+    for (int frame = 0; frame < 2; ++frame) machine.run_frame();
+    check(bus.read16(0x0680'0000U + (100 * 256 + 50) * 2) == 0x801f && bus.read16(0x0680'0000U + (191 * 256 + 255) * 2) == 0x801f,
+          "image composée du moteur A capturée en banque A, pendant l'affichage de la VRAM");
+    check((bus.read32(0x0400'0064U) & 0x8000'0000U) == 0, "bit 31 retombé après la capture");
+    bus.write16(0x0500'0000U, 0x03e0);  // fond vert, capture non relancée
+    machine.run_frame();
+    check(bus.read16(0x0680'0000U + (100 * 256 + 50) * 2) == 0x801f, "sans bit 31 : pas de nouvelle capture");
+    // Source B en FIFO de la RAM principale : une ligne écrite par le CPU, prise à la ligne 0.
+    bus.write32(0x0400'0000U, 0x0001'0000U);
+    bus.write32(0x0400'0064U, 0xa230'0000U);  // 256 × 192, source B en FIFO, B seule
+    for (unsigned word = 0; word < 128; ++word) bus.write32(0x0400'0068U, 0x7c00'7c00U);
+    machine.run_frame();
+    check(bus.read16(0x0680'0000U + 10 * 2) == 0xfc00 && bus.read16(0x0680'0000U + (1 * 256 + 10) * 2) == 0x8000,
+          "capture de la FIFO : la ligne écrite, puis des points noirs");
+}
+
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
 void video_test() {
     const std::initializer_list<std::uint32_t> program{
@@ -667,6 +694,7 @@ int main() {
     geometry_machine_test();
     render_3d_test();
     texture_3d_test();
+    capture_test();
     video_test();
     dma_test();
     two_processors_test();

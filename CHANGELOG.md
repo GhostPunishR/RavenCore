@@ -293,6 +293,33 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - taille des polygones, bords gauche et droit obliques et bord droit vertical ;
   - `nds_raven_fog` (nouveau fichier) : densités et bornes, mélange, alpha seul, « Fog Glitch », drapeaux du plan arrière, des opaques et des translucides, ordre après les contours ;
   - la scène de rendu commune des tests, `tests/render_scene.hpp`.
+- **Cœur NDS : mélange de la 3D avec la 2D, capture d'écran** (d'après GBATEK, « DS 3D Final 2D Output », « DISPCAPCNT », « DS Video Display System Block Diagram ») :
+  - calque 3D en première cible de la transparence (BLDCNT mode 1, BG0 première cible, seconde cible dessous) :
+    - chaque point prend EVA = alpha / 2 et EVB = 16 - alpha / 2 au lieu de BLDALPHA ;
+    - GBATEK donne cette formule avec un « probably (?) », et la règle des fenêtres qu'il cite comme incertaine n'est pas reprise ;
+    - éclaircissement et assombrissement restent ceux de la 2D ;
+  - capture d'écran du moteur A (`gpu/display_capture.cpp`), DISPCAPCNT en 0x04000064 :
+    - source A : l'image composée (fonds, 3D, objets, effets, avant la luminosité maîtresse) ou la 3D seule ;
+    - source B : la VRAM affichée (décalage de lecture ignoré en mode d'affichage VRAM) ou la FIFO de la RAM principale ;
+    - A, B, ou leur mélange (A × alphaA × EVA + B × alphaB × EVB) / 16 ;
+    - quatre tailles, décalages repliés sur 128 Kio, écriture dans une banque A à D donnée au LCDC ;
+    - le bit 31 lance la capture à la ligne 0 suivante et retombe à la ligne 192 ;
+  - le moteur A compose ses calques dans tous les modes d'affichage, car la capture lit son image, par exemple pendant l'affichage de la VRAM ;
+  - choix de RavenCore, faute de détail dans GBATEK :
+    - l'image composée et la FIFO ont l'alpha 1, et la 3D l'alpha 1 sur ses points non vides ;
+    - le mélange est borné à 31, et EVA comme EVB à 16 ;
+    - une capture de 128 points de large écrit des lignes de 128 points, en lisant la VRAM par lignes de 256 ;
+    - remettre le bit 31 à 0 arrête la capture en cours.
+- En local, Pokémon Perle n'utilise jusqu'à l'image 3000 ni la capture ni le mélange du calque 3D. Son image reste identique au point près.
+- Tests :
+  - `nds_raven_display_capture` (nouveau fichier) couvre :
+    - les sources, le mélange et ses bornes, les alphas ;
+    - les tailles et les décalages, et la banque hors du LCDC ;
+    - le début et la fin de la capture, et la lecture de la FIFO ;
+  - `nds_raven_hardware` : alpha 3D contre BLDALPHA, calque du dessus, assombrissement, image composée en mode VRAM ;
+  - `nds_raven_machine` :
+    - capture par le bus de l'ARM9 pendant l'affichage de la VRAM, et bit 31 qui retombe ;
+    - capture de la FIFO.
 
 ### Modifié
 

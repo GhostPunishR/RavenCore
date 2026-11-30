@@ -7,6 +7,7 @@
 #include "gpu/geometry/geometry_engine.hpp"
 #include "gpu/raster/render_registers.hpp"
 #include "gpu/raster/renderer.hpp"
+#include "gpu/display_capture.hpp"
 #include "gpu/main_memory_display.hpp"
 #include "gpu/vram.hpp"
 #include "gpu/lcd_timing.hpp"
@@ -64,6 +65,7 @@ struct Hardware {
     Engine2d engine_a{true};
     Engine2d engine_b{false};
     MainMemoryDisplay main_memory_display;  // DISP_MMEM_FIFO, mode 3 du moteur A
+    DisplayCapture display_capture;         // DISPCAPCNT
     geometry::GeometryEngine geometry;
     RenderRegisters render_registers;  // 0x04000320 à 0x040003BF
     Renderer renderer;

@@ -23,7 +23,12 @@
 //   16 bits, en mode texte ou étendu ; mosaïque des fonds et des objets.
 // - calque 3D en BG0 du moteur A (DISPCNT bit 3, GBATEK « DS 3D Final 2D
 //   Output ») : la ligne du rendu, décalée par BG0HOFS sur 512 points (256
-//   de l'image, 256 transparents) ; BG0VOFS est sans effet.
+//   de l'image, 256 transparents) ; BG0VOFS est sans effet. En transparence
+//   (BLDCNT mode 1, BG0 première cible, seconde cible dessous), un point 3D
+//   prend EVA = alpha / 2 et EVB = 16 - alpha / 2 au lieu de BLDALPHA (GBATEK
+//   « Special Effects »).
+// - image composée du moteur A gardée pour la capture d'écran
+//   (display_capture.hpp), quel que soit le mode d'affichage.
 namespace ravenemu::nds {
 
 class Engine2d {
@@ -37,9 +42,13 @@ public:
     void write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask) noexcept;
 
     // Dessine la ligne, puis avance les points de référence des fonds affines.
-    // `layer3d` : la ligne du rendu 3D (bit 15 : point vide), pour BG0.
+    // `layer3d` : la ligne du rendu 3D (bit 15 : point vide), pour BG0 ;
+    // `alpha3d` : l'alpha de ses points (0 à 31).
     void render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
-                     const std::uint16_t* layer3d = nullptr);
+                     const std::uint16_t* layer3d = nullptr, const std::uint8_t* alpha3d = nullptr);
+    // L'image composée de la dernière ligne (fonds, 3D, objets, effets), avant
+    // le choix du mode d'affichage ; tenue à jour par le moteur A seulement.
+    [[nodiscard]] const std::array<std::uint16_t, width>& graphics_line() const noexcept { return graphics_; }
 
     [[nodiscard]] std::uint32_t display_control() const noexcept { return registers_[0]; }
     // MASTER_BRIGHT (0x6C) : facteur (bits 0-4), mode (bits 14-15).
@@ -57,7 +66,9 @@ private:
     enum class Layer { none, text, affine, extended, large, three_d };
     [[nodiscard]] Layer layer_kind(unsigned bg) const noexcept;
     void compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
-                      const std::uint16_t* layer3d) const;
+                      const std::uint16_t* layer3d, const std::uint8_t* alpha3d);
+    void compose_layers(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
+                        const std::uint16_t* layer3d, const std::uint8_t* alpha3d) const;
     void draw_text_layer(unsigned bg, unsigned line, const Vram& vram, const Memory& memory,
                          std::span<std::uint16_t, width> colors) const;
     // Fonds affines, étendus et grand bitmap (affine_background.cpp).
@@ -74,6 +85,8 @@ private:
     struct Layers {
         std::array<std::array<std::uint16_t, width>, 4> colors{};
         std::array<bool, 4> present{};
+        bool three_d{};                           // BG0 est le calque 3D
+        std::array<std::uint8_t, width> alpha{};  // alpha des points 3D
     };
     void compose_pixels(unsigned line, const Layers& layers, const ObjectLine* objects, std::uint16_t backdrop,
                         std::span<std::uint16_t, width> out) const;
@@ -94,6 +107,7 @@ private:
     // Points de référence de la première ligne du bloc de mosaïque en cours.
     std::array<std::int32_t, 2> mosaic_x_{};
     std::array<std::int32_t, 2> mosaic_y_{};
+    std::array<std::uint16_t, width> graphics_{};
 };
 
 // BGR555 vers ARGB8888, après la luminosité maîtresse (GBATEK : sur des

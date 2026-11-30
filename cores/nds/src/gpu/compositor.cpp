@@ -95,7 +95,11 @@ void Engine2d::compose_pixels(unsigned line, const Layers& layers, const ObjectL
             const auto second_target = (effect_control >> (8U + id[1])) & 1U;
             const auto mode = (effect_control >> 6U) & 3U;
             const auto semi = id[0] == object_layer && objects->semi_transparent[x];
-            if ((semi || (mode == 1 && first_target != 0)) && second_target != 0) result = blend(color[0], color[1], eva, evb);
+            // Calque 3D en première cible : EVA et EVB tirés de l'alpha du point.
+            const auto three_d = id[0] == 0 && layers.three_d;
+            const auto top = three_d ? layers.alpha[x] / 2U : eva;
+            const auto bottom = three_d ? 16U - layers.alpha[x] / 2U : evb;
+            if ((semi || (mode == 1 && first_target != 0)) && second_target != 0) result = blend(color[0], color[1], top, bottom);
             else if (mode >= 2 && first_target != 0) result = fade(color[0], evy, mode == 2);
         }
         out[x] = result;
