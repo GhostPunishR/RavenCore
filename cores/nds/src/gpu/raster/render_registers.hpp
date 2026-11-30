@@ -10,6 +10,11 @@
 namespace ravenemu::nds {
 
 struct RenderRegisters {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(words);
+    }
     std::array<std::uint32_t, 0xa0 / 4> words{};  // 0x320 à 0x3BF
 
     // `offset` depuis 0x04000320.

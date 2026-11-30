@@ -16,6 +16,11 @@
 namespace ravenemu::nds::geometry {
 
 struct Entry {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(command, parameter);
+    }
     std::uint8_t command{};
     std::uint32_t parameter{};
 };
@@ -72,6 +77,12 @@ constexpr std::size_t entries_of(unsigned command) noexcept {
 
 class CommandFifo {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.dynamic(pipe_, pipe_capacity);
+        archive.dynamic(fifo_, 16 * fifo_capacity);
+    }
     static constexpr std::size_t fifo_capacity = 256;
     static constexpr std::size_t pipe_capacity = 4;
 
@@ -104,6 +115,12 @@ private:
 // `emit` reçoit chaque entrée prête.
 class PackedCommands {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(commands_, count_, index_, remaining_);
+        archive.require(count_ <= commands_.size() && index_ <= commands_.size());
+    }
     template <typename Emit>
     void write(std::uint32_t word, Emit&& emit) {
         if (remaining_ > 0) {

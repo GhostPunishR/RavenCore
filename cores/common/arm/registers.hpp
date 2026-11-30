@@ -33,6 +33,11 @@ inline constexpr std::uint32_t mode_bits = 0x1fU;
 
 class Registers {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(r, n, z, c, v, q, irq_disabled, fiq_disabled, thumb, mode, r13_, r14_, spsr_, user_r8_r12_, fiq_r8_r12_);
+    }
     // R15 vaut, pendant l'exécution d'une instruction, son adresse + 8 (ARM)
     // ou + 4 (Thumb), comme le voit le programme.
     std::array<std::uint32_t, 16> r{};

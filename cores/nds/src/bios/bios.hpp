@@ -28,6 +28,11 @@ namespace ravenemu::nds {
 template <typename CpuType, typename BusType, bool Arm9>
 class Bios {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(waiting_);
+    }
     Bios(Hardware& hardware, CpuType& cpu, BusType& bus) noexcept : hw_(hardware), cpu_(cpu), bus_(bus) {}
 
     bool call(std::uint32_t comment, bool thumb) {

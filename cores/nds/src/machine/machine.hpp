@@ -7,7 +7,9 @@
 #include "memory/bus7.hpp"
 #include "memory/bus9.hpp"
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -55,6 +57,13 @@ public:
         hw.rtc.set_date_time(date_time, hw.now);
         hw.rtc_interrupt.check(hw.rtc, hw.scheduler, hw.irq7, hw.now);
     }
+    // État instantané de toute la machine (machine_state.cpp) : format
+    // versionné, ROM reconnue par son empreinte SHA-256. Le son déjà produit et
+    // pas encore retiré n'en fait pas partie. Un état faux lève SaveStateError
+    // et laisse la machine à moitié restaurée : l'hôte charge toujours dans une
+    // machine neuve, construite avec la même ROM.
+    [[nodiscard]] std::vector<std::uint8_t> save_state() const;
+    void load_state(std::span<const std::uint8_t> bytes);
     // Les deux écrans de la dernière image, en ARGB8888 : 256 × 192 en haut,
     // puis 256 × 192 en bas.
     [[nodiscard]] const std::vector<std::uint32_t>& frame() const noexcept { return hw.frame; }
@@ -69,6 +78,9 @@ public:
     CartridgeHeader header;
 
 private:
+    template <class Archive>
+    void serialize(Archive& archive);
+    [[nodiscard]] const std::array<std::uint8_t, 32>& rom_hash() const;
     void direct_boot();
     void boot_memory();
     void boot_processors();
@@ -81,6 +93,8 @@ private:
     void on_lcd_event(LcdTiming::Phase phase, Cycles now);
     void on_card_event();
     void sync_cp15() noexcept;
+
+    mutable std::optional<std::array<std::uint8_t, 32>> rom_hash_;  // calculée au premier état
 };
 
 } // namespace ravenemu::nds

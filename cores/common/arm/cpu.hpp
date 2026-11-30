@@ -60,6 +60,11 @@ concept Bus = requires(B& bus, std::uint32_t address, std::uint32_t value, int c
 template <Architecture Arch, Bus BusType>
 class Cpu {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(regs, vector_base, load_interworking, current_, branch_target_, branched_, irq_line_);
+    }
     static constexpr bool armv5 = Arch == Architecture::armv5te;
 
     explicit Cpu(BusType& bus) noexcept : bus_(bus) {}

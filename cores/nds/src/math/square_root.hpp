@@ -28,6 +28,11 @@ constexpr std::uint32_t integer_square_root(std::uint64_t value) noexcept {
 
 class SquareRoot {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(control_, parameter_, result_, done_);
+    }
     [[nodiscard]] std::uint32_t read(std::uint32_t offset, Cycles now) const noexcept {
         switch (offset) {
         case 0x2b0: return control_ | (now < done_ ? 0x8000U : 0U);

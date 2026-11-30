@@ -17,6 +17,11 @@ namespace ravenemu::nds {
 
 class Bus7 {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(code_, data_);
+    }
     explicit Bus7(Hardware& hardware) : hw_(hardware), bios_(bios_image(arm7_bios_code, arm7_bios_size)) {}
 
     std::uint32_t code16(std::uint32_t address) { return fetch(address, 2); }
@@ -76,6 +81,12 @@ public:
 
 private:
     struct Sequence {
+        // État instantané (state/state_archive.hpp).
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(region, address, width);
+            archive.require(region <= Region::none);
+        }
         Region region{Region::none};
         std::uint32_t address{};
         unsigned width{};

@@ -14,6 +14,12 @@ namespace ravenemu::nds {
 
 class LcdTiming {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(cpus_, line_, line_start_, phase_, frames_);
+        archive.require(line_ < lines && static_cast<unsigned>(phase_) <= 2U);
+    }
     static constexpr Cycles line_cycles = 355 * 6;
     static constexpr unsigned lines = 263;
     static constexpr unsigned visible_lines = 192;
@@ -81,6 +87,11 @@ public:
 
 private:
     struct Cpu {
+        // État instantané (state/state_archive.hpp).
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(control, compare_line, hblank);
+        }
         std::uint32_t control{};       // bits 3-5 : IRQ V-Blank, H-Blank, V-Count
         std::uint32_t compare_line{};  // LYC sur 9 bits
         bool hblank{};

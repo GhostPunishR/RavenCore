@@ -21,6 +21,12 @@ namespace ravenemu::nds::geometry {
 
 class MatrixUnit {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(mode_, projection_, position_, vector_, texture_, clip_, projection_stack_, texture_stack_, position_stack_, vector_stack_,
+                projection_pointer_, texture_pointer_, coordinate_pointer_, error_);
+    }
     void set_mode(std::uint32_t parameter) noexcept { mode_ = parameter & 3U; }
     void load(const Matrix& matrix) noexcept;
     // C = m × C ; une échelle ne touche pas la matrice des vecteurs.

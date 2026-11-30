@@ -30,6 +30,11 @@ enum class Event : unsigned {
 // courte suffit, parcourue en entier.
 class Scheduler {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(times_);
+    }
     static constexpr Cycles never = std::numeric_limits<Cycles>::max();
 
     void schedule(Event event, Cycles at) noexcept { times_[index(event)] = at; }

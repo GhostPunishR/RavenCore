@@ -17,6 +17,12 @@ namespace ravenemu::nds {
 
 class Vram {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(storage_, control_);
+        if constexpr (Archive::loading) remap();
+    }
     // Zones vues par le CPU et les moteurs 2D, puis palettes étendues des
     // moteurs (4 emplacements de 8 Kio pour les fonds, 8 Kio pour les objets),
     // et, pour la 3D, les textures (4 emplacements de 128 Kio) et leurs

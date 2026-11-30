@@ -22,6 +22,11 @@ namespace ravenemu::nds {
 
 class SpiBus {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(power_, firmware_, touch_, control_, data_, busy_until_);
+    }
     SpiBus();
 
     [[nodiscard]] std::uint32_t read(Cycles now) const noexcept;

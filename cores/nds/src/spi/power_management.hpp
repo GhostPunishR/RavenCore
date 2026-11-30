@@ -15,6 +15,11 @@ namespace ravenemu::nds {
 
 class PowerManagement {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(registers_, selected_, index_);
+    }
     std::uint8_t transfer(std::uint8_t value) noexcept {
         if (!selected_) {
             selected_ = true;

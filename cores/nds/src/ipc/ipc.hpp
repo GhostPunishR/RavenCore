@@ -11,6 +11,11 @@ namespace ravenemu::nds {
 
 class Ipc {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(sides_, fifos_);
+    }
     Ipc(InterruptController& arm9, InterruptController& arm7) noexcept : irq_{&arm9, &arm7} {}
 
     // 0x04000180 : bits 0-3 venus de l'autre CPU, 8-11 envoyés, 14 IRQ permise.
@@ -86,6 +91,12 @@ public:
 private:
     class Fifo {
     public:
+        // État instantané (state/state_archive.hpp).
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(words_, head_, size_);
+            archive.require(head_ < words_.size() && size_ <= words_.size());
+        }
         [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
         [[nodiscard]] bool full() const noexcept { return size_ == words_.size(); }
         [[nodiscard]] std::uint32_t front() const noexcept { return words_[head_]; }
@@ -108,6 +119,11 @@ private:
     };
 
     struct Side {
+        // État instantané (state/state_archive.hpp).
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(output, sync_irq, send_irq, receive_irq, error, enabled, last, send_condition, receive_condition);
+        }
         std::uint8_t output{};
         bool sync_irq{};
         bool send_irq{};

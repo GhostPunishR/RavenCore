@@ -16,6 +16,11 @@ namespace ravenemu::nds::geometry {
 // couleur sur 6 bits par composante et coordonnées de texture (4 bits de
 // fraction).
 struct Vertex {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(clip, screen_x, screen_y, color, s, t);
+    }
     std::array<std::int32_t, 4> clip{};
     std::int32_t screen_x{};
     std::int32_t screen_y{};
@@ -28,6 +33,11 @@ struct Vertex {
 // (TEXIMAGE_PARAM, PLTT_BASE), sommets dans l'ordre du tracé (3 à 10 après
 // découpage), et face visible.
 struct Polygon {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(attributes, texture, palette, vertices, count, back_face);
+    }
     std::uint32_t attributes{};
     std::uint32_t texture{};
     std::uint32_t palette{};
@@ -37,6 +47,21 @@ struct Polygon {
 };
 
 struct PolygonRam {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.dynamic(vertices, max_vertices);
+        archive.dynamic(polygons, max_polygons);
+        archive(swap_parameters);
+        // Les sommets d'un polygone désignent la RAM des sommets ; vérifiés à
+        // la lecture seulement (un objet écrit est toujours valide).
+        if constexpr (Archive::loading) {
+            for (const auto& polygon : polygons) {
+                archive.require(polygon.count <= polygon.vertices.size());
+                for (unsigned index = 0; index < polygon.count; ++index) archive.require(polygon.vertices[index] < vertices.size());
+            }
+        }
+    }
     static constexpr std::size_t max_polygons = 2048;
     static constexpr std::size_t max_vertices = 6144;
 

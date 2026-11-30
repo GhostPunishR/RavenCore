@@ -12,6 +12,11 @@ namespace ravenemu::nds {
 
 class Memory {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(main_ram, shared_wram, arm7_wram, palette, oam, wram_control);
+    }
     static constexpr std::size_t main_ram_size = 4 * 1024 * 1024;
     static constexpr std::size_t shared_wram_size = 32 * 1024;
     static constexpr std::size_t arm7_wram_size = 64 * 1024;

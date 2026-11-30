@@ -27,6 +27,11 @@ namespace ravenemu::nds::geometry {
 
 class Lighting {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(diffuse_, ambient_, specular_, emission_, table_, shininess_, lights_, halves_, light_colors_);
+    }
     void set_material0(std::uint32_t parameter) noexcept;  // DIF_AMB
     void set_material1(std::uint32_t parameter) noexcept;  // SPE_EMI
     void set_light_vector(std::uint32_t parameter, const Matrix& directions) noexcept;

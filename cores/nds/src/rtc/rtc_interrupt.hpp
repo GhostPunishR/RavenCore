@@ -18,6 +18,11 @@ namespace ravenemu::nds {
 
 class RtcInterrupt {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(rcnt_, line_);
+    }
     [[nodiscard]] std::uint32_t read_rcnt(const RealTimeClock& rtc, Cycles now) const noexcept {
         if ((rcnt_ & 0x40U) != 0) return rcnt_;
         return (rcnt_ & ~4U) | (rtc.interrupt_line(now) ? 4U : 0U);

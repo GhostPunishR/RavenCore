@@ -26,6 +26,12 @@ inline constexpr std::array<std::int32_t, 89> step_table = [] {
 inline constexpr std::array<int, 8> index_table{-1, -1, -1, -1, 2, 4, 6, 8};
 
 struct State {
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(pcm, index);
+        archive.require(index >= 0 && index <= 88);
+    }
     std::int32_t pcm{};
     int index{};
 };

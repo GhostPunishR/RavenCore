@@ -21,6 +21,7 @@ add_library(nds_raven_core STATIC
     src/gpu/raster/texture_sampler.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
+    src/machine/machine_state.cpp
     src/memory/io7.cpp
     src/memory/io9.cpp
     src/rtc/real_time_clock.cpp
@@ -31,7 +32,7 @@ add_library(nds_raven_core STATIC
     src/spi/spi_bus.cpp
 )
 target_include_directories(nds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
-target_link_libraries(nds_raven_core PUBLIC ravenemu_arm)
+target_link_libraries(nds_raven_core PUBLIC ravenemu_arm ravenemu_common)
 set_target_properties(nds_raven_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(BUILD_TESTING)
@@ -102,6 +103,10 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_display_capture_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_display_capture_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_display_capture COMMAND nds_raven_display_capture_tests)
+    add_executable(nds_raven_state_tests tests/nds_state_test.cpp)
+    target_include_directories(nds_raven_state_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_state_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_state COMMAND nds_raven_state_tests)
 endif()
 
 # Homebrew de démonstration, écrit pour RavenCore : il faut Clang et ld.lld

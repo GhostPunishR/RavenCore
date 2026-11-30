@@ -63,6 +63,19 @@ enum class SaveType : std::uint8_t {
 
 class SaveMemory {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(type_);
+        archive.require(type_ <= SaveType::flash_8m);
+        archive.dynamic(data_, 8U << 20U);
+        archive.require(data_.size() == save_size(type_));
+        archive(selected_, powered_down_, write_enable_, protect_, command_, received_, address_, dirty_, command_instruction_, pending_,
+                pending_count_, provisional_);
+        // L'adresse se reçoit octet par octet et n'est ramenée dans la puce qu'au
+        // dernier : seule une adresse complète sert d'indice.
+        archive.require((data_.empty() || received_ <= address_bytes() || address_ < data_.size()) && pending_count_ <= pending_.size());
+    }
     // Puce vierge (0xFF) du type donné.
     void set_type(SaveType type);
     [[nodiscard]] SaveType type() const noexcept { return type_; }

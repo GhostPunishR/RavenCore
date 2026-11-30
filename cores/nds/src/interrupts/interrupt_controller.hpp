@@ -32,6 +32,11 @@ inline constexpr std::uint32_t arm7_bits = 0x01df'3fffU;
 
 class InterruptController {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(master_, enable_, flags_);
+    }
     explicit InterruptController(std::uint32_t valid_bits) noexcept : valid_(valid_bits) {}
 
     void request(unsigned bit) noexcept { flags_ |= (1U << bit) & valid_; }

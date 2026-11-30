@@ -18,6 +18,12 @@ namespace ravenemu::nds {
 
 class TouchScreen {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(pressed_, x_, y_, reply_, position_);
+        archive.require(x_ < 256 && y_ < 192 && position_ <= reply_.size());
+    }
     // Point touché par l'hôte, en pixels de l'écran du bas.
     void set_touch(bool pressed, unsigned x, unsigned y) noexcept {
         pressed_ = pressed;

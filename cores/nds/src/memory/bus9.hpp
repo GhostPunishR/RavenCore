@@ -30,6 +30,12 @@ struct InstructionHook {
 
 class Bus9 {
 public:
+    // État instantané (state/state_archive.hpp).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(last_region_, last_address_, last_width_);
+        archive.require(last_region_ <= Region::none);
+    }
     explicit Bus9(Hardware& hardware) : hw_(hardware), bios_(bios_image(arm9_bios_code, arm9_bios_size)) {}
 
     std::uint32_t code32(std::uint32_t address) {
