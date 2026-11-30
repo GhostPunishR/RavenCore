@@ -41,8 +41,11 @@ public:
         for (unsigned index = 0; index < 4; ++index) {
             const auto& timer = timers_[index];
             if (!running(timer) || cascades(index)) continue;
-            const auto shift = prescaler_shift(timer);
-            const auto cycles = ((Cycles{0x10000} - timer.counter) << shift) - timer.fraction;
+            const auto ticks = (Cycles{0x10000} - timer.counter) << prescaler_shift(timer);
+            // Le reste d'un prédiviseur changé en marche peut déjà couvrir les
+            // ticks restants : le débordement vient au prochain cycle, et non
+            // à une date passée, qui bloquerait l'ordonnanceur.
+            const auto cycles = ticks > timer.fraction ? ticks - timer.fraction : Cycles{1};
             next = std::min(next, last_ + cycles);
         }
         return next;
