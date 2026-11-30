@@ -1,5 +1,5 @@
 // RavenNDS : le cœur Libretro du Nintendo DS. Un adaptateur à part de celui
-// de RavenGBC et RavenGBA (libretro.cpp), sur la machine DS de RavenCore,
+// de RavenGBC et RavenGBA (gameboy/), sur la machine DS de RavenCore,
 // démarrée directement, sans BIOS ni firmware de Nintendo.
 // - Image : les deux écrans l'un sous l'autre, 256 × 384 en XRGB8888.
 // - Son : stéréo à 32 728,5 Hz (1024 périodes système).
@@ -8,6 +8,9 @@
 // - Écran tactile : le pointeur du frontend (écran du téléphone ou souris)
 //   sur l'écran du bas.
 // - Horloge : la date et l'heure de l'appareil au chargement du jeu.
+#include "common/frontend.hpp"
+#include "common/state_container.hpp"
+
 #include <libretro.h>
 
 #include "machine/machine.hpp"
@@ -20,7 +23,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ctime>
 #include <exception>
 #include <limits>
@@ -29,6 +31,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+using namespace ravenemu::libretro;
 
 namespace {
 
@@ -48,20 +52,13 @@ static_assert(nds::Hardware::screen_pixels == screen_width * screen_height);
 // sauvegarde brute de cartouche, remplit ce début : la puce le reprend quand
 // la détection choisit son type (SaveMemory::set_backing).
 constexpr std::size_t save_capacity = std::size_t{1} << 20U;
-// Un état : "RVL1", sa longueur (32 bits, petit-boutiste), l'état de la
-// machine, puis des zéros. Sa taille ne varie pas pendant le jeu : celle d'un
+// Un état (common/state_container.hpp) : "RVL1", sa longueur (32 bits,
+// petit-boutiste), l'état de la machine, puis des zéros. Sa taille ne varie
+// pas pendant le jeu : celle d'un
 // état neuf, plus la puce de sauvegarde, plus une marge pour les parties de
 // taille variable (polygones et sommets de la 3D, FIFO, environ 540 Kio au plus).
 constexpr std::size_t state_header = 8;
 constexpr std::size_t state_margin = std::size_t{1} << 20U;
-
-retro_environment_t env_cb = nullptr;
-retro_video_refresh_t video_cb = nullptr;
-retro_audio_sample_t sample_cb = nullptr;
-retro_audio_sample_batch_t batch_cb = nullptr;
-retro_input_poll_t poll_cb = nullptr;
-retro_input_state_t input_cb = nullptr;
-retro_log_printf_t log_cb = nullptr;
 
 struct Game {
     std::unique_ptr<nds::Machine> machine;
@@ -73,23 +70,6 @@ struct Game {
     bool run_error_logged = false;
 };
 std::unique_ptr<Game> game;
-
-void log_line(retro_log_level level, const std::string& text) {
-    if (log_cb) log_cb(level, "[%s] %s\n", name, text.c_str());
-}
-// Pour les gestionnaires d'exception de l'ABI C : n'alloue rien.
-void log_failure(retro_log_level level, const char* what, const char* why) noexcept {
-    if (log_cb) log_cb(level, "[%s] %s : %s\n", name, what, why);
-}
-void show_message(const std::string& text) {
-    if (!env_cb) return;
-    retro_message message{text.c_str(), 300};
-    env_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
-}
-void report_load_failure(const std::string& reason) {
-    log_line(RETRO_LOG_ERROR, "jeu refusé : " + reason);
-    show_message(std::string(name) + " : jeu refusé (" + reason + ")");
-}
 
 // Date et heure locales de l'appareil, ramenées aux années de l'horloge du DS.
 nds::DateTime host_date_time() {
@@ -230,19 +210,9 @@ void refresh_audio(bool deliver) {
     }
     samples.clear();
 }
-int wanted_av() {
-    int flags = 0;
-    if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &flags)) return flags;
-    return RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
-}
-
-std::uint32_t read_le32(const std::uint8_t* bytes) {
-    std::uint32_t value = 0;
-    for (unsigned index = 0; index < 4; ++index) value |= std::uint32_t{bytes[index]} << (8U * index);
-    return value;
-}
-
 } // namespace
+
+const char* ravenemu::libretro::core_name() noexcept { return name; }
 
 extern "C" {
 
@@ -352,16 +322,11 @@ bool retro_serialize(void* data, std::size_t size) {
     try {
         import_save_ram_once();
         const auto state = game->machine->save_state();
-        if (state.size() > game->state_capacity - state_header) {
+        StatePacker packer{static_cast<std::uint8_t*>(data), game->state_capacity, 1};
+        if (!packer.add(state)) {
             log_line(RETRO_LOG_WARN, "état instantané plus grand que prévu");
             return false;
         }
-        auto* bytes = static_cast<std::uint8_t*>(data);
-        std::memset(bytes, 0, game->state_capacity);
-        std::memcpy(bytes, "RVL1", 4);
-        const auto length = static_cast<std::uint32_t>(state.size());
-        for (unsigned index = 0; index < 4; ++index) bytes[4 + index] = static_cast<std::uint8_t>(length >> (8U * index));
-        std::memcpy(bytes + state_header, state.data(), state.size());
         return true;
     } catch (const std::exception&) {
         return false;
@@ -370,15 +335,13 @@ bool retro_serialize(void* data, std::size_t size) {
 // L'état est lu dans une machine neuve, qui ne remplace l'ancienne qu'une
 // fois l'état accepté. La puce de l'état devient la sauvegarde.
 bool retro_unserialize(const void* data, std::size_t size) {
-    if (!game || !data || size < state_header) return false;
-    const auto* bytes = static_cast<const std::uint8_t*>(data);
-    if (std::memcmp(bytes, "RVL1", 4) != 0) return false;
-    const auto length = read_le32(bytes + 4);
-    if (length > size - state_header) return false;
+    if (!game || !data) return false;
     try {
+        const auto states = unpack_states(static_cast<const std::uint8_t*>(data), size, 1);
+        if (!states) return false;
         import_save_ram_once();
         auto machine = machine_like(*game->machine, game->save_ram);
-        machine->load_state({bytes + state_header, length});
+        machine->load_state(states->front());
         game->machine = std::move(machine);
         copy_chip_to_save_ram(game->machine->hw.card.save());
         return true;

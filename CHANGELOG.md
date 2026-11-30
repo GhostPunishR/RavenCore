@@ -361,7 +361,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - chaque valeur vérifiée, en modifiant l'octet du champ ;
     - le son vidé au chargement ;
   - `nds_raven_machine` : une machine active (deux CPU, timer, son, 3D, bouton, crayon), sauvée au milieu d'une ligne et rechargée dans une machine neuve, continue à l'identique (images, son, état). Les en-têtes faux, l'autre ROM, l'état tronqué ou trop long sont refusés.
-- **RavenNDS, le cœur Libretro du Nintendo DS** (`libretro/src/nds_libretro.cpp`, bibliothèque `ravenemu_nds_libretro`, fichier d'information « Nintendo - Nintendo DS (RavenNDS) »). C'est un adaptateur à part, sur la machine DS : celui de RavenGBC et RavenGBA ne change pas. Il démarre les ROM `.nds` directement, sans BIOS ni firmware de Nintendo ; une ROM dont la zone sécurisée est chiffrée est refusée, avec la raison à l'écran.
+- **RavenNDS, le cœur Libretro du Nintendo DS** (`libretro/src/nds/nds_libretro.cpp`, bibliothèque `ravenemu_nds_libretro`, fichier d'information « Nintendo - Nintendo DS (RavenNDS) »). C'est un adaptateur à part, sur la machine DS : celui de RavenGBC et RavenGBA ne change pas. Il démarre les ROM `.nds` directement, sans BIOS ni firmware de Nintendo ; une ROM dont la zone sécurisée est chiffrée est refusée, avec la raison à l'écran.
   - **Image** : les deux écrans l'un sous l'autre, 256 × 384 en XRGB8888, à 59,83 images par seconde.
   - **Son** : stéréo à 32 728,5 Hz. Le son d'une image que le frontend ne veut pas (avance rapide, run-ahead) est retiré sans être livré.
   - **Manette** : la croix, A, B, X, Y, L, R, Start et Select. Deux directions opposées ne s'appuient pas ensemble, comme sur la console.
@@ -392,6 +392,12 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Modifié
 
+- **Adaptateurs Libretro découpés par composant**, sans changement de comportement. `libretro/src/libretro.cpp` (1 189 lignes) devient :
+  - `libretro/src/common/`, partagé par RavenGBC, RavenGBA et RavenNDS : les rappels du frontend, le journal et les messages (`frontend`), et le format des états « RVL » (`state_container`), que RavenNDS reprenait à part ;
+  - `libretro/src/gameboy/`, l'adaptateur de RavenGBC et RavenGBA, un fichier par composant : session (`adapter.hpp`), options, capteurs, manette, image, son, succès, codes de triche, jeu (chargement, sauvegardes, boot ROM et BIOS) et l'interface C (`libretro.cpp`) ;
+  - `libretro/src/nds/`, RavenNDS.
+
+  Les symboles C++ des adaptateurs restent cachés dans leur bibliothèque sur tous les systèmes, macOS compris ; seule l'interface Libretro en sort, comme avant. Pour le vérifier, l'ancienne et la nouvelle bibliothèque ont été menées par la même interface, l'horloge figée, sur 64 scénarios, avec les ROM de test publiques GB, GBC et GBA et, en local, Pokémon Perle. Les scénarios couvraient les options v2 et anciennes, leur changement en jeu, les capteurs, la vibration, les boutons et le stick, le câble link, les codes de triche, les états (refus compris), le redémarrage, SAVE_RAM et la carte mémoire. Images, son, états, mémoire, messages et journal sont identiques. Le coût est nul : moins de 0,01 % d'instructions en plus.
 - **Cœur NDS plus rapide, aux résultats identiques.** Sur Pokémon Perle, en local, pour 40 images depuis trois moments du jeu, les instructions par image baissent :
   - de 34 % (74,9 → 49,5 millions) à l'image 600 ;
   - de 18 % (192 → 158 millions) sur l'écran-titre en 3D ;

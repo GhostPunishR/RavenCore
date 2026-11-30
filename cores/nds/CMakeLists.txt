@@ -1,5 +1,5 @@
 # Cœur Nintendo DS, en construction : pas encore d'API publique ni
-# d'installation ; son cœur Libretro, RavenNDS (libretro/src/nds_libretro.cpp),
+# d'installation ; son cœur Libretro, RavenNDS (libretro/src/nds/nds_libretro.cpp),
 # inclut ses en-têtes internes. Ses deux processeurs viennent du CPU ARM commun.
 add_library(nds_raven_core STATIC
     src/cartridge/game_card.cpp
