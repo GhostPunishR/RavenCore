@@ -58,10 +58,12 @@ void SaveMemory::set_type(SaveType type) {
     dirty_ = false;
 }
 
-// Change de puce au milieu d'une commande : WEL et la sélection restent.
+// Change de puce au milieu d'une commande : WEL et la sélection restent. La
+// puce prend le début du contenu de l'hôte.
 void SaveMemory::become(SaveType type) {
     type_ = type;
     data_.assign(save_size(type), 0xff);
+    std::copy_n(backing_.begin(), std::min(backing_.size(), data_.size()), data_.begin());
     provisional_ = false;
 }
 

@@ -1,33 +1,38 @@
-# Two independent shared Libretro adapters over the RavenCore engines: RavenGBC
+# Independent shared Libretro adapters over the RavenCore engines: RavenGBC
 # for the Game Boy Color and the Game Boy (one engine, the hardware chosen per
-# game), RavenGBA for the Game Boy Advance.
+# game), RavenGBA for the Game Boy Advance, and RavenNDS for the Nintendo DS,
+# on its own adapter (src/nds_libretro.cpp).
 
 # Only the Libretro interface is exported. The statically linked engines keep
 # their C++ symbols internal, so they cannot clash with another core loaded
 # by the same frontend. Windows already exports only `dllexport` symbols.
 set(RAVENEMU_LIBRETRO_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 
-foreach(system IN ITEMS gbc gba)
+# One shared core: its information file, the Libretro header, the engine,
+# and only the Libretro interface exported.
+function(ravenemu_libretro_core system source engine)
     set(target "ravenemu_${system}_libretro")
-    add_library(${target} SHARED src/libretro.cpp)
-    string(TOUPPER "${system}" system_upper)
+    add_library(${target} SHARED ${source})
     # The project version is the single source for every version string.
-    target_compile_definitions(${target} PRIVATE
-        RAVENEMU_LIBRETRO_${system_upper}=1 RAVENEMU_VERSION="${PROJECT_VERSION}")
+    target_compile_definitions(${target} PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
     configure_file(info/${target}.info.in "${CMAKE_CURRENT_BINARY_DIR}/info/${target}.info" @ONLY)
     target_include_directories(${target} PRIVATE include)
-    if(system STREQUAL "gbc")
-        target_link_libraries(${target} PRIVATE gbc_raven_core)
-    else()
-        target_link_libraries(${target} PRIVATE gba_raven_core)
-    endif()
-    set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "ravenemu_${system}_libretro")
+    target_link_libraries(${target} PRIVATE ${engine})
+    set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "${target}")
     if(UNIX AND NOT APPLE)
         target_link_options(${target} PRIVATE "LINKER:--version-script=${RAVENEMU_LIBRETRO_EXPORTS}")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${RAVENEMU_LIBRETRO_EXPORTS}")
     endif()
     target_compile_options(${target} PRIVATE ${RAVENEMU_WARNING_OPTIONS})
+endfunction()
+
+foreach(system IN ITEMS gbc gba)
+    ravenemu_libretro_core(${system} src/libretro.cpp ${system}_raven_core)
+    string(TOUPPER "${system}" system_upper)
+    target_compile_definitions(ravenemu_${system}_libretro PRIVATE RAVENEMU_LIBRETRO_${system_upper}=1)
 endforeach()
+# Not yet in the published archives (package.sh): the owner decides when.
+ravenemu_libretro_core(nds src/nds_libretro.cpp nds_raven_core)
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
 # it comes, RavenGBC set to Game Boy Color hardware, a GBA game on RavenGBA.
@@ -50,4 +55,12 @@ if(BUILD_TESTING)
         target_link_libraries(libretro_smoke_${scenario} PRIVATE ${core})
         add_test(NAME libretro_smoke_${scenario} COMMAND libretro_smoke_${scenario})
     endforeach()
+    # RavenNDS, on a ROM written for the test: image, sound, buttons, touch
+    # screen, cartridge save and states, through the Libretro interface alone.
+    add_executable(libretro_smoke_nds tests/nds_smoke.cpp)
+    target_include_directories(libretro_smoke_nds PRIVATE include ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
+    target_compile_definitions(libretro_smoke_nds PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
+    target_compile_features(libretro_smoke_nds PRIVATE cxx_std_20)
+    target_link_libraries(libretro_smoke_nds PRIVATE ravenemu_nds_libretro)
+    add_test(NAME libretro_smoke_nds COMMAND libretro_smoke_nds)
 endif()

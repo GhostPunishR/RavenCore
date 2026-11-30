@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -9,8 +10,9 @@
 // un bit nul, puis le résultat, poids fort en tête, puis des zéros. Une
 // nouvelle commande peut partir pendant la réponse.
 // Voies : 1 Y et 5 X, d'après le point touché et le calibrage des réglages
-// utilisateur (16 pas par point, user_settings.hpp) : (point + 1) × 16 ;
-// relâché, X = 000h et Y = FFFh (GBATEK). Choix de RavenCore, faute de
+// utilisateur (16 pas par point, user_settings.hpp) : (point + 1) × 16 ; X
+// au plus FFFh, le maximum d'un résultat de 12 bits (choix de RavenCore : le
+// point 255 en donnerait 1000h) ; relâché, X = 000h et Y = FFFh (GBATEK). Choix de RavenCore, faute de
 // valeurs dans GBATEK : Z1 = 400h et Z2 = 800h touché, 000h et FFFh relâché ;
 // températures 0 et 7 à 800h ; batterie (2) à 000h comme sur la console ;
 // micro (6) au milieu, 800h, faute de micro modélisé.
@@ -46,7 +48,7 @@ private:
         case 2: return 0;
         case 3: return pressed_ ? 0x400U : 0U;
         case 4: return pressed_ ? 0x800U : 0xfffU;
-        case 5: return pressed_ ? (x_ + 1U) * 16U : 0U;
+        case 5: return pressed_ ? std::min((x_ + 1U) * 16U, 0xfffU) : 0U;
         default: return 0x800U;
         }
     }

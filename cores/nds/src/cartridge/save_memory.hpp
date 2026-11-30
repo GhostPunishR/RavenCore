@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 // Puce de sauvegarde d'une cartouche DS, sur le SPI auxiliaire (GBATEK, « DS
@@ -83,6 +84,12 @@ public:
     // choisi ; sinon il doit avoir la taille de la puce. Rend false s'il est refusé.
     bool load(std::span<const std::uint8_t> data);
     [[nodiscard]] std::span<const std::uint8_t> data() const noexcept { return data_; }
+    // Contenu que l'hôte garde pour une puce de type inconnu, quand la taille
+    // de son fichier ne dit pas le type (le tampon de taille fixe d'un cœur
+    // Libretro) : la détection, en choisissant le type, remplit la puce de son
+    // début, complété par des 0xFF. Choix de RavenCore. Il ne fait pas partie de
+    // l'état instantané : l'hôte le redonne à chaque machine neuve.
+    void set_backing(std::vector<std::uint8_t> content) noexcept { backing_ = std::move(content); }
     // Vrai après une écriture, jusqu'à `clear_dirty` (l'hôte enregistre alors).
     [[nodiscard]] bool dirty() const noexcept { return dirty_; }
     void clear_dirty() noexcept { dirty_ = false; }
@@ -110,6 +117,7 @@ private:
 
     SaveType type_{SaveType::none};
     std::vector<std::uint8_t> data_;
+    std::vector<std::uint8_t> backing_;  // contenu de l'hôte, hors état instantané
     bool selected_{};
     bool powered_down_{};
     bool write_enable_{};    // WEL

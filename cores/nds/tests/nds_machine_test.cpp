@@ -588,6 +588,21 @@ void state_test() {
     check(rejects(bad, rom) && rejects(version, rom) && rejects(console, rom), "en-tête refusé : signature, version, console");
     check(rejects(saved, test_rom("ABCD")), "état d'une autre ROM refusé (empreinte SHA-256)");
     check(rejects(truncated, rom) && rejects(longer, rom), "état tronqué ou trop long refusé");
+
+    // L'empreinte se reprend d'une machine sur la même ROM, jamais d'une autre.
+    Machine same{rom};
+    same.reuse_rom_hash(original);
+    same.load_state(saved);
+    check(same.save_state() == saved, "empreinte reprise sur la même ROM : état relu");
+    Machine other{test_rom("ABCD")};
+    other.reuse_rom_hash(original);
+    bool refused = false;
+    try {
+        other.load_state(saved);
+    } catch (const ravenemu::SaveStateError&) {
+        refused = true;
+    }
+    check(refused, "empreinte d'une autre ROM jamais reprise : état refusé");
 }
 
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
