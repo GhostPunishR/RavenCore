@@ -22,7 +22,10 @@ public:
     // État instantané (state/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
-        archive(words_, head_, size_, armed_);
+        archive(words_);
+        archive.index(head_);
+        archive.index(size_);
+        archive(armed_);
         archive.require(head_ < capacity && size_ <= capacity);
     }
     static constexpr std::size_t line_words = 128;

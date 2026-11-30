@@ -4,8 +4,10 @@
 #include "ravenemu/core.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <type_traits>
 #include <vector>
 
@@ -21,7 +23,11 @@
 // - `dynamic(vecteur, maximum)` : vecteur et file de taille variable, bornée
 //   à la lecture ;
 // - `require(condition)` : une valeur lue qui servira d'indice est vérifiée ;
-//   un état faux lève SaveStateError, sans rien lire hors des limites.
+//   un état faux lève SaveStateError, sans rien lire hors des limites ;
+// - `index(valeur)` : une position ou une taille de file (std::size_t), sur
+//   la largeur de size_t de la plateforme qui écrit : 8 octets en 64 bits,
+//   4 en 32 bits. Le format NDS v1 a donc deux dispositions ; le lecteur
+//   prend la largeur qu'on lui donne (Machine::load_state essaie les deux).
 // Une lecture qui échoue laisse la machine à moitié restaurée : l'hôte charge
 // toujours dans une machine neuve, construite avec la même ROM.
 namespace ravenemu::nds::state {
@@ -45,10 +51,16 @@ public:
     }
 };
 
+// Largeur d'un `index` dans un état écrit par cette plateforme.
+inline constexpr unsigned native_index_bytes = sizeof(std::size_t);
+
 class Writer : public ArchiveBase<Writer> {
 public:
     static constexpr bool loading = false;
-    explicit Writer(ravenemu::detail::BinaryWriter& out) noexcept : out_(out) {}
+    // `index_bytes` : 4 ou 8, la largeur des `index` ; par défaut celle de la
+    // plateforme, la seule que la machine écrit hors des tests.
+    explicit Writer(ravenemu::detail::BinaryWriter& out, unsigned index_bytes = native_index_bytes) noexcept
+        : out_(out), index_bytes_(index_bytes) {}
 
     template <class T>
     void field(T& value) {
@@ -75,6 +87,10 @@ public:
         for (auto& element : values) field(element);
     }
     void require(bool /*condition*/) const noexcept {}
+    void index(std::size_t& value) {
+        if (index_bytes_ == 8) out_.u64(static_cast<std::uint64_t>(value));
+        else out_.u32(static_cast<std::uint32_t>(value));
+    }
 
 private:
     template <class T>
@@ -86,12 +102,15 @@ private:
     }
 
     ravenemu::detail::BinaryWriter& out_;
+    unsigned index_bytes_;
 };
 
 class Reader : public ArchiveBase<Reader> {
 public:
     static constexpr bool loading = true;
-    explicit Reader(ravenemu::detail::BinaryReader& in) noexcept : in_(in) {}
+    // `index_bytes` : 4 ou 8, la largeur des `index` dans l'état lu.
+    explicit Reader(ravenemu::detail::BinaryReader& in, unsigned index_bytes = native_index_bytes) noexcept
+        : in_(in), index_bytes_(index_bytes) {}
 
     template <class T>
     void field(T& value) {
@@ -122,6 +141,11 @@ public:
     void require(bool condition) const {
         if (!condition) throw SaveStateError("État NDS corrompu");
     }
+    void index(std::size_t& value) {
+        const std::uint64_t read = index_bytes_ == 8 ? in_.u64() : in_.u32();
+        require(read <= std::numeric_limits<std::size_t>::max());
+        value = static_cast<std::size_t>(read);
+    }
 
 private:
     template <class T>
@@ -133,6 +157,7 @@ private:
     }
 
     ravenemu::detail::BinaryReader& in_;
+    unsigned index_bytes_;
 };
 
 } // namespace ravenemu::nds::state

@@ -164,10 +164,12 @@ void rejection_test() {
     check(rejects(std::move(out2).take()), "polygone de plus de 10 sommets refusé");
 }
 
+// Les index (Archive::index) s'écrivent sur `index_bytes` octets : 8 par
+// défaut, comme sur une construction 64 bits, pour des décalages fixes partout.
 template <class T>
-std::vector<std::uint8_t> bytes_of(T& value) {
+std::vector<std::uint8_t> bytes_of(T& value, unsigned index_bytes = 8) {
     ravenemu::detail::BinaryWriter out;
-    state::Writer writer{out};
+    state::Writer writer{out, index_bytes};
     writer(value);
     return std::move(out).take();
 }
@@ -176,18 +178,25 @@ std::vector<std::uint8_t> bytes_of(T& value) {
 // `offset` (gros-boutiste), est-il refusé ? Les octets d'origine sont pris
 // avant toute lecture : un refus laisse `value` à moitié relu.
 template <class T>
-bool refuses_patched(T& value, const std::vector<std::uint8_t>& pristine, std::size_t offset, unsigned size, std::uint64_t field) {
+bool refuses_patched(T& value, const std::vector<std::uint8_t>& pristine, std::size_t offset, unsigned size, std::uint64_t field,
+                     unsigned index_bytes = 8) {
     auto bytes = pristine;
     for (unsigned index = 0; index < size; ++index)
         bytes[offset + index] = static_cast<std::uint8_t>(field >> (8U * (size - 1U - index)));
     ravenemu::detail::BinaryReader in{bytes};
-    state::Reader reader{in};
+    state::Reader reader{in, index_bytes};
     try {
         reader(value);
     } catch (const ravenemu::SaveStateError&) {
         return true;
     }
     return false;
+}
+
+// `bytes`, tel quel, est-il relu ?
+template <class T>
+bool reads(T& value, const std::vector<std::uint8_t>& bytes, unsigned index_bytes = 8) {
+    return !refuses_patched(value, bytes, 0, 0, 0, index_bytes);
 }
 
 std::vector<std::uint8_t> small_rom() {
@@ -249,6 +258,66 @@ void field_checks_test() {
           "bus : région mémoire connue");
 }
 
+// Index sur 4 octets (constructions 32 bits) : 4 octets de moins par index,
+// mêmes bornes, même contenu une fois relu.
+void index_width_test() {
+    MainMemoryDisplay display;
+    const auto narrow = bytes_of(display, 4);
+    check(narrow.size() + 8 == bytes_of(display).size() && refuses_patched(display, narrow, 1024, 4, MainMemoryDisplay::capacity, 4) &&
+              refuses_patched(display, narrow, 1028, 4, MainMemoryDisplay::capacity + 1, 4) &&
+              !refuses_patched(display, narrow, 1028, 4, MainMemoryDisplay::capacity, 4),
+          "FIFO de la RAM principale, index sur 4 octets");
+    InterruptController irq9{irq::arm9_bits};
+    InterruptController irq7{irq::arm7_bits};
+    Ipc ipc{irq9, irq7};
+    const auto wide = bytes_of(ipc);
+    const auto ipc_narrow = bytes_of(ipc, 4);
+    check(ipc_narrow.size() + 16 == wide.size() && refuses_patched(ipc, ipc_narrow, 88, 4, 16, 4) &&
+              refuses_patched(ipc, ipc_narrow, 92, 4, 17, 4),
+          "FIFO de l'IPC, index sur 4 octets");
+    check(reads(ipc, ipc_narrow, 4) && bytes_of(ipc) == wide, "relu sur 4 octets, réécrit sur 8 à l'identique");
+}
+
+bool refused(const std::vector<std::uint8_t>& rom, const std::vector<std::uint8_t>& state) {
+    Machine machine{rom};
+    try {
+        machine.load_state(state);
+    } catch (const ravenemu::SaveStateError&) {
+        return true;
+    }
+    return false;
+}
+
+// Format v1 : les six index de l'IPC et de la RAM principale sur 8 octets
+// (constructions 64 bits) ou sur 4 (32 bits). Toute construction relit les deux.
+void layouts_test() {
+    const auto rom = small_rom();
+    Machine machine{rom};
+    machine.bus9.write32(0x0400'0184U, 0x8008U);  // FIFO de l'IPC : deux mots vers l'ARM7
+    machine.bus9.write32(0x0400'0188U, 0x1234'5678U);
+    machine.bus9.write32(0x0400'0188U, 0x9abc'def0U);
+    machine.run_frame();
+    machine.run_for(1234);
+    const auto wide = machine.save_state(8);
+    const auto narrow = machine.save_state(4);
+    check(narrow.size() + 24 == wide.size() && machine.save_state() == (sizeof(std::size_t) == 8 ? wide : narrow),
+          "six index : 24 octets de moins sur 4 octets ; la disposition native par défaut");
+    Machine from_narrow{rom};
+    from_narrow.load_state(narrow);
+    Machine from_wide{rom};
+    from_wide.load_state(wide);
+    check(from_narrow.save_state(8) == wide && from_wide.save_state(4) == narrow, "les deux dispositions relues à l'identique");
+    machine.run_frame();
+    from_narrow.run_frame();
+    from_wide.run_frame();
+    check(from_narrow.save_state() == machine.save_state() && from_wide.save_state() == machine.save_state(), "même suite");
+    auto truncated = narrow;
+    truncated.pop_back();
+    auto padded = wide;
+    padded.push_back(0);
+    check(refused(rom, truncated) && refused(rom, padded), "ni l'une ni l'autre : refusé");
+}
+
 void audio_test() {
     const auto rom = small_rom();
     Machine source{rom};
@@ -265,6 +334,8 @@ void audio_test() {
 
 int main() {
     field_checks_test();
+    index_width_test();
+    layouts_test();
     audio_test();
     round_trip_test();
     rejection_test();
