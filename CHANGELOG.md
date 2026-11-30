@@ -361,6 +361,34 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - chaque valeur vérifiée, en modifiant l'octet du champ ;
     - le son vidé au chargement ;
   - `nds_raven_machine` : une machine active (deux CPU, timer, son, 3D, bouton, crayon), sauvée au milieu d'une ligne et rechargée dans une machine neuve, continue à l'identique (images, son, état). Les en-têtes faux, l'autre ROM, l'état tronqué ou trop long sont refusés.
+- **RavenNDS, le cœur Libretro du Nintendo DS** (`libretro/src/nds_libretro.cpp`, bibliothèque `ravenemu_nds_libretro`, fichier d'information « Nintendo - Nintendo DS (RavenNDS) »). C'est un adaptateur à part, sur la machine DS : celui de RavenGBC et RavenGBA ne change pas. Il démarre les ROM `.nds` directement, sans BIOS ni firmware de Nintendo ; une ROM dont la zone sécurisée est chiffrée est refusée, avec la raison à l'écran.
+  - **Image** : les deux écrans l'un sous l'autre, 256 × 384 en XRGB8888, à 59,83 images par seconde.
+  - **Son** : stéréo à 32 728,5 Hz. Le son d'une image que le frontend ne veut pas (avance rapide, run-ahead) est retiré sans être livré.
+  - **Manette** : la croix, A, B, X, Y, L, R, Start et Select. Deux directions opposées ne s'appuient pas ensemble, comme sur la console.
+  - **Écran tactile** : le pointeur du frontend (l'écran du téléphone ou la souris), sur l'écran du bas. Un appui sur l'écran du haut ne pose pas le crayon.
+  - **Horloge** : la date et l'heure de l'appareil au chargement du jeu, puis le temps émulé.
+  - **Sauvegarde** : SAVE_RAM a une taille fixe de 1 Mio, celle de la plus grande puce que la détection choisit, car le type d'une puce ne se connaît qu'une fois le jeu lancé. La puce en occupe le début, le reste vaut 0xFF. Une sauvegarde brute de cartouche, plus courte, que RetroArch recopie au début de SAVE_RAM, est reprise par la puce quand la détection choisit son type (`SaveMemory::set_backing`). Un redémarrage garde ce que le jeu a écrit.
+  - **États instantanés** : « RVL1 », la longueur, puis l'état de la machine, dans une taille fixe (un état neuf, plus la puce, plus 1 Mio de marge pour la 3D). L'état est lu dans une machine neuve, qui ne remplace l'ancienne qu'une fois l'état accepté ; la puce de l'état devient alors la sauvegarde. La machine neuve reprend l'empreinte de la ROM de l'ancienne (`Machine::reuse_rom_hash`, ROM comparée octet par octet) au lieu de recalculer son SHA-256.
+  - Pas encore de carte mémoire pour RetroAchievements, d'options (langue, disposition des écrans), de micro, de codes de triche ni de couvercle.
+  - **Pas encore dans les archives publiées** : `libretro/package.sh` prend désormais la liste des cœurs, RavenGBC et RavenGBA par défaut. La CI construit et teste RavenNDS sur toutes les plateformes, et le range à part, en aperçu (`ravenemu-nds-preview-*`), pour l'essayer dans RetroArch.
+- **Écran tactile** : au point 255, X valait 1000h, plus que les 12 bits du convertisseur, et le bit de tête, qui doit rester nul, passait à 1. X s'arrête désormais à FFFh (choix de RavenCore).
+- En local, Pokémon Perle passe par l'interface Libretro de RavenNDS :
+  - chargement en 0,28 s ;
+  - 7,8 ms par image sur la machine de développement, deux fois plus vite que le temps réel, avec 547 paires d'échantillons par image ;
+  - après A puis Start, l'introduction d'une nouvelle partie s'affiche, avec le professeur Sorbier ;
+  - un état de 7,3 Mo se sauve en 24 ms et se relit en 53 ms (273 ms sans reprendre l'empreinte). Rejouées après l'état, 300 images avec des appuis sur A donnent les mêmes images et le même son ;
+  - l'horloge prend la date et l'heure de l'appareil.
+- Tests :
+  - `libretro_smoke_nds` passe uniquement par l'interface Libretro, sur une ROM écrite pour le test. Les programmes de l'ARM9 et de l'ARM7 sont assemblés par llvm-mc, avec la source en commentaire. Il vérifie :
+    - le nom, la version, l'extension, la géométrie, la fréquence des images et celle du son ;
+    - le refus d'une ROM absente, trop courte ou au CRC faux ;
+    - l'image des deux écrans et le son, livré ou non selon le frontend ;
+    - les douze boutons, les directions opposées et le crayon, avec ses coordonnées lues par l'ARM7 sur l'écran tactile ;
+    - la sauvegarde brute reprise par la puce détectée, le compte du jeu écrit dans SAVE_RAM, et seule SAVE_RAM exposée ;
+    - les états : même image et même son après relecture, refus d'un en-tête, d'une longueur ou d'un état faux, et d'un tampon trop petit. La sauvegarde suit la puce de l'état, et un état d'avant la détection reprend la sauvegarde du moment. Le redémarrage et le retrait du jeu sont aussi couverts ;
+  - `nds_raven_save_memory` (tests de la puce, sortis de `nds_raven_hardware` sans changement) couvre en plus le contenu de l'hôte : coupé, complété par des 0xFF, lu dès la détection, repris quand la Flash devient une EEPROM de 128 Kio, ignoré quand le type est imposé ;
+  - `nds_raven_hardware` : X au plus FFFh ;
+  - `nds_raven_machine` : l'empreinte reprise d'une machine sur la même ROM, jamais d'une autre.
 
 ### Modifié
 

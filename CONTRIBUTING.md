@@ -24,7 +24,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Pour ne compiler que les moteurs, désactivez Libretro avec `-DRAVENEMU_BUILD_LIBRETRO=OFF`. La CI compile et teste les moteurs et les deux adaptateurs Libretro (RavenGBC, RavenGBA) sur Linux (GCC, et sous ASan/UBSan), Windows (MSVC) et macOS (Apple Clang), et vérifie la compilation Android (NDK, arm64-v8a et armeabi-v7a).
+Pour ne compiler que les moteurs, désactivez Libretro avec `-DRAVENEMU_BUILD_LIBRETRO=OFF`. La CI compile et teste les moteurs et les adaptateurs Libretro (RavenGBC, RavenGBA, et RavenNDS, pas encore publié) sur Linux (GCC, et sous ASan/UBSan), Windows (MSVC) et macOS (Apple Clang), et vérifie la compilation Android (NDK, arm64-v8a et armeabi-v7a).
 
 Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/README.md). Ses ROMs de test sont externes au dépôt. N'annoncez pas une suite comme réussie sans l'avoir exécutée et sans indiquer les résultats.
 
@@ -35,7 +35,7 @@ Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/RE
 | `cores/common/` | Contrats et outils C++ partagés ; `cores/common/arm/` : CPU ARM commun (ARMv4T, ARMv5TE), en en-têtes |
 | `cores/gbc/` | Moteur Game Boy Color, qui émule aussi la Game Boy : un seul cœur pour les deux consoles |
 | `cores/gba/` | Moteur Game Boy Advance |
-| `cores/nds/` | Moteur Nintendo DS, en construction : pas encore d'API ni de cœur Libretro ([plan](docs/nds_melonds_map.md)) |
+| `cores/nds/` | Moteur Nintendo DS, en construction : pas encore d'API ; son cœur Libretro, RavenNDS, n'est pas encore publié ([plan](docs/nds_melonds_map.md)) |
 | `cores/nds/homebrew/` | Homebrew de démonstration du cœur NDS, en C sans libnds, compilé par Clang et ld.lld avec `-DRAVENEMU_NDS_HOMEBREW=ON` ; la ROM `raven_hello.nds` reste dans le répertoire de build |
 | `libretro/` | Adaptateurs, métadonnées et tests Libretro |
 | `sdk/` | API C (`bridge.h`), fabrique C++ et paquet CMake |
