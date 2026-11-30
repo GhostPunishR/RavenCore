@@ -49,6 +49,21 @@ void Machine::set_touch(bool pressed, unsigned x, unsigned y) noexcept {
     hw.extended_keys = pressed ? hw.extended_keys & ~0x40U : hw.extended_keys | 0x40U;
 }
 
+void Machine::set_button(Button button, bool pressed) noexcept {
+    const auto bit = button_bit(button);
+    auto& bits = bit < 16 ? hw.keys : hw.extended_keys;
+    const auto mask = 1U << (bit & 15U);
+    const auto before = bits;
+    bits = pressed ? bits & ~mask : bits | mask;
+    if (bit < 16 && bits != before) hw.keypad_changed(3);  // KEYCNT ne voit que KEYINPUT
+}
+
+void Machine::set_lid_closed(bool closed) noexcept {
+    const auto was_closed = (hw.extended_keys & 0x80U) != 0;
+    hw.extended_keys = closed ? hw.extended_keys | 0x80U : hw.extended_keys & ~0x80U;
+    if (was_closed && !closed) hw.irq7.request(irq::hinge);
+}
+
 // L'ARM9 ne sort de Halt que si IME le permet (GBATEK, « BIOS Halt Functions »).
 void Machine::run_arm9(Cycles end) {
     const auto limit = end * 2;

@@ -320,6 +320,20 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - `nds_raven_machine` :
     - capture par le bus de l'ARM9 pendant l'affichage de la VRAM, et bit 31 qui retombe ;
     - capture de la FIFO.
+- **Cœur NDS : boutons, couvercle, IRQ du clavier** (`input/keypad.hpp`, d'après GBATEK, « GBA Keypad Input », « DS Keypad », « EXTKEYIN ») :
+  - `Machine::set_button` appuie ou relâche A, B, Select, Start, la croix, R, L (KEYINPUT, lu par les deux CPU), X, Y et Debug (EXTKEYIN de l'ARM7) ;
+  - KEYCNT de chaque CPU : l'IRQ 12 vient quand un des boutons choisis est appuyé (OU) ou tous (ET), si le bit 14 le permet ;
+  - `Machine::set_lid_closed` pose EXTKEYIN bit 7. L'ouverture demande l'IRQ 22 de l'ARM7 (« Screens unfolding ») ;
+  - choix de RavenCore, faute de détail dans GBATEK :
+    - la condition de KEYCNT est vérifiée quand KEYINPUT change, et quand un CPU écrit son KEYCNT, pour ce CPU seulement. Cela fait une IRQ par changement, pas une IRQ continue tant qu'un bouton reste appuyé ;
+    - en ET, aucun bouton choisi ne demande rien ;
+    - X, Y et Debug ne comptent pas pour KEYCNT ;
+  - le stylo et l'écran tactile existaient déjà (`Machine::set_touch`, SPI et EXTKEYIN bit 6).
+- En local, Pokémon Perle réagit aux boutons : après A puis Start à l'écran-titre, l'introduction d'une nouvelle partie commence (« Mon nom est Sorbier. »).
+- Test : `nds_raven_machine` lit, par les bus des deux CPU :
+  - chaque bouton de KEYINPUT et d'EXTKEYIN ;
+  - KEYCNT (OU, ET, sans bouton choisi, bit 14, état répété, bouton hors KEYINPUT, écriture par chaque CPU) ;
+  - le couvercle et son IRQ.
 
 ### Modifié
 
