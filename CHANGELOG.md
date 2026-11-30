@@ -424,9 +424,34 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
   RetroArch nomme d'après le cœur les dossiers des sauvegardes et des états quand l'option « Trier par cœur » est active, ainsi que les remaps et les surcharges de configuration. Ceux qu'il a rangés sous « RavenGBA (experimental) » sont à déplacer dans le dossier « RavenGBA ». Les fichiers ne changent pas.
 
+### Corrigé
+
+- **États NDS : relecture sûre.** Un état faux ou forgé pouvait lire hors d'un tableau, diviser par zéro ou bloquer `run_frame`, qui ne finissait plus aucune image. Il est désormais refusé par `SaveStateError`. Les contrôles ajoutés portent sur :
+  - **la géométrie** : les commandes groupées doivent être connues ; l'index reste dans le groupe ; seule la commande en cours attend des paramètres, au plus son nombre. Avant, un état faux lisait au-delà des quatre commandes. Les entrées de la file doivent elles aussi être connues, et le FIFO n'est jamais derrière un tube vide ;
+  - **la rampe du biais du son** : une rampe en cours a un pas non nul, puisqu'elle divise par ce pas, et un biais de 10 bits ;
+  - **les timers** : un compteur de 16 bits et un reste du prédiviseur sous 1024 ;
+  - **les dates** :
+    - le prochain événement de l'écran est celui de la phase en cours et tombe dans la ligne qui suit ;
+    - le son, les timers et les deux CPU ont au plus une image de retard, un échantillon pour le son ;
+    - aucune date ne dépasse 2^60 cycles.
+
+    Les dates d'un état réel, pris entre deux tranches de temps, respectent toujours ces bornes.
+- **Timers NDS : prédiviseur changé pendant que le timer tourne.** Le reste de l'ancien prédiviseur pouvait dépasser les ticks restants. La date du prochain débordement passait alors dans le passé et la machine bloquait. Désormais, le débordement vient au cycle suivant. Images, son et états de Pokémon Perle restent identiques, testés en local sur 4 000 images depuis le démarrage et sur 600 images depuis trois états réels.
+- **RavenNDS : SAVE_RAM à la relecture d'un état.** Quand l'état porte une puce déjà détectée, SAVE_RAM reprend son contenu, complété par des 0xFF, et la puce s'y adosse de nouveau. Avant, la fin de SAVE_RAM gardait l'ancienne sauvegarde. Une Flash provisoire qui devenait ensuite une EEPROM de 128 Kio reprenait donc des données périmées. Un état pris avant la détection laisse SAVE_RAM telle quelle, comme avant.
+- Tests :
+  - `nds_raven_state`, sur 4 et 8 octets d'index :
+    - chacune des nouvelles bornes ;
+    - les deux dispositions du format v1, relues l'une dans l'autre à l'identique et suivies de la même image ;
+    - les dates : chacune laissée deux images en arrière est refusée ; les limites (une image, un échantillon, la ligne suivante, 2^60) sont testées à un cycle près ;
+  - `nds_raven_state_mutation` (nouveau) : sur un état actif, chaque mot est remplacé par une valeur piège (0, FFFFFFFFh, 80000000h…). Il y a 2 388 essais, et 652 sous ASan. L'état doit être refusé, ou bien relu puis mené jusqu'au bout d'une image ;
+  - `nds_raven_hardware` : prédiviseur changé pendant que le timer tourne ; événement attendu de l'écran ;
+  - `libretro_smoke_nds` : Flash provisoire devenue EEPROM après un état, et fin de SAVE_RAM remise à 0xFF.
+
 ### Compatibilité des états instantanés
 
 - Premier format des états NDS (version 1). Les formats GB/GBC et GBA ne changent pas.
+- **Les deux dispositions de la version 1 sont gardées.** Les six index des files (FIFO de l'IPC, affichage depuis la RAM principale) prennent la taille de `size_t` : 8 octets sur une construction 64 bits, 4 sur une construction 32 bits (`armeabi-v7a`), soit 24 octets de moins. Chaque construction écrit sa disposition et relit les deux : la sienne d'abord, puis l'autre. Les états déjà écrits restent lisibles.
+- Un état NDS incohérent (voir « Corrigé ») est désormais refusé. Les états réels de Pokémon Perle, rechargés 109 fois en 4 000 images à des instants décalés, ne le sont jamais.
 
 ### Documentation
 
