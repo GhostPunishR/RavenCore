@@ -469,6 +469,15 @@ void windows_and_effects_test() {
     engine.write(0x50, 8U << 24U, 0xff00'0000U);
     engine.render_line(10, vram, memory, line);
     check(line[20] == 0x3dE0 && line[30] == 0x03e0, "objet semi-transparent mélangé au fond dessous");
+    // Objet ordinaire en première cible, BG1 transparent devant BG0 : la
+    // seconde cible est BG0, le premier calque opaque sous l'objet.
+    store(&memory.oam[0], 10U, 2);
+    engine.write(0x08, ((2U << 8U) << 16U) | (1U << 8U) | 1U, all);  // BG0 : priorité 1 ; BG1 : carte vide, priorité 0
+    engine.write(0x00, 0x0001'1310U, all);                          // BG0, BG1, objets, 1D
+    engine.write(0x50, 0x0150U | (8U << 16U), all);                 // objets sur BG0, transparence ; EVA = 8
+    engine.write(0x50, 8U << 24U, 0xff00'0000U);
+    engine.render_line(10, vram, memory, line);
+    check(line[20] == 0x3de0 && line[30] == 0x03e0, "objet mélangé à BG0 sous un BG1 transparent");
 }
 
 // Calque 3D en première cible (GBATEK, « Special Effects ») : EVA = alpha / 2,
@@ -707,6 +716,17 @@ void extended_palettes_test() {
     std::array<std::uint16_t, 256> line{};
     engine.render_line(0, vram, memory, line);
     check(line[0] == 0x7c00 && line[8] == 0x7fff && line[16] == 0x001f, "fond texte : palettes étendues 0 et 2");
+    vram.write(Vram::bg_a, 64 + 5, 0, 1);       // tuile 1, ligne 0, point 5 : transparent
+    vram.write(Vram::bg_a, 64 + 7 * 8, 0, 1);   // ligne 7, point 0 : transparent
+    engine.render_line(0, vram, memory, line);
+    check(line[5] == 0x001f && line[4] == 0x7c00 && line[6] == 0x7c00 && line[0] == 0x7c00,
+          "256 couleurs : chaque point de la ligne de tuile, moitié droite comprise");
+    vram.write(Vram::bg_a, 0x800, 0x0801, 2);   // retournement vertical : la ligne 7 à la ligne 0
+    engine.render_line(0, vram, memory, line);
+    check(line[0] == 0x001f && line[1] == 0x7c00, "fond texte : retournement vertical des tuiles");
+    vram.write(Vram::bg_a, 0x800, 0x0001, 2);
+    vram.write(Vram::bg_a, 64 + 5, 1, 1);
+    vram.write(Vram::bg_a, 64 + 7 * 8, 1, 1);
     engine.write(0x08, (1U << 8U) | 0x80U | 0x2000U, 0xffffU);
     engine.render_line(0, vram, memory, line);
     check(line[0] == 0x0210, "BG0 sur l'emplacement 2 (BGxCNT bit 13)");
