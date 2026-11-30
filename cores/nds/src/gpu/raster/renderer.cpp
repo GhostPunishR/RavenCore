@@ -144,6 +144,11 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     }
 }
 
+void Renderer::line(unsigned row, std::span<std::uint16_t, width> out, std::span<std::uint8_t, width> alpha) const noexcept {
+    line(row, out);
+    for (unsigned x = 0; x < width; ++x) alpha[x] = pixels_[row * width + x].alpha;
+}
+
 void Renderer::line(unsigned row, std::span<std::uint16_t, width> out) const noexcept {
     for (unsigned x = 0; x < width; ++x) {
         const auto& pixel = pixels_[row * width + x];

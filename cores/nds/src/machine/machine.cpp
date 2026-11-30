@@ -105,13 +105,17 @@ void Machine::on_lcd_event(LcdTiming::Phase phase, Cycles now) {
     const auto line = hw.lcd.line();
     switch (phase) {
     case LcdTiming::Phase::line_start:
-        if (line == 0) arm_main_memory_display();
+        if (line == 0) {
+            arm_main_memory_display();
+            hw.display_capture.start_frame();
+        }
         if (line < LcdTiming::visible_lines) render_line(line);
         // Le rendu 3D commence à la ligne 214 (GBATEK, RDLINES_COUNT), pour
         // l'image suivante : la RAM de rendu, échangée au V-Blank.
         if (line == render_3d_line)
             hw.renderer.render(hw.geometry.polygons().rendering(), hw.engine_a.read(0x60) & 0xffffU, hw.render_registers, hw.vram);
         if (line == LcdTiming::visible_lines) {
+            hw.display_capture.end_frame();
             bus9.trigger_dma(DmaTiming::vblank);
             bus7.trigger_dma(DmaTiming::vblank);
             hw.geometry.on_vblank(now);  // SWAP_BUFFERS libéré
@@ -168,13 +172,19 @@ void Machine::render_line(unsigned line) {
     std::array<std::uint16_t, Engine2d::width> a{};
     std::array<std::uint16_t, Engine2d::width> b{};
     std::array<std::uint16_t, Engine2d::width> layer3d{};
-    hw.renderer.line(line, layer3d);
-    hw.engine_a.render_line(line, hw.vram, hw.memory, a, layer3d.data());
+    std::array<std::uint8_t, Engine2d::width> alpha3d{};
+    hw.renderer.line(line, layer3d, alpha3d);
+    hw.engine_a.render_line(line, hw.vram, hw.memory, a, layer3d.data(), alpha3d.data());
     hw.engine_b.render_line(line, hw.vram, hw.memory, b);
-    if (((hw.engine_a.display_control() >> 16U) & 3U) == 3) {
+    // La FIFO de la RAM principale sert à l'affichage (mode 3) et à la capture.
+    const auto fifo_display = ((hw.engine_a.display_control() >> 16U) & 3U) == 3;
+    std::array<std::uint16_t, Engine2d::width> fifo{};
+    if (fifo_display || hw.display_capture.reads_fifo(line)) {
         feed_main_memory_display();
-        a = hw.main_memory_display.take_line();
+        fifo = hw.main_memory_display.take_line();
     }
+    if (fifo_display) a = fifo;
+    hw.display_capture.capture_line(line, hw.engine_a.graphics_line(), layer3d, fifo, hw.vram, hw.engine_a.display_control());
     const auto a_on_top = (hw.power_control9 & 0x8000U) != 0;
     auto* top = &hw.frame[line * Engine2d::width];
     auto* bottom = &hw.frame[Hardware::screen_pixels + line * Engine2d::width];

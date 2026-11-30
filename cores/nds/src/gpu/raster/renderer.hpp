@@ -70,6 +70,8 @@ public:
     void render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram);
     // Ligne en BGR555 ; `transparent` là où l'alpha est nul.
     void line(unsigned row, std::span<std::uint16_t, width> out) const noexcept;
+    // Ligne en BGR555 et alpha de ses points (0 à 31).
+    void line(unsigned row, std::span<std::uint16_t, width> out, std::span<std::uint8_t, width> alpha) const noexcept;
     [[nodiscard]] const Pixel& pixel(unsigned x, unsigned y) const noexcept { return pixels_[y * width + x]; }
 
 private:

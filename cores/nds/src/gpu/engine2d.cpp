@@ -61,7 +61,7 @@ auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
 }
 
 void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
-                           const std::uint16_t* layer3d) {
+                           const std::uint16_t* layer3d, const std::uint8_t* alpha3d) {
     if (line == 0) {
         reload_reference(2);
         reload_reference(3);
@@ -70,14 +70,16 @@ void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory
         mosaic_x_ = reference_x_;
         mosaic_y_ = reference_y_;
     }
-    compose_line(line, vram, memory, out, layer3d);
+    compose_line(line, vram, memory, out, layer3d, alpha3d);
     advance_references();
 }
 
 void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
-                            const std::uint16_t* layer3d) const {
+                            const std::uint16_t* layer3d, const std::uint8_t* alpha3d) {
     const auto control = display_control();
     const auto display_mode = (control >> 16U) & (main_ ? 3U : 1U);
+    // Le moteur A compose dans tous les modes : la capture lit son image.
+    if (main_ || display_mode == 1) compose_layers(line, vram, memory, graphics_, layer3d, alpha3d);
     if (display_mode == 0 || (control & 0x80U) != 0) {  // éteint ou blanc forcé
         std::fill(out.begin(), out.end(), white);
         return;
@@ -91,16 +93,25 @@ void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memor
         std::fill(out.begin(), out.end(), std::uint16_t{0});
         return;
     }
+    std::copy(graphics_.begin(), graphics_.end(), out.begin());
+}
+
+void Engine2d::compose_layers(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
+                              const std::uint16_t* layer3d, const std::uint8_t* alpha3d) const {
+    const auto control = display_control();
     Layers layers;
     for (unsigned bg = 0; bg < 4; ++bg) {
         const auto kind = layer_kind(bg);
         if ((control & (0x100U << bg)) == 0 || kind == Layer::none) continue;
         layers.present[bg] = true;
         if (kind == Layer::three_d) {
+            layers.three_d = true;
             const auto scroll = bg_offset(0, false);
             for (unsigned x = 0; x < width; ++x) {
                 const auto source = (x + scroll) & 511U;
-                layers.colors[0][x] = layer3d != nullptr && source < width ? layer3d[source] : std::uint16_t{0x8000};
+                const auto inside = layer3d != nullptr && source < width;
+                layers.colors[0][x] = inside ? layer3d[source] : std::uint16_t{0x8000};
+                layers.alpha[x] = inside && alpha3d != nullptr ? alpha3d[source] : std::uint8_t{31};
             }
             continue;
         }

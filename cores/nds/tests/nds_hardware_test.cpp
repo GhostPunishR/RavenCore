@@ -467,6 +467,52 @@ void windows_and_effects_test() {
     check(line[20] == 0x3dE0 && line[30] == 0x03e0, "objet semi-transparent mélangé au fond dessous");
 }
 
+// Calque 3D en première cible (GBATEK, « Special Effects ») : EVA = alpha / 2,
+// EVB = 16 - alpha / 2, sans BLDALPHA.
+void three_d_blend_test() {
+    Vram vram;
+    Memory memory;
+    store(&memory.palette[0], 0x7c00, 2);  // fond : bleu
+    Engine2d engine{true};
+    engine.write(0x00, 0x0001'0108U, all);  // normal, BG0 en 3D
+    std::array<std::uint16_t, 256> layer{};
+    std::array<std::uint8_t, 256> alpha{};
+    layer.fill(0x8000);
+    layer[0] = layer[1] = 0x001f;  // rouge
+    alpha[0] = 16;                 // EVA 8, EVB 8
+    alpha[1] = 31;                 // EVA 15, EVB 1
+    engine.write(0x50, 0x2041U | (16U << 16U), all);  // transparence, BG0 sur le fond ; BLDALPHA 16 / 0
+    std::array<std::uint16_t, 256> line{};
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x3c0f && line[1] == 0x041d && line[2] == 0x7c00, "point 3D mêlé au fond par son alpha, pas par BLDALPHA");
+    // BG1, au-dessus du calque 3D, première cible : BLDALPHA, pas l'alpha 3D.
+    store(&memory.palette[2], 0x03e0, 2);
+    vram.set_control(0, 0x81);
+    for (unsigned byte = 0; byte < 32; ++byte) vram.write(Vram::bg_a, 32 + byte, 0x11, 1);
+    for (unsigned entry = 0; entry < 32 * 32; ++entry) vram.write(Vram::bg_a, 0x800 + entry * 2, 1, 2);
+    engine.write(0x08, (1U << 8U) << 16U, 0xffff'0000U);  // BG1 : carte au bloc 1, priorité 0 ; BG0 priorité 0
+    engine.write(0x08, 1U, 0xffffU);                     // BG0 : priorité 1
+    engine.write(0x00, 0x0001'0308U, all);               // BG0 en 3D, BG1
+    engine.write(0x50, 0x0142U | (8U << 16U), all);      // BG1 première cible, BG0 seconde ; EVA 8
+    engine.write(0x50, 8U << 24U, 0xff00'0000U);         // EVB 8
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[1] == 0x01ef, "calque 3D dessous : BLDALPHA pour le calque du dessus");
+    engine.write(0x08, 0, 0xffff'ffffU);
+    engine.write(0x00, 0x0001'0108U, all);
+    engine.write(0x50, 0x2040U, 0xffffU);  // BG0 n'est plus première cible
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x001f, "sans BG0 en première cible : pas de mélange");
+    engine.write(0x50, 0x00c1U, 0xffffU);  // assombrir BG0
+    engine.write(0x54, 8, 0xffffU);
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x0010, "assombrissement du calque 3D comme en 2D");
+    engine.write(0x00, 0x0002'0108U, all);  // affichage de la VRAM : l'image composée reste calculée
+    engine.write(0x50, 0, 0xffffU);
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0 && engine.graphics_line()[0] == 0x001f && engine.graphics_line()[2] == 0x7c00,
+          "mode VRAM : image composée gardée pour la capture");
+}
+
 // Bus de la cartouche, d'après GBATEK (« DS Cartridge I/O Ports », « DS
 // Cartridge Protocol ») : chaque transfert est mené événement par événement.
 void game_card_test() {
@@ -931,6 +977,7 @@ int main() {
     objects_test();
     affine_backgrounds_test();
     windows_and_effects_test();
+    three_d_blend_test();
     game_card_test();
     save_memory_test();
     save_detection_test();
