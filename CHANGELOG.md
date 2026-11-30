@@ -419,6 +419,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Documentation
 
+- **README : le cœur Nintendo DS en aperçu.** RavenNDS entre dans le tableau des cœurs, avec une section « Nintendo DS (aperçu) » : les artefacts `ravenemu-nds-preview-*` de la CI, le démarrage sans BIOS ni firmware, les deux écrans, l'écran tactile, l'horloge, la sauvegarde de 1 Mio, les états, et ce qui manque encore. Les options, les codes de triche, RetroAchievements et le câble link y sont précisés comme propres à RavenGBC et RavenGBA, et les tests et limites du cœur DS sont ajoutés.
 - **README remis au propre** : la partie RetroArch est découpée en sections (installation, console émulée et BIOS, options, sauvegardes et horloge GBA, vibration et capteurs, codes de triche, RetroAchievements, câble link). Il signale aussi le cœur Nintendo DS en cours d'écriture.
 - **Carte de melonDS pour préparer le cœur NDS** ([docs/nds_melonds_map.md](docs/nds_melonds_map.md)). Elle décrit ses composants, son modèle temporel, sa carte mémoire et son démarrage. Elle propose aussi un découpage de `cores/nds/` et des étapes. C'est une lecture d'architecture, sans aucun code ni aucune donnée repris : GBATEK reste la référence matérielle. Les moteurs, l'API, Libretro et le format des états ne changent pas.
 

@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/GhostPunishR/RavenCore?label=Version)](https://github.com/GhostPunishR/RavenCore/releases)
 [![Licence AGPL-3.0](https://img.shields.io/badge/Licence-AGPL--3.0-663399?logo=gnu&logoColor=white)](LICENSE)
 
-Moteurs d'émulation **Game Boy, Game Boy Color et Game Boy Advance** écrits en **C++20**, sans cœur tiers.
+Moteurs d'émulation **Game Boy, Game Boy Color et Game Boy Advance**, et bientôt **Nintendo DS**, écrits en **C++20**, sans cœur tiers.
 
 Ce sont les cœurs maison de [RavenEmu](https://github.com/GhostPunishR/RavenEmu). Ce dépôt permet de les utiliser hors de l'application Android : dans **RetroArch** (Libretro), ou dans votre propre projet via une **API C** ou **C++**.
 
@@ -13,12 +13,13 @@ Ce sont les cœurs maison de [RavenEmu](https://github.com/GhostPunishR/RavenEmu
 | --- | --- | --- |
 | **RavenGBC** | Game Boy Color et Game Boy | Avancé |
 | **RavenGBA** | Game Boy Advance | Avancé |
+| **RavenNDS** | Nintendo DS | Aperçu, hors des releases |
 
 Comme la console, le cœur Game Boy Color lit aussi les jeux Game Boy : un seul moteur, qui choisit pour chaque jeu la console qu'il émule.
 
-Un cœur Nintendo DS est en cours d'écriture dans `cores/nds/`. Il n'a encore ni cœur Libretro ni API publique.
+Le cœur Nintendo DS (`cores/nds/`) est en cours d'écriture. Son cœur Libretro, RavenNDS, se télécharge en aperçu depuis la CI ([détails](#nintendo-ds-aperçu)) ; il n'a pas encore d'API C ou C++.
 
-**Sommaire :** [Compiler](#compiler) · [RetroArch](#utiliser-avec-retroarch) · [Intégrer](#intégrer-dans-un-projet) · [Tests](#tests) · [Limites](#état-et-limites) · [Versions](#versions) · [Contribuer](#contribuer) · [Licence](#licence)
+**Sommaire :** [Compiler](#compiler) · [RetroArch](#utiliser-avec-retroarch) · [Nintendo DS](#nintendo-ds-aperçu) · [Intégrer](#intégrer-dans-un-projet) · [Tests](#tests) · [Limites](#état-et-limites) · [Versions](#versions) · [Contribuer](#contribuer) · [Licence](#licence)
 
 ## Compiler
 
@@ -58,6 +59,7 @@ Pour ne compiler que les moteurs, ajoutez `-DRAVENEMU_BUILD_LIBRETRO=OFF -DBUILD
    | --- | --- |
    | `ravenemu_gbc_libretro` | Game Boy Color et Game Boy (`.gbc`, `.gb`, `.sgb`) |
    | `ravenemu_gba_libretro` | Game Boy Advance (`.gba`) |
+   | `ravenemu_nds_libretro` | Nintendo DS (`.nds`), en aperçu : voir [Nintendo DS](#nintendo-ds-aperçu) |
 
 > Les cœurs ne sont pas encore proposés par le téléchargeur intégré de RetroArch.
 
@@ -81,7 +83,7 @@ Aucune boot ROM ni aucun BIOS n'est fourni.
 
 ### Options
 
-Les options s'affichent en français, rangées en quatre catégories : **Image**, **Commandes**, **Système** et **Cartouche**. Elles s'appliquent pendant le jeu, sauf la console émulée, la boot ROM, le BIOS, le type de sauvegarde et l'horloge, appliqués au chargement du jeu.
+Les options de RavenGBC et RavenGBA (« Tous » dans le tableau : les deux) s'affichent en français, rangées en quatre catégories : **Image**, **Commandes**, **Système** et **Cartouche**. Elles s'appliquent pendant le jeu, sauf la console émulée, la boot ROM, le BIOS, le type de sauvegarde et l'horloge, appliqués au chargement du jeu.
 
 | Option | Clé | Cœurs | Valeurs |
 | --- | --- | --- | --- |
@@ -122,7 +124,7 @@ Ils ne s'allument que pour un jeu qui en a besoin. L'option **Capteurs de l'appa
 
 ### Codes de triche
 
-Le menu **Codes de triche** de RetroArch fonctionne avec les deux cœurs. Une entrée peut compter plusieurs lignes, séparées par des « + », des espaces ou des retours à la ligne :
+Le menu **Codes de triche** de RetroArch fonctionne avec RavenGBC et RavenGBA. Une entrée peut compter plusieurs lignes, séparées par des « + », des espaces ou des retours à la ligne :
 
 | Cœurs | Formats |
 | --- | --- |
@@ -139,11 +141,11 @@ Un code refusé affiche sa raison. Les patchs de ROM GBA, le changement de chiff
 
 ### RetroAchievements
 
-Les cœurs déclarent à RetroArch la mémoire que surveille RetroAchievements : les succès s'activent comme avec les autres cœurs, et RetroArch applique lui-même les règles du mode Hardcore. RetroAchievements n'a pas encore testé RavenCore.
+RavenGBC et RavenGBA déclarent à RetroArch la mémoire que surveille RetroAchievements : les succès s'activent comme avec les autres cœurs, et RetroArch applique lui-même les règles du mode Hardcore. RetroAchievements n'a pas encore testé RavenCore.
 
 ### Deux joueurs reliés par câble link
 
-Chaque cœur déclare le sous-système « Deux joueurs (câble link) ». Dans RetroArch, chargez le cœur, puis choisissez « Deux joueurs (câble link) » dans **Charger du contenu** : le jeu du joueur 1, puis celui du joueur 2, deux jeux de la même console. Ils démarrent reliés, comme deux consoles et un câble :
+RavenGBC et RavenGBA déclarent le sous-système « Deux joueurs (câble link) ». Dans RetroArch, chargez le cœur, puis choisissez « Deux joueurs (câble link) » dans **Charger du contenu** : le jeu du joueur 1, puis celui du joueur 2, deux jeux de la même console. Ils démarrent reliés, comme deux consoles et un câble :
 - les deux écrans s'affichent côte à côte, le joueur 1 à gauche ;
 - le joueur 1 joue sur la manette du port 1, le joueur 2 sur celle du port 2 ;
 - chacun garde sa sauvegarde, au nom de son jeu (`Pokémon Rubis.srm`…) : celle d'une partie en solo sert telle quelle ;
@@ -154,7 +156,23 @@ RetroAchievements, les codes de triche et les capteurs de l'appareil ne concerne
 
 ### Jeux refusés et images sautées
 
-Un jeu refusé affiche sa raison à l'écran et dans le journal de RetroArch. Les images que RetroArch n'affiche pas (anticipation « run-ahead », avance rapide) ne sont pas dessinées par le cœur GBA, ni converties par aucun cœur.
+Un jeu refusé affiche sa raison à l'écran et dans le journal de RetroArch. Les images que RetroArch n'affiche pas (anticipation « run-ahead », avance rapide) ne sont pas dessinées par le cœur GBA, ni converties par RavenGBC et RavenGBA.
+
+## Nintendo DS (aperçu)
+
+RavenNDS, le cœur Libretro du Nintendo DS, est en cours d'écriture : il n'entre pas encore dans les archives des releases. Chaque exécution de la [CI](https://github.com/GhostPunishR/RavenCore/actions/workflows/ci.yml) le range à part, dans les artefacts `ravenemu-nds-preview-*` (Linux, Windows, macOS, Android 64 et 32 bits). Ils s'installent comme les autres cœurs, avec leur fichier d'information.
+
+| Fonction | RavenNDS |
+| --- | --- |
+| Démarrage | Direct, sans BIOS ni firmware de Nintendo, ni aucun fichier dans le dossier système. Une ROM dont la zone sécurisée est encore chiffrée est refusée |
+| Image | Les deux écrans l'un sous l'autre, 256 × 384 |
+| Son | Stéréo, 32 728,5 Hz |
+| Commandes | La croix, A, B, X, Y, L, R, Start et Select ; l'écran tactile par le pointeur de RetroArch (écran du téléphone ou souris), sur l'écran du bas |
+| Horloge | La date et l'heure de l'appareil au lancement du jeu |
+| Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle |
+| États instantanés | Oui |
+
+Pas encore : les options (langue, disposition des écrans), RetroAchievements, les codes de triche, le micro, le couvercle et la communication sans fil. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
 
 ## Intégrer dans un projet
 
@@ -194,6 +212,7 @@ Les tests de base n'utilisent aucune ROM. La CI exécute en plus des suites de t
 | --- | --- | --- |
 | GB / GBC | Mooneye Test Suite, Blargg, dmg-acid2, cgb-acid2, SameSuite, Mealybug Tearoom, AGE (261 tests) | [Tests GB/GBC](cores/gbc/tests/README.md) |
 | GBA | jsmolka/gba-tests, FuzzARM | [Tests GBA](cores/gba/tests/README.md) |
+| DS | Programmes ARM9 et ARM7 écrits pour les tests (composants, machine, 3D, états, cœur Libretro), et un homebrew de démonstration compilé par la CI | [Plan du cœur DS](docs/nds_melonds_map.md) |
 
 Pour les lancer en local :
 
@@ -218,6 +237,7 @@ ctest --test-dir build --output-on-failure
 - **RetroAchievements** : les cœurs Libretro exposent une copie de la mémoire du jeu, rafraîchie à chaque image. Elle est vérifiée avec le code de rcheevos qu'utilise RetroArch, mais pas encore en jeu dans RetroArch. Sur Game Boy, les deux fenêtres de ROM suivent la banque choisie par le jeu et les registres d'E/S sont exposés ; restent hors carte la RAM du MBC7 et, pour le MBC2, les bits hauts que relit le CPU. Le détail est dans [docs/retroachievements.md](docs/retroachievements.md). L'intégration de [RavenEmu Android](https://github.com/GhostPunishR/RavenEmu) est distincte.
 - **Codes de triche** : décodés d'après Pan Docs et GBATEK, vérifiés avec des codes fabriqués pour les tests, pas encore avec des codes publiés essayés en jeu. Un code GBA de 16 chiffres est reconnu à son déchiffrement : sur des codes Action Replay fabriqués, environ un sur 40 000 est lu à tort comme un code GameShark.
 - **Câble link distant** : deux consoles seulement, prévu pour un réseau local. La console qui cadence un transfert attend un aller-retour réseau : un jeu GBA qui enchaîne les transferts peut ralentir. Essayé entre un téléphone et un PC : un échange Pokémon Émeraude ↔ Saphir va au bout, mais lentement. Détails dans [docs/remote_link.md](docs/remote_link.md).
+- **Nintendo DS** : cœur en aperçu, vérifié par ses propres tests et, en local, sur Pokémon Perle, sans suite de test publique comparable à celles du Game Boy ; l'anticrénelage de la 3D n'est pas émulé, faute de détail dans GBATEK. Ce qui manque encore à RavenNDS est listé dans [Nintendo DS](#nintendo-ds-aperçu).
 - **États instantanés** : un état ne se recharge pas dans une version plus ancienne que celle qui l'a créé. Les changements de format sont listés dans le [journal des modifications](CHANGELOG.md).
 
 ## Versions
