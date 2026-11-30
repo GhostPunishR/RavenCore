@@ -23,7 +23,26 @@ struct Texel {
     std::uint8_t alpha{};                 // 5 bits ; 0 : transparent
 };
 
+// Texture d'un polygone, décodée une fois pour tous ses points : taille,
+// répétition, retournement, adresse, format et palette.
+struct TextureView {
+    unsigned width{};
+    unsigned height{};
+    unsigned width_shift{};   // log2 de la largeur
+    unsigned height_shift{};  // log2 de la hauteur
+    bool repeat_s{};
+    bool repeat_t{};
+    bool flip_s{};
+    bool flip_t{};
+    std::uint32_t base{};
+    unsigned format{};
+    bool color0_transparent{};
+    std::uint32_t palette_base{};
+};
+[[nodiscard]] TextureView texture_view(std::uint32_t parameters, std::uint32_t palette_base) noexcept;
+
 // Texel en (s, t), 4 bits de fraction.
+[[nodiscard]] Texel sample_texture(const Vram& vram, const TextureView& texture, std::int32_t s, std::int32_t t) noexcept;
 [[nodiscard]] Texel sample_texture(const Vram& vram, std::uint32_t parameters, std::uint32_t palette_base, std::int32_t s,
                                    std::int32_t t) noexcept;
 

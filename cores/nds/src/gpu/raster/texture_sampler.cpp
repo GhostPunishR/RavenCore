@@ -1,7 +1,6 @@
 #include "gpu/raster/texture_sampler.hpp"
 
 #include <algorithm>
-#include <bit>
 
 namespace ravenemu::nds {
 
@@ -10,12 +9,12 @@ namespace {
 constexpr std::uint32_t texture_mask = 0x7'ffffU;  // 512 Kio
 
 // Coordonnée entière dans la texture : bornée, ou répétée (et retournée une
-// fois sur deux).
-int wrap(std::int32_t coordinate, unsigned size, bool repeat, bool flip) noexcept {
+// fois sur deux). `shift` : log2 de `size`.
+int wrap(std::int32_t coordinate, unsigned size, unsigned shift, bool repeat, bool flip) noexcept {
     const auto texel = coordinate >> 4;  // 4 bits de fraction, arrondi vers le bas
     if (!repeat) return std::clamp(texel, 0, static_cast<int>(size) - 1);
     const auto index = texel & static_cast<int>(size - 1);
-    const auto odd = ((texel >> std::countr_zero(size)) & 1) != 0;
+    const auto odd = ((texel >> shift) & 1) != 0;
     return flip && odd ? static_cast<int>(size) - 1 - index : index;
 }
 
@@ -59,19 +58,40 @@ Texel compressed(const Vram& vram, std::uint32_t base, unsigned width, int x, in
 
 } // namespace
 
+TextureView texture_view(std::uint32_t parameters, std::uint32_t palette_base) noexcept {
+    TextureView view;
+    view.width_shift = 3U + ((parameters >> 20U) & 7U);
+    view.height_shift = 3U + ((parameters >> 23U) & 7U);
+    view.width = 1U << view.width_shift;
+    view.height = 1U << view.height_shift;
+    view.repeat_s = (parameters & 0x1'0000U) != 0;
+    view.repeat_t = (parameters & 0x2'0000U) != 0;
+    view.flip_s = (parameters & 0x4'0000U) != 0;
+    view.flip_t = (parameters & 0x8'0000U) != 0;
+    view.base = (parameters & 0xffffU) * 8;
+    view.format = (parameters >> 26U) & 7U;
+    view.color0_transparent = (parameters & 0x2000'0000U) != 0;
+    view.palette_base = palette_base;
+    return view;
+}
+
 Texel sample_texture(const Vram& vram, std::uint32_t parameters, std::uint32_t palette_base, std::int32_t s, std::int32_t t) noexcept {
-    const auto width = 8U << ((parameters >> 20U) & 7U);
-    const auto height = 8U << ((parameters >> 23U) & 7U);
-    const auto x = wrap(s, width, (parameters & 0x1'0000U) != 0, (parameters & 0x4'0000U) != 0);
-    const auto y = wrap(t, height, (parameters & 0x2'0000U) != 0, (parameters & 0x8'0000U) != 0);
-    const auto base = (parameters & 0xffffU) * 8;
+    return sample_texture(vram, texture_view(parameters, palette_base), s, t);
+}
+
+Texel sample_texture(const Vram& vram, const TextureView& texture, std::int32_t s, std::int32_t t) noexcept {
+    const auto width = texture.width;
+    const auto x = wrap(s, width, texture.width_shift, texture.repeat_s, texture.flip_s);
+    const auto y = wrap(t, texture.height, texture.height_shift, texture.repeat_t, texture.flip_t);
+    const auto base = texture.base;
+    const auto palette_base = texture.palette_base;
     const auto texel = static_cast<std::uint32_t>(y) * width + static_cast<std::uint32_t>(x);
     const auto byte = [&](std::uint32_t offset) { return vram.read(Vram::texture, (base + offset) & texture_mask, 1); };
-    const auto color0_transparent = (parameters & 0x2000'0000U) != 0;
+    const auto color0_transparent = texture.color0_transparent;
     const auto indexed = [&](std::uint32_t index, std::uint32_t palette) {
         return paletted(vram, palette + index * 2, index == 0 && color0_transparent ? 0 : 31);
     };
-    switch ((parameters >> 26U) & 7U) {
+    switch (texture.format) {
     case 1: {  // A3I5 : alpha de 3 bits, étendu à 5 : A × 4 + A / 2
         const auto value = byte(texel);
         const auto alpha = value >> 5U;
