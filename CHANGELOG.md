@@ -392,6 +392,17 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Modifié
 
+- **Cœur NDS plus rapide, aux résultats identiques.** Sur Pokémon Perle, en local, pour 40 images depuis trois moments du jeu, les instructions par image baissent :
+  - de 34 % (74,9 → 49,5 millions) à l'image 600 ;
+  - de 18 % (192 → 158 millions) sur l'écran-titre en 3D ;
+  - de 33 % (94,5 → 62,9 millions) dans l'introduction.
+
+  Le temps par image baisse dans les mêmes proportions : 5,2 → 3,5 ms, 14,7 → 11,5 ms et 6,7 → 4,6 ms sur la machine de développement. Images, son et état final restent identiques sur 300 images depuis chaque moment (empreintes). Trois optimisations y contribuent :
+  - **tracé des polygones** : plus d'allocation par polygone ni par ligne. La perspective se simplifie exactement quand les deux bouts ont le même w. Les six divisions d'un point, par le même nombre, passent par un seul inverse en double, corrigé d'au plus une unité : c'est le quotient de `/`, au bit près (`gpu/raster/exact_division.hpp`) ;
+  - **2D** : l'ordre des fonds et l'absence de fenêtre sont établis une fois par ligne. La conversion en ARGB8888 passe par une table de 32 intensités, calculée une fois par ligne et vérifiée sur toutes les couleurs et tous les réglages de luminosité ;
+  - **VRAM** : une page vue par une seule banque se lit et s'écrit directement.
+
+  Tests ajoutés pour les cas que les mutations montraient sans couverture : perspective aux deux bouts colorés, profondeur en W exacte, objet de priorité 1 devant un fond de priorité 2, luminosité à moitié, et 1 000 000 de divisions comparées à `/`.
 - **RavenGBA n'est plus marqué expérimental.** RetroArch l'affiche sous le nom « RavenGBA », au lieu de « RavenGBA (experimental) », et son fichier d'information sous « Nintendo - Game Boy Advance (RavenGBA) ». Le README le range, comme RavenGBC, parmi les cœurs avancés.
 
   RetroArch nomme d'après le cœur les dossiers des sauvegardes et des états quand l'option « Trier par cœur » est active, ainsi que les remaps et les surcharges de configuration. Ceux qu'il a rangés sous « RavenGBA (experimental) » sont à déplacer dans le dossier « RavenGBA ». Les fichiers ne changent pas.
