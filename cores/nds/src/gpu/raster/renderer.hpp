@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 // Rendu 3D (GBATEK, « DS 3D Overview », « DS 3D Rear-Plane », « DS 3D Polygon
 // Attributes », « DS 3D Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing », «
@@ -94,6 +95,7 @@ private:
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
+    std::vector<Fragment> fragments_;  // tampon du tracé, réutilisé ; hors état instantané
 };
 
 } // namespace ravenemu::nds

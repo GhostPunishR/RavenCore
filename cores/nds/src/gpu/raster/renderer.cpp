@@ -112,7 +112,8 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     const auto reference = (frame.display_control & 4U) != 0 ? frame.registers.alpha_test() : 0U;
     // Pleine taille : fil de fer, opaque avec contours ou anticrénelage, translucide avec mélange.
     const auto full_size = wireframe || (opaque ? (frame.display_control & 0x30U) != 0 : blending);
-    for (const auto& fragment : rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size)) {
+    rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size, fragments_);
+    for (const auto& fragment : fragments_) {
         if (wireframe && !fragment.edge) continue;
         const auto index = static_cast<std::size_t>(fragment.y) * width + static_cast<std::size_t>(fragment.x);
         auto& pixel = pixels_[index];
