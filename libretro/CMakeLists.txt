@@ -7,26 +7,28 @@
 # by the same frontend. Windows already exports only `dllexport` symbols.
 set(RAVENEMU_LIBRETRO_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 
-foreach(system IN ITEMS gbc gba)
+# One shared core: its information file, the Libretro header, the engine,
+# and only the Libretro interface exported.
+function(ravenemu_libretro_core system source engine)
     set(target "ravenemu_${system}_libretro")
-    add_library(${target} SHARED src/libretro.cpp)
-    string(TOUPPER "${system}" system_upper)
+    add_library(${target} SHARED ${source})
     # The project version is the single source for every version string.
-    target_compile_definitions(${target} PRIVATE
-        RAVENEMU_LIBRETRO_${system_upper}=1 RAVENEMU_VERSION="${PROJECT_VERSION}")
+    target_compile_definitions(${target} PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
     configure_file(info/${target}.info.in "${CMAKE_CURRENT_BINARY_DIR}/info/${target}.info" @ONLY)
     target_include_directories(${target} PRIVATE include)
-    if(system STREQUAL "gbc")
-        target_link_libraries(${target} PRIVATE gbc_raven_core)
-    else()
-        target_link_libraries(${target} PRIVATE gba_raven_core)
-    endif()
-    set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "ravenemu_${system}_libretro")
+    target_link_libraries(${target} PRIVATE ${engine})
+    set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "${target}")
     if(UNIX AND NOT APPLE)
         target_link_options(${target} PRIVATE "LINKER:--version-script=${RAVENEMU_LIBRETRO_EXPORTS}")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${RAVENEMU_LIBRETRO_EXPORTS}")
     endif()
     target_compile_options(${target} PRIVATE ${RAVENEMU_WARNING_OPTIONS})
+endfunction()
+
+foreach(system IN ITEMS gbc gba)
+    ravenemu_libretro_core(${system} src/libretro.cpp ${system}_raven_core)
+    string(TOUPPER "${system}" system_upper)
+    target_compile_definitions(ravenemu_${system}_libretro PRIVATE RAVENEMU_LIBRETRO_${system_upper}=1)
 endforeach()
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
