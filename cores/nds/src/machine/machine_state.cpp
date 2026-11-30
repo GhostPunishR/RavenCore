@@ -3,6 +3,8 @@
 #include "ravenemu/sha256.hpp"
 #include "state/state_archive.hpp"
 
+#include <algorithm>
+
 // États instantanés de la machine NDS : l'en-tête commun aux cœurs RavenCore
 // (« RVNS », version, console, empreinte de la ROM), puis l'état de chaque
 // composant, décrit une seule fois par sa fonction `serialize`.
@@ -24,6 +26,10 @@ void Machine::serialize(Archive& archive) {
 const std::array<std::uint8_t, 32>& Machine::rom_hash() const {
     if (!rom_hash_) rom_hash_ = ravenemu::detail::sha256(hw.card.rom());
     return *rom_hash_;
+}
+
+void Machine::reuse_rom_hash(const Machine& other) {
+    if (other.rom_hash_ && std::ranges::equal(hw.card.rom(), other.hw.card.rom())) rom_hash_ = other.rom_hash_;
 }
 
 std::vector<std::uint8_t> Machine::save_state() const {
