@@ -116,7 +116,15 @@ private:
 };
 
 // BGR555 vers ARGB8888, après la luminosité maîtresse (GBATEK : sur des
-// intensités de 6 bits, « up » vers le blanc, « down » vers le noir).
+// intensités de 6 bits, « up » vers le blanc, « down » vers le noir). La table
+// donne les 32 intensités d'une composante, sur 8 bits : calculée une fois par
+// ligne, elle sert à tous ses points.
+using BrightnessTable = std::array<std::uint8_t, 32>;
+BrightnessTable brightness_table(std::uint32_t master_brightness) noexcept;
+inline std::uint32_t to_argb(std::uint16_t color, const BrightnessTable& table) noexcept {
+    return 0xff00'0000U | (std::uint32_t{table[color & 31U]} << 16U) | (std::uint32_t{table[(color >> 5U) & 31U]} << 8U) |
+           table[(color >> 10U) & 31U];  // R, G, B
+}
 std::uint32_t to_argb(std::uint16_t color, std::uint32_t master_brightness) noexcept;
 
 } // namespace ravenemu::nds

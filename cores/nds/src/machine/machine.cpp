@@ -203,8 +203,8 @@ void Machine::render_line(unsigned line) {
     const auto a_on_top = (hw.power_control9 & 0x8000U) != 0;
     auto* top = &hw.frame[line * Engine2d::width];
     auto* bottom = &hw.frame[Hardware::screen_pixels + line * Engine2d::width];
-    const auto brightness_a = hw.engine_a.master_brightness();
-    const auto brightness_b = hw.engine_b.master_brightness();
+    const auto brightness_a = brightness_table(hw.engine_a.master_brightness());
+    const auto brightness_b = brightness_table(hw.engine_b.master_brightness());
     for (unsigned x = 0; x < Engine2d::width; ++x) {
         const auto pixel_a = to_argb(a[x], brightness_a);
         const auto pixel_b = to_argb(b[x], brightness_b);

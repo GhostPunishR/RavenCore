@@ -67,8 +67,22 @@ void Engine2d::compose_pixels(unsigned line, const Layers& layers, const ObjectL
     const auto evb = std::min<unsigned>((half(0x52) >> 8U) & 31U, 16U);
     const auto evy = std::min<unsigned>(half(0x54) & 31U, 16U);
     const auto objects_on = objects != nullptr && (display_control() & 0x1000U) != 0;
+    const auto windows = (display_control() & 0xe000U) != 0;
+    // Les fonds présents, par priorité croissante puis par numéro : l'ordre où
+    // un point les essaie, calculé une fois pour la ligne.
+    std::array<unsigned, 4> order{};
+    std::array<unsigned, 4> order_priority{};
+    unsigned count = 0;
+    for (unsigned priority = 0; priority < 4; ++priority) {
+        for (unsigned bg = 0; bg < 4; ++bg) {
+            if (!layers.present[bg] || (bg_control(bg) & 3U) != priority) continue;
+            order[count] = bg;
+            order_priority[count] = priority;
+            ++count;
+        }
+    }
     for (unsigned x = 0; x < width; ++x) {
-        const auto mask = window_mask(x, line, objects);
+        const auto mask = windows ? window_mask(x, line, objects) : 0x3fU;
         std::array<unsigned, 2> id{backdrop_layer, backdrop_layer};
         std::array<std::uint16_t, 2> color{backdrop, backdrop};
         unsigned found = 0;
@@ -80,13 +94,14 @@ void Engine2d::compose_pixels(unsigned line, const Layers& layers, const ObjectL
             }
         };
         // Par priorité croissante : l'objet passe devant les fonds de même priorité.
+        const auto object_shown =
+            objects_on && (mask & 0x10U) != 0 && (objects->color[x] & ObjectLine::transparent) == 0;
+        unsigned next = 0;
         for (unsigned priority = 0; priority < 4 && found < 2; ++priority) {
-            if (objects_on && (mask & 0x10U) != 0 && (objects->color[x] & ObjectLine::transparent) == 0 &&
-                objects->priority[x] == priority)
-                take(object_layer, objects->color[x]);
-            for (unsigned bg = 0; bg < 4; ++bg) {
-                if (!layers.present[bg] || (mask & (1U << bg)) == 0 || (bg_control(bg) & 3U) != priority) continue;
-                if ((layers.colors[bg][x] & 0x8000U) == 0) take(bg, layers.colors[bg][x]);
+            if (object_shown && objects->priority[x] == priority) take(object_layer, objects->color[x]);
+            for (; next < count && order_priority[next] == priority; ++next) {
+                const auto bg = order[next];
+                if ((mask & (1U << bg)) != 0 && (layers.colors[bg][x] & 0x8000U) == 0) take(bg, layers.colors[bg][x]);
             }
         }
         auto result = color[0];
