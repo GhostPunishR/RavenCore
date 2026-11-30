@@ -636,6 +636,9 @@ void spi_devices_test() {
     touch.set_touch(true, 10, 20);
     check(convert(0xd0) == (176U << 3U) && convert(0x90) == (336U << 3U), "touché en (10, 20) : (point + 1) × 16 sur 12 bits");
     check(convert(0xd8) == ((176U >> 4U) << 7U), "conversion sur 8 bits");
+    touch.set_touch(true, 255, 191);
+    check(convert(0xd0) == (0xfffU << 3U) && convert(0x90) == (3072U << 3U), "point 255 : X au plus FFFh, bit de tête nul");
+    touch.set_touch(true, 10, 20);
     static_cast<void>(touch.transfer(0xd0));
     const auto high = touch.transfer(0);
     const auto chained = touch.transfer(0x90);  // commande Y pendant le second octet de X
