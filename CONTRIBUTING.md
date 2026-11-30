@@ -37,7 +37,7 @@ Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/RE
 | `cores/gba/` | Moteur Game Boy Advance |
 | `cores/nds/` | Moteur Nintendo DS, en construction : pas encore d'API ; son cœur Libretro, RavenNDS, n'est pas encore publié ([plan](docs/nds_melonds_map.md)) |
 | `cores/nds/homebrew/` | Homebrew de démonstration du cœur NDS, en C sans libnds, compilé par Clang et ld.lld avec `-DRAVENEMU_NDS_HOMEBREW=ON` ; la ROM `raven_hello.nds` reste dans le répertoire de build |
-| `libretro/` | Adaptateurs, métadonnées et tests Libretro |
+| `libretro/` | Cœurs Libretro, leurs métadonnées et leurs tests : `src/common/` (rappels du frontend, journal, format des états), `src/gameboy/` (RavenGBC et RavenGBA, un fichier par composant), `src/nds/` (RavenNDS) |
 | `sdk/` | API C (`bridge.h`), fabrique C++ et paquet CMake |
 
 Conservez la séparation entre la logique matérielle et les frontends. Les dossiers `cores/` ne doivent pas dépendre d'Android, de JNI ou de RetroArch.
