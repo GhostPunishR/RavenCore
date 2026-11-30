@@ -93,17 +93,19 @@ void Engine2d::compose_pixels(unsigned line, const Layers& layers, const ObjectL
                 ++found;
             }
         };
-        // Par priorité croissante : l'objet passe devant les fonds de même priorité.
-        const auto object_shown =
-            objects_on && (mask & 0x10U) != 0 && (objects->color[x] & ObjectLine::transparent) == 0;
-        unsigned next = 0;
-        for (unsigned priority = 0; priority < 4 && found < 2; ++priority) {
-            if (object_shown && objects->priority[x] == priority) take(object_layer, objects->color[x]);
-            for (; next < count && order_priority[next] == priority; ++next) {
-                const auto bg = order[next];
-                if ((mask & (1U << bg)) != 0 && (layers.colors[bg][x] & 0x8000U) == 0) take(bg, layers.colors[bg][x]);
+        // Par priorité croissante : l'objet passe devant les fonds de même
+        // priorité, donc avant le premier fond de priorité égale ou plus grande.
+        auto object_pending = objects_on && (mask & 0x10U) != 0 &&
+                              (objects->color[x] & ObjectLine::transparent) == 0 && objects->priority[x] < 4;
+        for (unsigned next = 0; next < count && found < 2; ++next) {
+            if (object_pending && objects->priority[x] <= order_priority[next]) {
+                take(object_layer, objects->color[x]);
+                object_pending = false;
             }
+            const auto bg = order[next];
+            if ((mask & (1U << bg)) != 0 && (layers.colors[bg][x] & 0x8000U) == 0) take(bg, layers.colors[bg][x]);
         }
+        if (object_pending) take(object_layer, objects->color[x]);
         auto result = color[0];
         if ((mask & 0x20U) != 0) {
             const auto first_target = (effect_control >> id[0]) & 1U;
