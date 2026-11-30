@@ -2,6 +2,7 @@
 #include "gpu/object_renderer.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ravenemu::nds {
 
@@ -154,19 +155,31 @@ void Engine2d::draw_text_layer(unsigned bg, unsigned line, const Vram& vram, con
     const auto row = (control & 0x40U) != 0 ? line - line % bg_mosaic_height() : line;
     const auto y = (row + bg_offset(bg, true)) & (tall ? 511U : 255U);
     const auto hofs = bg_offset(bg, false);
+    // L'entrée de la carte et la ligne de la tuile (4 octets, ou 8 en 256
+    // couleurs, alignés) servent aux 8 points d'une colonne de tuile : lues une
+    // fois par colonne.
+    auto column = ~0U;
+    std::uint32_t entry{};
+    std::array<std::uint32_t, 2> tile_row{};
     for (unsigned x = 0; x < width; ++x) {
         const auto px = (x + hofs) & (wide ? 511U : 255U);
-        const auto block = (px >> 8U) + (y >> 8U) * (wide ? 2U : 1U);
-        const auto entry_address = screen_base + block * 0x800U + ((y & 255U) >> 3U) * 64U + ((px & 255U) >> 3U) * 2U;
-        const auto entry = vram.read(area, entry_address & area_mask, 2);
+        if (px >> 3U != column) {
+            column = px >> 3U;
+            const auto block = (px >> 8U) + (y >> 8U) * (wide ? 2U : 1U);
+            const auto entry_address = screen_base + block * 0x800U + ((y & 255U) >> 3U) * 64U + ((px & 255U) >> 3U) * 2U;
+            entry = vram.read(area, entry_address & area_mask, 2);
+            const auto ty = (entry & 0x800U) != 0 ? 7U - (y & 7U) : y & 7U;
+            const auto tile = entry & 0x3ffU;
+            const auto row_address = (colors256 ? char_base + tile * 64U + ty * 8U : char_base + tile * 32U + ty * 4U) & area_mask;
+            tile_row[0] = vram.read(area, row_address, 4);
+            if (colors256) tile_row[1] = vram.read(area, row_address + 4U, 4);
+        }
         const auto tx = (entry & 0x400U) != 0 ? 7U - (px & 7U) : px & 7U;
-        const auto ty = (entry & 0x800U) != 0 ? 7U - (y & 7U) : y & 7U;
-        const auto tile = entry & 0x3ffU;
         std::uint32_t index{};
         if (colors256) {
-            index = vram.read(area, (char_base + tile * 64U + ty * 8U + tx) & area_mask, 1);
+            index = (tile_row[tx / 4U] >> ((tx & 3U) * 8U)) & 0xffU;
         } else {
-            const auto pair = vram.read(area, (char_base + tile * 32U + ty * 4U + tx / 2U) & area_mask, 1);
+            const auto pair = (tile_row[0] >> ((tx / 2U) * 8U)) & 0xffU;
             index = (tx & 1U) != 0 ? pair >> 4U : pair & 15U;
             if (index != 0) index += (entry >> 12U) * 16U;
         }
