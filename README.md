@@ -212,7 +212,7 @@ Les tests de base n'utilisent aucune ROM. La CI exécute en plus des suites de t
 | --- | --- | --- |
 | GB / GBC | Mooneye Test Suite, Blargg, dmg-acid2, cgb-acid2, SameSuite, Mealybug Tearoom, AGE (261 tests) | [Tests GB/GBC](cores/gbc/tests/README.md) |
 | GBA | jsmolka/gba-tests, FuzzARM | [Tests GBA](cores/gba/tests/README.md) |
-| DS | Programmes ARM9 et ARM7 écrits pour les tests (composants, machine, 3D, états, cœur Libretro), et un homebrew de démonstration compilé par la CI | [Plan du cœur DS](docs/nds_melonds_map.md) |
+| DS | Programmes ARM9 et ARM7 écrits pour les tests (composants, machine, 3D, états, cœur Libretro), un homebrew de démonstration et une sonde de temps compilés par la CI | [Plan du cœur DS](docs/nds_melonds_map.md), [temps entre les deux CPU](docs/nds_timing.md) |
 
 Pour les lancer en local :
 

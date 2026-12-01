@@ -77,6 +77,12 @@ jobs:
           name: raven-hello-nds
           path: build/cores/nds/homebrew/raven_hello.nds
           if-no-files-found: error
+      # NDS timing probe, also meant to run on a real console (docs/nds_timing.md).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raven-timing-nds
+          path: build/cores/nds/homebrew/raven_timing.nds
+          if-no-files-found: error
 
   sanitizers:
     # ROMs, sauvegardes et états instantanés sont des entrées non fiables :

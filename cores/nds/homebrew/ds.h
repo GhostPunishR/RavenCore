@@ -50,6 +50,8 @@
 /* Minuteurs : compteur et rechargement, puis contrôle. */
 #define TM0CNT_L REG16(0x04000100u)
 #define TM0CNT_H REG16(0x04000102u)
+#define TM1CNT_L REG16(0x04000104u)
+#define TM1CNT_H REG16(0x04000106u)
 #define TIMER_ENABLE 0x0080u
 #define TIMER_IRQ 0x0040u
 #define TIMER_DIV_1024 0x0003u
@@ -60,12 +62,16 @@
 #define IF REG32(0x04000214u)
 #define IRQ_VBLANK 0x0001u
 #define IRQ_TIMER0 0x0008u
+#define IRQ_TIMER1 0x0010u
 #define IRQ_CARD 0x00080000u /* fin de transfert de la cartouche */
 
-/* DMA 0 : source, destination, contrôle. */
+/* DMA 0 et 3 : source, destination, contrôle. */
 #define DMA0SAD REG32(0x040000b0u)
 #define DMA0DAD REG32(0x040000b4u)
 #define DMA0CNT REG32(0x040000b8u)
+#define DMA3SAD REG32(0x040000d4u)
+#define DMA3DAD REG32(0x040000d8u)
+#define DMA3CNT REG32(0x040000dcu)
 
 /* Bus de la cartouche : AUXSPICNT, ROMCTRL, commande de 8 octets (premier
  * octet à l'adresse basse), mots reçus. */
@@ -74,6 +80,9 @@
 #define ROMCTRL REG32(0x040001a4u)
 #define CARD_COMMAND ((volatile uint32_t*)0x040001a8u)
 #define CARD_DATA 0x04100010u
+
+/* IPCSYNC : bits 0-3 reçus de l'autre processeur, bits 8-11 envoyés. */
+#define IPCSYNC REG32(0x04000180u)
 
 /* FIFO de l'IPC : contrôle, envoi, réception. */
 #define IPCFIFOCNT REG32(0x04000184u)
