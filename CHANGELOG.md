@@ -389,9 +389,29 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - `nds_raven_save_memory` (tests de la puce, sortis de `nds_raven_hardware` sans changement) couvre en plus le contenu de l'hôte : coupé, complété par des 0xFF, lu dès la détection, repris quand la Flash devient une EEPROM de 128 Kio, ignoré quand le type est imposé ;
   - `nds_raven_hardware` : X au plus FFFh ;
   - `nds_raven_machine` : l'empreinte reprise d'une machine sur la même ROM, jamais d'une autre.
+- **Sonde de temps du cœur NDS** (`cores/nds/homebrew/timing_arm9.c`, `timing_arm7.c`), un homebrew écrit pour RavenCore et compilé par la CI en `raven_timing.nds` (artefact `raven-timing-nds`). Elle mesure 16 fois chacun, en cycles de 33 MHz sur le seul minuteur de l'ARM9 :
+  - les allers-retours ARM9 → ARM7 → ARM9 par IPCSYNC, par la RAM principale et par la FIFO de l'IPC ;
+  - le retard du drapeau IF sur le débordement d'un minuteur ;
+  - une copie DMA immédiate de 256 mots.
+
+  Le résultat s'affiche à l'écran. Lancée sur une vraie console, la même ROM donne la référence matérielle.
+- Test : `nds_raven_timing` lance la sonde dans le cœur et relit les durées. Il vérifie les bornes du modèle actuel :
+  - un aller-retour reste sous une tranche plus les boucles d'attente ;
+  - le drapeau du minuteur se voit à date fixe ;
+  - la DMA a une durée stable ;
+  - deux lancements donnent les mêmes durées.
 
 ### Modifié
 
+- **RavenNDS : relecture d'état et redémarrage bien plus rapides.** Les machines d'une partie partagent désormais la ROM, qui n'est jamais modifiée (`SharedRom`), au lieu d'en recevoir chacune une copie. L'empreinte de la ROM est reprise sans comparer ses octets. La machine neuve ne remplace toujours l'ancienne qu'une fois l'état accepté.
+
+  Mesures sur Pokémon Perle (64 Mio), en local, médiane et p95 sur 40 essais :
+  - `retro_unserialize` : 54,5 / 65,8 ms → 3,6 / 5,3 ms ;
+  - `retro_reset` : 41,7 / 51,1 ms → 1,4 / 1,8 ms ;
+  - allocations par restauration : 71,3 Mio → 7,3 Mio ;
+  - mémoire résidente maximale : 17 Mio de plus au fil des relectures avant, plus rien maintenant.
+
+  Avant ce changement, copier la ROM prenait 32 ms et la comparer 8 ms ; lire l'état prend 2,4 ms. Par l'interface Libretro, horloge figée, les images, le son, les états et SAVE_RAM restent identiques sur 4 600 images, avec quatre relectures et un redémarrage. Test : `nds_raven_machine`, une machine sur la ROM partagée d'une autre.
 - **Adaptateurs Libretro découpés par composant**, sans changement de comportement. `libretro/src/libretro.cpp` (1 189 lignes) devient :
   - `libretro/src/common/`, partagé par RavenGBC, RavenGBA et RavenNDS : les rappels du frontend, le journal et les messages (`frontend`), et le format des états « RVL » (`state_container`), que RavenNDS reprenait à part ;
   - `libretro/src/gameboy/`, l'adaptateur de RavenGBC et RavenGBA, un fichier par composant : session (`adapter.hpp`), options, capteurs, manette, image, son, succès, codes de triche, jeu (chargement, sauvegardes, boot ROM et BIOS) et l'interface C (`libretro.cpp`) ;
@@ -455,6 +475,14 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Documentation
 
+- **Temps entre l'ARM9 et l'ARM7** ([docs/nds_timing.md](docs/nds_timing.md)) :
+  - **le modèle** : l'ARM9 puis l'ARM7 avancent par tranches d'au plus 64 cycles, coupées par les événements ;
+  - **ses conséquences** : sur un aller-retour, l'ARM9 voit la réponse de l'ARM7 jusqu'à une tranche trop tard ;
+  - **les mesures de la sonde dans le cœur** : un aller-retour dure de 17 à 77 cycles ;
+  - **l'effet de tranches plus courtes** : avec 32 cycles, le maximum tombe à 49 cycles pour 8 à 10 % d'instructions en plus par image ; avec 16 cycles, à 42 cycles pour 24 à 31 % de plus, sur Pokémon Perle, en local ;
+  - **la marche à suivre sur une vraie console.**
+
+  Le modèle ne change pas : la décision attend la référence matérielle.
 - **README : le cœur Nintendo DS en aperçu.** RavenNDS entre dans le tableau des cœurs, avec une section « Nintendo DS (aperçu) » : les artefacts `ravenemu-nds-preview-*` de la CI, le démarrage sans BIOS ni firmware, les deux écrans, l'écran tactile, l'horloge, la sauvegarde de 1 Mio, les états, et ce qui manque encore. Les options, les codes de triche, RetroAchievements et le câble link y sont précisés comme propres à RavenGBC et RavenGBA, et les tests et limites du cœur DS sont ajoutés.
 - **README remis au propre** : la partie RetroArch est découpée en sections (installation, console émulée et BIOS, options, sauvegardes et horloge GBA, vibration et capteurs, codes de triche, RetroAchievements, câble link). Il signale aussi le cœur Nintendo DS en cours d'écriture.
 - **Carte de melonDS pour préparer le cœur NDS** ([docs/nds_melonds_map.md](docs/nds_melonds_map.md)). Elle décrit ses composants, son modèle temporel, sa carte mémoire et son démarrage. Elle propose aussi un découpage de `cores/nds/` et des étapes. C'est une lecture d'architecture, sans aucun code ni aucune donnée repris : GBATEK reste la référence matérielle. Les moteurs, l'API, Libretro et le format des états ne changent pas.
