@@ -1,4 +1,5 @@
 #include "machine/machine.hpp"
+#include "serial/remote_serial_link.hpp"
 
 #include "check.hpp"
 
@@ -7,7 +8,10 @@
 #include <initializer_list>
 #include <memory>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 /**
@@ -216,6 +220,46 @@ void serial_without_cable() {
     multi.machine().bios.handle_swi(0x01);
     multi.bus().write16(i32(0x0400'0128U), 0x2003);
     check(multi.bus().read16(i32(0x0400'0120U)) == 0, "RegisterRamReset : SIOMULTI0 gardé");
+}
+
+// Câble distant : un transfert du partenaire qui attend encore son cycle quand
+// la machine s'en va (oubliée sans y toucher, ou détachée) reçoit sa réponse,
+// lignes au repos, au lieu de laisser le partenaire l'attendre sans fin.
+void remote_deferred_transfer_answered() {
+    for (const bool machine_gone : {true, false}) {
+        std::unique_ptr<RemoteLink> partner;
+        std::unique_ptr<RemoteLink> console;
+        partner = std::make_unique<RemoteLink>(RemoteLink::Family::game_boy_advance,
+                                               [&](std::span<const std::uint8_t> bytes) { static_cast<void>(console->receive(bytes)); });
+        console = std::make_unique<RemoteLink>(RemoteLink::Family::game_boy_advance,
+                                               [&](std::span<const std::uint8_t> bytes) { static_cast<void>(partner->receive(bytes)); });
+        Fixture fixture;
+        fixture.bus().write16(i32(0x0400'0128U), 0x0080);  // mode normal 8 bits, horloge externe, départ
+        RemoteSerialLink link(*console, 1);
+        link.attach(fixture.machine().serial);
+        partner->set_connected(true);
+        console->set_connected(true);
+        link.service();
+        partner->send(RemoteLink::Transfer{1, RemoteLink::Mode::normal8, 0x11, 512, 0});
+        link.service();
+        partner->send(RemoteLink::Transfer{2, RemoteLink::Mode::normal8, 0x22, 512, 100'000});
+        link.service();  // le transfert 2 attend que cette console atteigne son cycle
+        check(link.deferred(), "câble distant : transfert du partenaire en attente");
+        const auto reply_to = [&](std::uint32_t id) {
+            std::optional<std::uint32_t> data;
+            while (auto message = partner->take())
+                if (const auto* reply = std::get_if<RemoteLink::Reply>(&*message); reply != nullptr && reply->id == id) data = reply->data;
+            return data;
+        };
+        check(!reply_to(2), "transfert en attente : pas encore de réponse");
+        // Oubliée, la machine n'est pas touchée : lignes relâchées. Détachée,
+        // elle quitte le transfert et répond par son niveau de repos.
+        const auto expected = machine_gone ? Serial::released(Serial::Mode::normal8)
+                                           : fixture.machine().serial.idle_level(Serial::Mode::normal8);
+        if (machine_gone) link.forget();
+        else link.detach();
+        check(reply_to(2) == expected && !link.deferred(), "machine partie : le partenaire reçoit sa réponse, lignes au repos");
+    }
 }
 
 // Capture vidéo : DMA3 en déclenchement spécial copie une unité par ligne,
@@ -769,6 +813,7 @@ int main() {
     soft_reset_follows_return_flag();
     haltcnt_write_halts();
     serial_without_cable();
+    remote_deferred_transfer_answered();
     io_registers_read_back_console_values();
     serial_registers_read_by_mode();
     bios_decompression();

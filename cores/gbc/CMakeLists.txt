@@ -15,6 +15,11 @@ if(BUILD_TESTING)
     target_include_directories(gbc_raven_core_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(gbc_raven_core_tests PRIVATE gbc_raven_core)
     add_test(NAME gbc_raven_core COMMAND gbc_raven_core_tests)
+    # Câble distant et changement de machine (état relu, redémarrage).
+    add_executable(gbc_remote_link_state_tests tests/remote_link_state_test.cpp)
+    target_include_directories(gbc_remote_link_state_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(gbc_remote_link_state_tests PRIVATE gbc_raven_core)
+    add_test(NAME gbc_remote_link_state COMMAND gbc_remote_link_state_tests)
 
     # Matériel propre à la Game Boy Color : KEY1, port infrarouge, VRAM et
     # WRAM en banques, palettes, HDMA, mode de compatibilité.

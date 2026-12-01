@@ -157,6 +157,7 @@ public:
     void detach(LinkPort& port) noexcept override {
         if (port_ != &port) return;
         port_ = nullptr;
+        abandon_deferred();
         forget_timing();
     }
     [[nodiscard]] bool exchange_bit(LinkPort& source, bool outgoing_high) noexcept override;
@@ -171,6 +172,7 @@ private:
     std::uint8_t transfer(LinkPort& source, std::uint8_t outgoing) noexcept;
     void serve(const RemoteLink::Transfer& transfer) noexcept;
     void clock_in(const RemoteLink::Transfer& transfer) noexcept;
+    void abandon_deferred() noexcept;
     void follow_generation() noexcept;
     void forget_timing() noexcept {
         deferred_.reset();

@@ -40,6 +40,7 @@ public:
     void detach() noexcept;
     // La machine du port a disparu : l'oublier sans y toucher.
     void forget() noexcept {
+        abandon_deferred(false);
         serial_ = nullptr;
         pending_.reset();
         forget_timing();
@@ -78,6 +79,7 @@ private:
         std::uint32_t data{};
     };
     void follow_plug();
+    void abandon_deferred(bool serial_present) noexcept;
     void handle(const RemoteLink::Message& message);
     void serve(const RemoteLink::Transfer& transfer);
     void reply(std::uint32_t id, std::uint32_t data);

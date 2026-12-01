@@ -3,9 +3,6 @@
 namespace ravenemu::gba {
 
 namespace {
-constexpr std::uint32_t all_ones(Serial::Mode mode) noexcept {
-    return mode == Serial::Mode::normal32 ? 0xffff'ffffU : mode == Serial::Mode::normal8 ? 0xffU : 0xffffU;
-}
 constexpr bool normal(Serial::Mode mode) noexcept {
     return mode == Serial::Mode::normal8 || mode == Serial::Mode::normal32;
 }
@@ -254,7 +251,7 @@ bool Serial::so_low() const noexcept {
     return busy_ || (io_half(0x128) & 0x08) == 0;
 }
 
-std::uint32_t Serial::idle_level(Mode mode) const noexcept { return so_low() ? 0 : all_ones(mode); }
+std::uint32_t Serial::idle_level(Mode mode) const noexcept { return so_low() ? 0 : released(mode); }
 
 bool Serial::ready_for(Mode mode) const noexcept {
     const auto current = this->mode();
@@ -371,7 +368,7 @@ std::uint32_t LinkHub::start(Serial& master, Serial::Mode mode, int duration) {
     transfer_.id = last_id_;
     transfer_.mode = mode;
     transfer_.master = master_index;
-    transfer_.sent.fill(all_ones(mode));
+    transfer_.sent.fill(Serial::released(mode));
     transfer_.sent[static_cast<std::size_t>(master_index)] = master.outgoing(mode);
     transfer_.participates[static_cast<std::size_t>(master_index)] = true;
     transfer_.captured[static_cast<std::size_t>(master_index)] = true;
