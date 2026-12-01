@@ -1,4 +1,5 @@
 #include "memory/bus9.hpp"
+#include "memory/gba_slot.hpp"
 #include "memory/io_access.hpp"
 
 #include <utility>
@@ -23,19 +24,6 @@ std::pair<Vram::Area, std::uint32_t> vram_area(std::uint32_t address) noexcept {
 std::uint32_t vram_read(const Vram& vram, std::uint32_t address, unsigned width) noexcept {
     const auto [area, offset] = vram_area(address);
     return vram.read(area, offset, width);
-}
-
-// Slot GBA vide (GBATEK, « DS Memory Control - Cartridges and Main RAM ») :
-// la ROM rend l'adresse / 2 par demi-mot, la RAM des 0xFF ; le CPU qui n'a pas
-// le slot lit des 0.
-std::uint32_t empty_gba_slot(std::uint32_t address, unsigned width, Region region, bool owner) noexcept {
-    if (!owner) return 0;
-    if (region == Region::gba_ram) return width == 4 ? 0xffff'ffffU : (1U << (8U * width)) - 1U;
-    const auto half = [](std::uint32_t at) { return (at >> 1U) & 0xffffU; };
-    const auto aligned = address & ~1U;
-    if (width == 4) return half(aligned) | (half(aligned + 2) << 16U);
-    const auto value = half(aligned);
-    return width == 2 ? value : (value >> ((address & 1U) * 8U)) & 0xffU;
 }
 
 // 0x04000240 + index : VRAMCNT_A à G, puis H et I après WRAMCNT (0x04000247).

@@ -240,6 +240,20 @@ void RemoteLinkEndpoint::poll() noexcept {
     }
 }
 
+// La machine du port s'en va (état relu, redémarrage, câble retiré) avec un
+// octet du partenaire encore en attente : il finit comme sans cette console,
+// lignes au repos, et le partenaire reçoit sa réponse au lieu de l'attendre
+// sans fin. Le port n'est pas touché : sa machine peut être déjà détruite.
+void RemoteLinkEndpoint::abandon_deferred() noexcept {
+    if (!deferred_) return;
+    const auto id = deferred_->id;
+    deferred_.reset();
+    try {
+        link_.send(RemoteLink::Reply{id, 0xff});
+    } catch (...) {
+    }
+}
+
 // Branché, débranché ou rebranché : l'horloge du partenaire n'est plus la même.
 void RemoteLinkEndpoint::follow_generation() noexcept {
     const auto generation = link_.generation();

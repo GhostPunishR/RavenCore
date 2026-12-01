@@ -44,6 +44,7 @@ void RemoteSerialLink::attach(Serial& serial) noexcept {
     // Nouvelle machine (ROM, état chargé) : son transfert n'est pas celui en
     // attente, et son horloge repart d'ailleurs.
     if (serial_ != &serial) {
+        abandon_deferred(false);
         pending_.reset();
         forget_timing();
     }
@@ -53,6 +54,7 @@ void RemoteSerialLink::attach(Serial& serial) noexcept {
 }
 
 void RemoteSerialLink::detach() noexcept {
+    abandon_deferred(true);
     if (serial_ != nullptr && serial_->link() == this) {
         serial_->attach(nullptr, 0);
         serial_->refresh_status();
@@ -60,6 +62,23 @@ void RemoteSerialLink::detach() noexcept {
     serial_ = nullptr;
     pending_.reset();
     forget_timing();
+}
+
+// La machine du port s'en va (état relu, redémarrage, câble retiré) avec un
+// transfert du partenaire encore en attente : il finit comme sans cette
+// console, et le partenaire reçoit sa réponse au lieu de l'attendre sans fin.
+// `serial_present` : le port existe encore et quitte le transfert ; sinon il
+// n'est pas touché, et les lignes sont relâchées.
+void RemoteSerialLink::abandon_deferred(bool serial_present) noexcept {
+    if (!deferred_) return;
+    const auto transfer = *deferred_;
+    deferred_.reset();
+    auto level = Serial::released(transfer.mode);
+    if (serial_present && serial_ != nullptr) {
+        serial_->leave(transfer.id);
+        level = serial_->idle_level(transfer.mode);
+    }
+    reply(transfer.id, level);
 }
 
 bool RemoteSerialLink::all_multiplayer() const noexcept {

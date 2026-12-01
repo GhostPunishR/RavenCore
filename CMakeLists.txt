@@ -8,7 +8,7 @@ if(PROJECT_IS_TOP_LEVEL AND NOT RAVENEMU_MULTI_CONFIG AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-option(RAVENEMU_BUILD_LIBRETRO "Build the two Libretro frontend adapters (Game Boy Color with the Game Boy, Game Boy Advance)" ON)
+option(RAVENEMU_BUILD_LIBRETRO "Build the Libretro cores: RavenGBC (Game Boy Color with the Game Boy), RavenGBA (Game Boy Advance), RavenNDS (Nintendo DS, preview)" ON)
 option(RAVENEMU_INSTALL "Install the engines, the C API and the CMake package" ${PROJECT_IS_TOP_LEVEL})
 include(CTest)
 

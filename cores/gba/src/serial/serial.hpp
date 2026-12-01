@@ -87,6 +87,10 @@ public:
     // entrée dans un transfert lancé par une autre.
     [[nodiscard]] std::uint32_t outgoing(Mode mode) const noexcept;
     [[nodiscard]] std::uint32_t idle_level(Mode mode) const noexcept;
+    // Lignes relâchées, comme sans câble : tous les bits du mode à 1.
+    [[nodiscard]] static constexpr std::uint32_t released(Mode mode) noexcept {
+        return mode == Mode::normal32 ? 0xffff'ffffU : mode == Mode::normal8 ? 0xffU : 0xffffU;
+    }
     [[nodiscard]] bool ready_for(Mode mode) const noexcept;
     [[nodiscard]] bool so_low() const noexcept;
     [[nodiscard]] bool transferring() const noexcept { return remaining_ != idle; }

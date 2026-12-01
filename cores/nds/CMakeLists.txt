@@ -125,5 +125,12 @@ endif()
 # (cibles ARM), d'où une option, activée par la CI Linux.
 option(RAVENEMU_NDS_HOMEBREW "Construire et tester le homebrew de démonstration du cœur NDS (Clang et ld.lld)" OFF)
 if(RAVENEMU_NDS_HOMEBREW)
+    # nds_make_rom, construit avec le projet, assemble les ROM pendant la
+    # construction, et les tests les jouent : les binaires de la cible doivent
+    # tourner sur l'hôte. Le job Linux natif de la CI active l'option.
+    if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+        message(FATAL_ERROR "RAVENEMU_NDS_HOMEBREW : en compilation croisée, nds_make_rom ne peut pas "
+                            "s'exécuter sur l'hôte. Désactivez l'option, ou donnez CMAKE_CROSSCOMPILING_EMULATOR.")
+    endif()
     add_subdirectory(homebrew)
 endif()

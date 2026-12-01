@@ -219,13 +219,15 @@ public:
         // Réserver la taille du dernier état évite plusieurs réallocations par
         // sauvegarde (176 ko au moins, 1,2 Mo avec un MBC6).
         require_loaded(); BinaryWriter out(state_size_hint_);
-        out.u32(0x52564e53U); out.u16(state_version); out.u8(static_cast<std::uint8_t>(Console::game_boy)); out.raw(rom_hash_);
+        const auto version = carried_cycles_ != 0 ? state_version : state_version_without_advance;
+        out.u32(0x52564e53U); out.u16(version); out.u8(static_cast<std::uint8_t>(Console::game_boy)); out.raw(rom_hash_);
         out.u8(static_cast<std::uint8_t>(machine_->hardware_mode));
         machine_->cpu.save(out);
         out.i32(machine_->interrupts.flags); out.i32(machine_->interrupts.enable);
         machine_->timer.save(out); machine_->serial.save(out); machine_->joypad.save(out);
         machine_->ppu.save(out); machine_->speed.save(out); machine_->bus.save(out);
         machine_->apu.save(out); machine_->cartridge->save_state(out);
+        if (version == state_version) out.i32(carried_cycles_);
         auto bytes = std::move(out).take();
         state_size_hint_ = bytes.size();
         return bytes;
@@ -237,8 +239,8 @@ public:
         if (state.size() > (2U << 20U)) throw SaveStateError("État instantané trop volumineux");
         BinaryReader in(state);
         if (in.u32() != 0x52564e53U) throw SaveStateError("Ce fichier n'est pas un état RavenEmu");
-        // Les formats 10 (images PPU en i32) et 11 (APU en disposition 1)
-        // restent lisibles.
+        // Les formats 10 (images PPU en i32), 11 (APU en disposition 1) et 12
+        // (sans avance du câble distant) restent lisibles.
         const auto version = in.u16();
         if (version < 10 || version > state_version) throw SaveStateError("Version d'état non prise en charge");
         if (in.u8() != static_cast<std::uint8_t>(Console::game_boy)) throw SaveStateError("État issu d'une autre console");
@@ -255,14 +257,20 @@ public:
         replacement->timer.load(in); replacement->serial.load(in); replacement->joypad.load(in);
         replacement->ppu.load(in, version >= 11); replacement->speed.load(in); replacement->bus.load(in);
         replacement->apu.load(in); replacement->cartridge->load_state(in);
+        const auto carried = version >= 13 ? in.bounded_i32(1, frame_cycles - 1) : 0;
         if (!in.exhausted()) throw SaveStateError("État instantané corrompu (données excédentaires)");
         replacement->cartridge->mark_restored_after(machine_->cartridge->generation());
         install_machine(std::move(replacement));
+        carried_cycles_ = carried;  // l'image suivante reprend où l'état l'a laissée
     }
     void set_clock_epoch(std::optional<std::int64_t> epoch) noexcept override { clock_override_ = epoch; }
 
 private:
-    static constexpr std::uint16_t state_version = 12;
+    // 13 : l'état finit par les cycles de l'image suivante déjà joués pour le
+    // câble distant (carried_cycles_). Sans cette avance, il garde le format
+    // 12, que les versions précédentes lisent.
+    static constexpr std::uint16_t state_version = 13;
+    static constexpr std::uint16_t state_version_without_advance = 12;
 
     [[nodiscard]] std::int64_t current_epoch() const noexcept {
         if (clock_override_) return *clock_override_;
