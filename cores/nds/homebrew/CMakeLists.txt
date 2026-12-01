@@ -8,7 +8,7 @@ find_program(RAVENEMU_ARM_LLD NAMES ld.lld ld.lld-18 ld.lld-17 REQUIRED)
 set(homebrew_c_flags
     --target=arm-none-eabi -marm -mfloat-abi=soft -ffreestanding -fno-builtin -nostdlib -O2 -std=c11
     -Wall -Wextra -Wconversion -Werror -ffunction-sections -fdata-sections -fno-common)
-set(homebrew_headers charset.h ds.h font.h text.h)
+set(homebrew_headers charset.h ds.h font.h screen.h text.h)
 list(TRANSFORM homebrew_headers PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 
 # Binaire brut d'un processeur : crt0.s et les sources C, liés par `script`.
@@ -39,7 +39,7 @@ function(ravenemu_nds_homebrew_binary name cpu script)
         VERBATIM)
 endfunction()
 
-ravenemu_nds_homebrew_binary(arm9 arm946e-s arm9.ld arm9.c font.c text.c runtime.c card_spi.s)
+ravenemu_nds_homebrew_binary(arm9 arm946e-s arm9.ld arm9.c screen.c font.c text.c runtime.c card_spi.s)
 ravenemu_nds_homebrew_binary(arm7 arm7tdmi arm7.ld arm7.c runtime.c)
 
 add_executable(nds_make_rom make_rom.cpp)
