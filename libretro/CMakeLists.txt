@@ -5,7 +5,8 @@
 
 # Only the Libretro interface is exported. The statically linked engines keep
 # their C++ symbols internal, so they cannot clash with another core loaded
-# by the same frontend. Windows already exports only `dllexport` symbols.
+# by the same frontend: a version script for GNU-style linkers, the same
+# pattern for Apple's ld64. Windows already exports only `dllexport` symbols.
 set(RAVENEMU_LIBRETRO_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 
 # One shared core: its information file, the Libretro header, the engine,
@@ -23,7 +24,11 @@ function(ravenemu_libretro_core system engine)
     # RETRO_API keeps the Libretro functions visible.
     set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "${target}"
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-    if(UNIX AND NOT APPLE)
+    if(APPLE)
+        # The engines are not compiled with hidden visibility: without this,
+        # their C++ symbols would leave the .dylib.
+        target_link_options(${target} PRIVATE "LINKER:-exported_symbol,_retro_*")
+    elseif(UNIX)
         target_link_options(${target} PRIVATE "LINKER:--version-script=${RAVENEMU_LIBRETRO_EXPORTS}")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${RAVENEMU_LIBRETRO_EXPORTS}")
     endif()
