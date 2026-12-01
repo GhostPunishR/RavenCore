@@ -1,4 +1,5 @@
 #include "memory/bus7.hpp"
+#include "memory/gba_slot.hpp"
 #include "memory/io_access.hpp"
 
 // Registres d'E/S de l'ARM7 déjà modélisés (GBATEK, « DS I/O Maps ») ; les
@@ -9,12 +10,7 @@ std::uint32_t Bus7::other_read(std::uint32_t address, unsigned width, Region reg
     if (region == Region::io) return io_extract(io_word(address & ~3U), address, width);
     if (region == Region::vram) return hw_.vram.read(Vram::arm7, address & 0x3ffffU, width);
     if (region != Region::gba_rom && region != Region::gba_ram) return 0;
-    if (!hw_.gba_slot_arm7()) return 0;
-    if (region == Region::gba_ram) return width == 4 ? 0xffff'ffffU : (1U << (8U * width)) - 1U;
-    const auto half = [](std::uint32_t at) { return (at >> 1U) & 0xffffU; };
-    const auto aligned = address & ~1U;
-    if (width == 4) return half(aligned) | (half(aligned + 2) << 16U);
-    return width == 2 ? half(aligned) : (half(aligned) >> ((address & 1U) * 8U)) & 0xffU;
+    return empty_gba_slot(address, width, region, hw_.gba_slot_arm7());
 }
 
 std::uint32_t Bus7::io_word(std::uint32_t address) {

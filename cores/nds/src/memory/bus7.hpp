@@ -3,7 +3,7 @@
 #include "arm/cpu.hpp"
 #include "bios/bios_image.hpp"
 #include "machine/hardware.hpp"
-#include "memory/bus9.hpp"
+#include "memory/bus_hooks.hpp"
 #include "memory/memory_timing.hpp"
 
 #include <cstdint>
