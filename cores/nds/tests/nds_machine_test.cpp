@@ -535,6 +535,12 @@ void rom_hash_test(const std::vector<std::uint8_t>& rom, const Machine& original
         refused = true;
     }
     check(refused, "empreinte d'une autre ROM jamais reprise : état refusé");
+    // Une machine sur la ROM partagée d'une autre : rien de recopié ni comparé.
+    Machine shared{original.hw.card.shared_rom()};
+    shared.reuse_rom_hash(original);
+    shared.load_state(saved);
+    check(shared.hw.card.rom().data() == original.hw.card.rom().data() && shared.save_state() == saved,
+          "ROM partagée : la même en mémoire, empreinte reprise, état relu");
 }
 
 // États instantanés : une machine active (deux CPU, timer, son, 3D, bouton,

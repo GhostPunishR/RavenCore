@@ -92,17 +92,18 @@ nds::DateTime host_date_time() {
 
 // Une machine neuve sur la ROM, la puce de sauvegarde adossée à SAVE_RAM,
 // l'horloge à l'heure de l'appareil.
-std::unique_ptr<nds::Machine> new_machine(std::span<const std::uint8_t> rom, const std::vector<std::uint8_t>& save_ram) {
-    auto machine = std::make_unique<nds::Machine>(std::vector<std::uint8_t>(rom.begin(), rom.end()));
+std::unique_ptr<nds::Machine> new_machine(nds::SharedRom rom, const std::vector<std::uint8_t>& save_ram) {
+    auto machine = std::make_unique<nds::Machine>(std::move(rom));
     machine->hw.card.save().set_backing(save_ram);
     machine->set_date_time(host_date_time());
     return machine;
 }
 
-// Une machine neuve sur la ROM d'une autre, dont elle reprend l'empreinte
-// (sans elle, un état relu recalculerait le SHA-256 de toute la ROM).
+// Une machine neuve qui partage la ROM d'une autre, sans la recopier, et
+// reprend son empreinte (sans elle, un état relu recalculerait le SHA-256 de
+// toute la ROM).
 std::unique_ptr<nds::Machine> machine_like(const nds::Machine& current, const std::vector<std::uint8_t>& save_ram) {
-    auto machine = new_machine(current.hw.card.rom(), save_ram);
+    auto machine = new_machine(current.hw.card.shared_rom(), save_ram);
     machine->reuse_rom_hash(current);
     return machine;
 }
@@ -281,7 +282,7 @@ bool retro_load_game(const struct retro_game_info* info) {
     try {
         auto loaded = std::make_unique<Game>();
         const std::span rom{static_cast<const std::uint8_t*>(info->data), info->size};
-        loaded->machine = new_machine(rom, loaded->save_ram);
+        loaded->machine = new_machine(std::make_shared<const std::vector<std::uint8_t>>(rom.begin(), rom.end()), loaded->save_ram);
         const auto state_bytes = loaded->machine->save_state().size();
         if (state_bytes > std::numeric_limits<std::uint32_t>::max() - save_capacity - state_margin - state_header)
             throw std::runtime_error("état instantané trop grand");

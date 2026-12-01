@@ -32,6 +32,9 @@ public:
     // Démarrage direct de la ROM, sans BIOS ni firmware de Nintendo : l'état
     // que ceux-ci laissent est reconstitué (direct_boot.cpp).
     explicit Machine(std::vector<std::uint8_t> rom);
+    // Sur une ROM partagée, celle d'une autre machine par exemple
+    // (hw.card.shared_rom()) : rien n'est recopié. `rom` : non nulle.
+    explicit Machine(SharedRom rom);
 
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -69,9 +72,9 @@ public:
     // L'état écrit avec des tailles de file sur `index_bytes` (4 ou 8) : la
     // disposition d'une autre plateforme, pour les tests de compatibilité.
     [[nodiscard]] std::vector<std::uint8_t> save_state(unsigned index_bytes) const;
-    // Reprend l'empreinte déjà calculée d'une machine sur la même ROM (comparée
-    // octet par octet), plutôt que de la recalculer au premier état : la
-    // machine neuve où l'hôte charge un état s'épargne le SHA-256 de la ROM.
+    // Reprend l'empreinte déjà calculée d'une machine sur la même ROM (partagée,
+    // ou comparée octet par octet), plutôt que de la recalculer au premier
+    // état : la machine neuve où l'hôte charge un état s'épargne le SHA-256.
     void reuse_rom_hash(const Machine& other);
     // Les deux écrans de la dernière image, en ARGB8888 : 256 × 192 en haut,
     // puis 256 × 192 en bas.

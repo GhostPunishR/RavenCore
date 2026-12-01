@@ -7,7 +7,9 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 // Bus de la cartouche DS (GBATEK, « DS Cartridge I/O Ports », « DS Cartridge
@@ -39,6 +41,10 @@
 // écriture des cartouches NAND.
 namespace ravenemu::nds {
 
+// ROM d'une cartouche, jamais modifiée : les machines d'une même partie
+// (redémarrage, état relu) la partagent au lieu de la recopier.
+using SharedRom = std::shared_ptr<const std::vector<std::uint8_t>>;
+
 // Identifiant de puce annoncé pour une ROM : fabricant C2h (Macronix), puis
 // taille en Mio - 1, d'après la capacité de l'en-tête.
 std::uint32_t cartridge_chip_id(const CartridgeHeader& header) noexcept;
@@ -50,8 +56,13 @@ public:
     void serialize(Archive& archive) {
         archive(chip_id_, chip_mask_, spi_control_, rom_control_, command_, length_, position_, data_, save_, spi_data_, spi_busy_until_);
     }
-    void insert(std::vector<std::uint8_t> rom, std::uint32_t chip_id);
-    [[nodiscard]] std::span<const std::uint8_t> rom() const noexcept { return rom_; }
+    // `rom` : non nulle.
+    void insert(SharedRom rom, std::uint32_t chip_id);
+    void insert(std::vector<std::uint8_t> rom, std::uint32_t chip_id) {
+        insert(std::make_shared<const std::vector<std::uint8_t>>(std::move(rom)), chip_id);
+    }
+    [[nodiscard]] std::span<const std::uint8_t> rom() const noexcept { return bytes_; }
+    [[nodiscard]] const SharedRom& shared_rom() const noexcept { return rom_; }
     [[nodiscard]] std::uint32_t chip_id() const noexcept { return chip_id_; }
     [[nodiscard]] SaveMemory& save() noexcept { return save_; }
     [[nodiscard]] const SaveMemory& save() const noexcept { return save_; }
@@ -77,7 +88,8 @@ private:
     void write_spi_control(std::uint32_t value, std::uint32_t mask);
     void spi_transfer(std::uint8_t value, Cycles now, std::uint32_t instruction);
 
-    std::vector<std::uint8_t> rom_;
+    SharedRom rom_;
+    std::span<const std::uint8_t> bytes_;  // *rom_
     std::uint32_t chip_id_{};
     std::uint32_t chip_mask_{};
     std::uint32_t spi_control_{};  // AUXSPICNT

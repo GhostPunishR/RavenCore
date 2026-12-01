@@ -27,8 +27,9 @@ std::uint32_t cartridge_chip_id(const CartridgeHeader& header) noexcept {
     return 0xc2U | ((megabytes - 1U) << 8U);
 }
 
-void GameCard::insert(std::vector<std::uint8_t> rom, std::uint32_t chip_id) {
+void GameCard::insert(SharedRom rom, std::uint32_t chip_id) {
     rom_ = std::move(rom);
+    bytes_ = *rom_;
     chip_id_ = chip_id;
     save_.set_type(SaveType::automatic);
     const auto megabytes = ((chip_id >> 8U) & 0x7fU) + 1U;
@@ -36,8 +37,8 @@ void GameCard::insert(std::vector<std::uint8_t> rom, std::uint32_t chip_id) {
     // État laissé par le BIOS : ROMCTRL des commandes normales (en-tête,
     // 060h), sans bits d'état, et le reset de la cartouche relâché.
     std::uint32_t header_control = 0;
-    for (unsigned byte = 0; byte < 4 && 0x60U + byte < rom_.size(); ++byte)
-        header_control |= std::uint32_t{rom_[0x60U + byte]} << (8U * byte);
+    for (unsigned byte = 0; byte < 4 && 0x60U + byte < bytes_.size(); ++byte)
+        header_control |= std::uint32_t{bytes_[0x60U + byte]} << (8U * byte);
     rom_control_ = (header_control & 0x5f7f'7fffU) | reset_released;
 }
 
@@ -138,7 +139,7 @@ std::uint8_t GameCard::stream_byte(std::uint32_t index) const noexcept {
         auto address = (start & ~0xfffU) | ((start + index) & 0xfffU);  // flux bouclé dans son bloc de 4 Kio
         address &= chip_mask_;                                          // au-delà de la puce : miroir
         if (address < 0x8000U) address = 0x8000U + (address & 0x1ffU);  // en-tête et zone sécurisée
-        return address < rom_.size() ? rom_[address] : 0xffU;
+        return address < bytes_.size() ? bytes_[address] : 0xffU;
     }
     case 0xb8: return static_cast<std::uint8_t>(chip_id_ >> ((index & 3U) * 8U));
     default: return 0;
