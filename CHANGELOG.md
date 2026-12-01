@@ -400,9 +400,25 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - le drapeau du minuteur se voit à date fixe ;
   - la DMA a une durée stable ;
   - deux lancements donnent les mêmes durées.
+- **RavenNDS : options.**
+  - **Disposition des écrans**, appliquée en jeu :
+    - haut puis bas (par défaut) ;
+    - côte à côte (512 × 192) ;
+    - bas puis haut ;
+    - écran du haut seul, ou du bas seul.
+
+    La nouvelle géométrie est donnée au frontend. Le crayon suit l'écran du bas où qu'il soit ; l'écran du haut seul n'a pas d'écran tactile.
+  - **Langue de la console**, appliquée au chargement du jeu et au redémarrage : automatique, ou l'une des six langues du DS. Automatique prend la langue du frontend, l'anglais pour une langue que le DS ne connaît pas, et le français, comme avant, si le frontend ne la donne pas. Le cœur écrit la langue choisie dans les réglages utilisateur du firmware, en Flash comme en RAM (`Machine(SharedRom, UserSettings)`).
+
+  Sans option choisie, Pokémon Perle donne, en local, les mêmes images, le même son et les mêmes états qu'avant.
+- Tests :
+  - `libretro_nds_screens` (nouveau) : image et zone tactile des cinq dispositions ;
+  - `libretro_smoke_nds` : options déclarées, passage côte à côte en jeu, langue d'une ROM qui l'affiche ;
+  - `nds_raven_machine` : réglages utilisateur en RAM et dans la Flash du firmware.
 
 ### Modifié
 
+- **Options Libretro communes aux trois cœurs** (`libretro/src/common/core_options`), sans changement de comportement : la déclaration des options (v2 par catégories, ou liste simple pour un frontend plus ancien) quitte l'adaptateur de RavenGBC et RavenGBA, et RavenNDS s'en sert aussi. Les 64 scénarios du harnais d'équivalence (options v2 et anciennes, ROM de test GB, GBC et GBA, Pokémon Perle en local) donnent les mêmes empreintes avant et après.
 - **Frontières internes, sans changement de comportement** :
   - `Bus7` du DS n'inclut plus `Bus9` : les deux types de fonctions de rappel passent dans `memory/bus_hooks.hpp` ;
   - la lecture du slot GBA vide, écrite deux fois, devient `memory/gba_slot.hpp` ;
