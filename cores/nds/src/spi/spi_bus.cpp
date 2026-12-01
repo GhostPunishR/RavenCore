@@ -15,7 +15,11 @@ constexpr std::uint32_t enabled = 0x8000U;
 
 SpiBus::SpiBus() {
     firmware_.set_type(SaveType::flash_256k);
-    static_cast<void>(firmware_.load(firmware_image(UserSettings{})));
+    set_user_settings(UserSettings{});
+}
+
+void SpiBus::set_user_settings(const UserSettings& settings) {
+    static_cast<void>(firmware_.load(firmware_image(settings)));
 }
 
 std::uint32_t SpiBus::read(Cycles now) const noexcept {
