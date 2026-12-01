@@ -29,7 +29,9 @@ const std::array<std::uint8_t, 32>& Machine::rom_hash() const {
 }
 
 void Machine::reuse_rom_hash(const Machine& other) {
-    if (other.rom_hash_ && std::ranges::equal(hw.card.rom(), other.hw.card.rom())) rom_hash_ = other.rom_hash_;
+    if (!other.rom_hash_) return;
+    const auto shared = hw.card.shared_rom() == other.hw.card.shared_rom();
+    if (shared || std::ranges::equal(hw.card.rom(), other.hw.card.rom())) rom_hash_ = other.rom_hash_;
 }
 
 std::vector<std::uint8_t> Machine::save_state() const { return save_state(state::native_index_bytes); }

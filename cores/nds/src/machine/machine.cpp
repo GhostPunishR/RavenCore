@@ -5,7 +5,9 @@
 
 namespace ravenemu::nds {
 
-Machine::Machine(std::vector<std::uint8_t> rom) : header(parse_header(rom)) {
+Machine::Machine(std::vector<std::uint8_t> rom) : Machine(std::make_shared<const std::vector<std::uint8_t>>(std::move(rom))) {}
+
+Machine::Machine(SharedRom rom) : header(parse_header(*rom)) {
     hw.card.insert(std::move(rom), cartridge_chip_id(header));
     bus9.swi = {[](void* bios, std::uint32_t comment, bool thumb) {
                     return static_cast<Bios<Arm9, Bus9, true>*>(bios)->call(comment, thumb);

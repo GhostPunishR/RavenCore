@@ -520,6 +520,29 @@ void input_test() {
     check(hinge() == 0, "déjà ouvert : pas de nouvelle IRQ");
 }
 
+// L'empreinte se reprend d'une machine sur la même ROM, jamais d'une autre.
+void rom_hash_test(const std::vector<std::uint8_t>& rom, const Machine& original, const std::vector<std::uint8_t>& saved) {
+    Machine same{rom};
+    same.reuse_rom_hash(original);
+    same.load_state(saved);
+    check(same.save_state() == saved, "empreinte reprise sur la même ROM : état relu");
+    Machine other{test_rom("ABCD")};
+    other.reuse_rom_hash(original);
+    bool refused = false;
+    try {
+        other.load_state(saved);
+    } catch (const ravenemu::SaveStateError&) {
+        refused = true;
+    }
+    check(refused, "empreinte d'une autre ROM jamais reprise : état refusé");
+    // Une machine sur la ROM partagée d'une autre : rien de recopié ni comparé.
+    Machine shared{original.hw.card.shared_rom()};
+    shared.reuse_rom_hash(original);
+    shared.load_state(saved);
+    check(shared.hw.card.rom().data() == original.hw.card.rom().data() && shared.save_state() == saved,
+          "ROM partagée : la même en mémoire, empreinte reprise, état relu");
+}
+
 // États instantanés : une machine active (deux CPU, timer, son, 3D, bouton,
 // crayon), sauvée au milieu d'une image et rechargée dans une machine neuve,
 // continue exactement comme l'originale.
@@ -588,22 +611,9 @@ void state_test() {
     check(rejects(bad, rom) && rejects(version, rom) && rejects(console, rom), "en-tête refusé : signature, version, console");
     check(rejects(saved, test_rom("ABCD")), "état d'une autre ROM refusé (empreinte SHA-256)");
     check(rejects(truncated, rom) && rejects(longer, rom), "état tronqué ou trop long refusé");
-
-    // L'empreinte se reprend d'une machine sur la même ROM, jamais d'une autre.
-    Machine same{rom};
-    same.reuse_rom_hash(original);
-    same.load_state(saved);
-    check(same.save_state() == saved, "empreinte reprise sur la même ROM : état relu");
-    Machine other{test_rom("ABCD")};
-    other.reuse_rom_hash(original);
-    bool refused = false;
-    try {
-        other.load_state(saved);
-    } catch (const ravenemu::SaveStateError&) {
-        refused = true;
-    }
-    check(refused, "empreinte d'une autre ROM jamais reprise : état refusé");
+    rom_hash_test(rom, original, saved);
 }
+
 
 // L'ARM9 donne la banque A au LCDC, la remplit de rouge et l'affiche (mode 2).
 void video_test() {

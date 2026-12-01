@@ -356,7 +356,7 @@ L'étape 4 commence par le moteur de géométrie (`gpu/geometry/`) : FIFO et PIP
 
 ## Points ouverts pour le propriétaire
 
-1. **Précision du rattrapage entre l'ARM9 et l'ARM7.** Le rattrapage par lots est rapide, mais un CPU peut voir l'IPC et la WRAM partagée en retard. La synchronisation à chaque accès partagé est plus juste et plus chère. À trancher sur mesure, une fois l'étape 2 faite.
+1. **Précision du rattrapage entre l'ARM9 et l'ARM7.** Le rattrapage par lots est rapide, mais un CPU peut voir l'IPC et la WRAM partagée en retard. La synchronisation à chaque accès partagé est plus juste et plus chère. À trancher sur mesure : la sonde de temps et ses mesures sont dans [nds_timing.md](nds_timing.md), et la référence d'une vraie console reste à relever.
 2. **BIOS et firmware de l'utilisateur, en option.** Le cœur GBA accepte déjà un BIOS fourni par l'utilisateur (`GbaBios`). Le même choix sur DS permettrait le démarrage par le firmware et les ROMs à zone sécurisée chiffrée, sans rien embarquer.
 3. **Détection du type de sauvegarde sans base de jeux.** Il faut accepter qu'un jeu rare demande un choix manuel.
 4. **Branche `feat/nds-foundation`.** Elle n'a été ni lue ni modifiée pour ce document, sur instruction. Il reste à dire si ce travail doit s'y raccorder.

@@ -16,7 +16,7 @@
  * - l'heure, que l'ARM7 lit sur l'horloge temps réel.
  */
 #include "ds.h"
-#include "font.h"
+#include "screen.h"
 #include "text.h"
 
 /* Mots du BIOS en haut de la DTCM (0x027C0000) : drapeaux d'IRQ attendus par
@@ -38,14 +38,6 @@
 /* Message à 0x8000 dans la ROM (cartridge_message.txt), lu en un bloc. */
 enum { MESSAGE_ADDRESS = 0x8000, BLOCK_WORDS = 0x200 / 4 };
 static uint32_t card_block[BLOCK_WORDS];
-
-/* Couleurs de RavenEmu en BGR555 : fond #0B0C12, texte #F5F2FF, accent
- * #A78BFA, texte atténué #AAA2BC. */
-enum { BACKDROP = 0x0821, TEXT = 0x7fde, ACCENT = 0x7e34, MUTED = 0x5e95 };
-enum { PALETTE_TEXT = 0, PALETTE_ACCENT = 1, PALETTE_MUTED = 2 };
-
-/* Carte du fond au bloc de 2 Kio n° 31, tuiles au bloc 0. */
-enum { MAP_BLOCK = 31 };
 
 /* 33 513 982 Hz / 1024 : 32 728 coups par seconde. */
 enum { TICKS_PER_SECOND = 32728 };
@@ -150,23 +142,6 @@ static void show_card_message(Screen screen, unsigned y) {
     text_print(screen, 1, y, PALETTE_TEXT, message);
 }
 
-static Screen screen_of(unsigned engine) {
-    const Screen screen = {BG_VRAM(engine) + MAP_BLOCK * 0x800u / 2u};
-    return screen;
-}
-
-static void setup_engine(unsigned engine) {
-    volatile uint16_t* palette = BG_PALETTE(engine);
-    palette[0] = BACKDROP;
-    palette[PALETTE_TEXT * 16 + 1] = TEXT;
-    palette[PALETTE_ACCENT * 16 + 1] = ACCENT;
-    palette[PALETTE_MUTED * 16 + 1] = MUTED;
-    font_load(BG_VRAM(engine));
-    BG0CNT(engine) = MAP_BLOCK << 8u;
-    DISPCNT(engine) = 0x00010100u; /* affichage normal, mode 0, BG0 */
-    text_clear(screen_of(engine));
-}
-
 static unsigned length(const char* text) {
     unsigned count = 0;
     while (text[count] != '\0') ++count;
@@ -268,11 +243,7 @@ static void draw_labels(Screen top, Screen bottom) {
 }
 
 int main(void) {
-    POWCNT1 = 0x8203u;  /* écran, moteurs A et B ; A sur l'écran du haut */
-    VRAMCNT_A = 0x81u;  /* banque A : fonds du moteur A */
-    VRAMCNT_C = 0x84u;  /* banque C : fonds du moteur B */
-    setup_engine(0);
-    setup_engine(1);
+    screens_setup();
     const Screen top = screen_of(0);
     const Screen bottom = screen_of(1);
     draw_labels(top, bottom);
