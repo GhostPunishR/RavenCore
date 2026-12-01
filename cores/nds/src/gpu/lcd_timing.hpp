@@ -62,6 +62,16 @@ public:
         return happened;
     }
 
+    // L'événement programmé à `at` est-il celui de la phase en cours ? Au
+    // démarrage (start), la ligne 0 commence à `line_start_` même.
+    [[nodiscard]] bool expects_event_at(Cycles at) const noexcept {
+        switch (phase_) {
+        case Phase::line_start: return at == line_start_ + line_cycles || at == line_start_;
+        case Phase::hblank9: return at == line_start_ + hblank_start[0];
+        case Phase::hblank7: return at == line_start_ + hblank_start[1];
+        }
+        return false;
+    }
     [[nodiscard]] unsigned line() const noexcept { return line_; }
     // Nombre de V-Blank commencés : une image affichée chacun.
     [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }

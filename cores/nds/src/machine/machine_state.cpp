@@ -32,19 +32,32 @@ void Machine::reuse_rom_hash(const Machine& other) {
     if (other.rom_hash_ && std::ranges::equal(hw.card.rom(), other.hw.card.rom())) rom_hash_ = other.rom_hash_;
 }
 
-std::vector<std::uint8_t> Machine::save_state() const {
+std::vector<std::uint8_t> Machine::save_state() const { return save_state(state::native_index_bytes); }
+
+std::vector<std::uint8_t> Machine::save_state(unsigned index_bytes) const {
     ravenemu::detail::BinaryWriter out(6U << 20U);
     out.u32(magic);
     out.u16(version);
     out.u8(console);
     out.raw(rom_hash());
-    state::Writer writer{out};
+    state::Writer writer{out, index_bytes};
     // La même fonction sert à lire : l'écriture ne change rien à la machine.
     const_cast<Machine&>(*this).serialize(writer);
     return std::move(out).take();
 }
 
+// La version 1 a deux dispositions (state_archive.hpp, `index`) : celle de
+// cette plateforme d'abord, puis l'autre. Une lecture complète réécrit tout
+// l'état, y compris ce qu'une première lecture refusée a laissé.
 void Machine::load_state(std::span<const std::uint8_t> bytes) {
+    try {
+        read_state(bytes, state::native_index_bytes);
+    } catch (const SaveStateError&) {
+        read_state(bytes, state::native_index_bytes == 8 ? 4U : 8U);
+    }
+}
+
+void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_bytes) {
     ravenemu::detail::BinaryReader in{bytes};
     if (in.u32() != magic) throw SaveStateError("Ce fichier n'est pas un état RavenEmu");
     if (in.u16() != version) throw SaveStateError("Version d'état NDS non prise en charge");
@@ -52,10 +65,33 @@ void Machine::load_state(std::span<const std::uint8_t> bytes) {
     std::array<std::uint8_t, 32> hash{};
     in.raw(hash);
     if (hash != rom_hash()) throw SaveStateError("État issu d'une autre ROM");
-    state::Reader reader{in};
+    state::Reader reader{in, index_bytes};
     serialize(reader);
     if (!in.exhausted()) throw SaveStateError("État NDS corrompu");
+    check_times();
     hw.sound.output().clear();
+}
+
+// Dates d'un état écrit entre deux tranches de temps : tout ce qui est échu
+// avant `now` est traité. Le prochain événement d'écran, celui de la phase en
+// cours, tombe donc dans la ligne qui suit (à `now` même pour une machine
+// neuve) ; le son, les timers et les CPU ont avancé jusqu'à `now`, ou un peu
+// au-delà par un accès du CPU en fin de tranche. Un état faux ne doit ni
+// bloquer run_frame (aucune image ne finirait) ni lancer un rattrapage sans
+// fin : une image de retard au plus, aucune date démesurée.
+void Machine::check_times() const {
+    // Plus de mille ans de jeu. Sous cette borne, que `now` suit à un
+    // échantillon près par le son, les sommes de dates ne débordent pas.
+    constexpr Cycles time_limit = Cycles{1} << 60U;
+    constexpr auto frame = LcdTiming::frame_cycles;
+    const auto now = hw.now;
+    const auto recent = [now](Cycles time, Cycles lag) { return time <= time_limit && (time >= now || now - time <= lag); };
+    const auto lcd = hw.scheduler.time_of(Event::lcd);
+    const auto consistent = lcd >= now && lcd - now <= LcdTiming::line_cycles &&
+                            hw.lcd.expects_event_at(lcd) && recent(hw.sound.sample_time(), Sound::cycles_per_sample - 1) &&
+                            recent(hw.timers9.last(), frame) && recent(hw.timers7.last(), frame) &&
+                            recent(hw.arm9_time(), frame) && recent(hw.arm7_time(), frame);
+    if (!consistent) throw SaveStateError("État NDS corrompu");
 }
 
 } // namespace ravenemu::nds

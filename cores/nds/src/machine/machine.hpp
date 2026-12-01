@@ -61,9 +61,14 @@ public:
     // versionné, ROM reconnue par son empreinte SHA-256. Le son déjà produit et
     // pas encore retiré n'en fait pas partie. Un état faux lève SaveStateError
     // et laisse la machine à moitié restaurée : l'hôte charge toujours dans une
-    // machine neuve, construite avec la même ROM.
+    // machine neuve, construite avec la même ROM. La lecture accepte les deux
+    // dispositions de la version 1 (tailles de file sur 8 ou 4 octets, selon
+    // la plateforme qui l'a écrite) et refuse un état aux dates incohérentes.
     [[nodiscard]] std::vector<std::uint8_t> save_state() const;
     void load_state(std::span<const std::uint8_t> bytes);
+    // L'état écrit avec des tailles de file sur `index_bytes` (4 ou 8) : la
+    // disposition d'une autre plateforme, pour les tests de compatibilité.
+    [[nodiscard]] std::vector<std::uint8_t> save_state(unsigned index_bytes) const;
     // Reprend l'empreinte déjà calculée d'une machine sur la même ROM (comparée
     // octet par octet), plutôt que de la recalculer au premier état : la
     // machine neuve où l'hôte charge un état s'épargne le SHA-256 de la ROM.
@@ -85,6 +90,8 @@ private:
     template <class Archive>
     void serialize(Archive& archive);
     [[nodiscard]] const std::array<std::uint8_t, 32>& rom_hash() const;
+    void read_state(std::span<const std::uint8_t> bytes, unsigned index_bytes);
+    void check_times() const;
     void direct_boot();
     void boot_memory();
     void boot_processors();

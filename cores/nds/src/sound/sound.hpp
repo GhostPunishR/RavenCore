@@ -43,6 +43,9 @@ public:
         archive(channels_, captures_, capture_input_, control_, bias_, ramp_, time_);
     }
     static constexpr Cycles cycles_per_sample = 1024;
+    // Début de l'échantillon de sortie en cours : `run` produit ceux qui
+    // finissent avant son `now`.
+    [[nodiscard]] Cycles sample_time() const noexcept { return time_; }
     static constexpr std::size_t buffer_limit = 2 * 65536;  // au-delà, les plus récents sont perdus
 
     Sound();
@@ -70,6 +73,8 @@ private:
         template <class Archive>
         void serialize(Archive& archive) {
             archive(from, to, start, step, active);
+            // Une rampe en cours divise par son pas ; le biais tient sur 10 bits.
+            archive.require(!active || (step >= 1 && from <= 0x3ffU && to <= 0x3ffU));
         }
         std::uint32_t from{};
         std::uint32_t to{};

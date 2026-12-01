@@ -94,7 +94,9 @@ private:
         // État instantané (state/state_archive.hpp).
         template <class Archive>
         void serialize(Archive& archive) {
-            archive(words_, head_, size_);
+            archive(words_);
+            archive.index(head_);
+            archive.index(size_);
             archive.require(head_ < words_.size() && size_ <= words_.size());
         }
         [[nodiscard]] bool empty() const noexcept { return size_ == 0; }

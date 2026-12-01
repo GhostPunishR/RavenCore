@@ -170,7 +170,7 @@ RavenNDS, le cœur Libretro du Nintendo DS, est en cours d'écriture : il n'entr
 | Commandes | La croix, A, B, X, Y, L, R, Start et Select ; l'écran tactile par le pointeur de RetroArch (écran du téléphone ou souris), sur l'écran du bas |
 | Horloge | La date et l'heure de l'appareil au lancement du jeu |
 | Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle |
-| États instantanés | Oui |
+| États instantanés | Oui ; un état se relit d'une construction 32 bits à une 64 bits, et inversement |
 
 Pas encore : les options (langue, disposition des écrans), RetroAchievements, les codes de triche, le micro, le couvercle et la communication sans fil. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
 
