@@ -14,7 +14,6 @@ constexpr std::array<std::array<std::array<unsigned, 2>, 4>, 3> object_sizes{{
 }};
 
 struct Object {
-    unsigned index;
     std::uint32_t attribute0;
     std::uint32_t attribute1;
     std::uint32_t attribute2;
@@ -177,13 +176,13 @@ void draw_objects(bool main, std::uint32_t display_control, std::uint32_t mosaic
     const ObjectDrawer drawer{main, display_control, vram, memory};
     const Mosaic blocks{((mosaic >> 8U) & 15U) + 1U, ((mosaic >> 12U) & 15U) + 1U};
     for (unsigned index = 0; index < 128; ++index) {
-        const Object probe{index, drawer.oam16(index * 8U), drawer.oam16(index * 8U + 2U), drawer.oam16(index * 8U + 4U), 0, 0};
+        const Object probe{drawer.oam16(index * 8U), drawer.oam16(index * 8U + 2U), drawer.oam16(index * 8U + 4U), 0, 0};
         const auto affine = (probe.attribute0 & 0x100U) != 0;
         if (!affine && (probe.attribute0 & 0x200U) != 0) continue;  // objet masqué
         const auto shape = probe.attribute0 >> 14U;
         if (shape == 3) continue;  // forme interdite
         const auto size = object_sizes[shape][probe.attribute1 >> 14U];
-        draw_object(drawer, {index, probe.attribute0, probe.attribute1, probe.attribute2, size[0], size[1]}, blocks, line, out);
+        draw_object(drawer, {probe.attribute0, probe.attribute1, probe.attribute2, size[0], size[1]}, blocks, line, out);
     }
 }
 

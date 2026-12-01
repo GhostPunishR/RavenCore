@@ -451,7 +451,7 @@ private:
         bool flip_x{};
         for (int x = 0; x < screen_width; ++x) {
             if ((window_mask_[static_cast<std::size_t>(x)] & (1 << bg)) == 0) continue;
-            const auto source_x = mosaic ? x - x % mosaic_width : x;
+            const auto source_x = x - x % mosaic_width;
             const auto effective_x = (source_x + horizontal) & (width - 1);
             const auto tile_x = effective_x >> 3;
             if (tile_x != cached_tile_x) {
