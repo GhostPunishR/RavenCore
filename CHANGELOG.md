@@ -403,6 +403,15 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Modifié
 
+- **Frontières internes, sans changement de comportement** :
+  - `Bus7` du DS n'inclut plus `Bus9` : les deux types de fonctions de rappel passent dans `memory/bus_hooks.hpp` ;
+  - la lecture du slot GBA vide, écrite deux fois, devient `memory/gba_slot.hpp` ;
+  - le champ `Object::index` du rendu DS, jamais lu, est retiré, ainsi que le test de `mosaic` toujours vrai du rendu texte GBA.
+
+  Les tests passent, dont les ROM de test GBA publiques. Sur Pokémon Perle, en local, les images, le son et les états restent identiques. Le coût est nul : 3 instructions de plus sur 40 images.
+- **CMake** :
+  - l'option `RAVENEMU_BUILD_LIBRETRO` nomme les trois cœurs, dont RavenNDS ;
+  - `RAVENEMU_NDS_HOMEBREW` s'arrête sur un message clair en compilation croisée sans `CMAKE_CROSSCOMPILING_EMULATOR`, car son générateur de ROM doit tourner sur l'hôte.
 - **RavenNDS : relecture d'état et redémarrage bien plus rapides.** Les machines d'une partie partagent désormais la ROM, qui n'est jamais modifiée (`SharedRom`), au lieu d'en recevoir chacune une copie. L'empreinte de la ROM est reprise sans comparer ses octets. La machine neuve ne remplace toujours l'ancienne qu'une fois l'état accepté.
 
   Mesures sur Pokémon Perle (64 Mio), en local, médiane et p95 sur 40 essais :
@@ -446,6 +455,15 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **Câble distant : un transfert en attente n'est plus oublié au changement de machine.** Un octet (GB/GBC) ou un transfert (GBA) du partenaire peut attendre que cette console atteigne son cycle. Si la machine changeait à ce moment (état relu, redémarrage, ROM chargée, câble retiré), il était oublié sans réponse. Le partenaire, qui attend chaque réponse en temps réel, restait alors bloqué jusqu'au débranchement. Il reçoit maintenant sa réponse sur-le-champ, comme d'une console sans câble : 0xFF en GB/GBC, les lignes au repos en GBA.
+- **Libretro sur macOS : seuls les 25 points d'entrée sortent des cœurs.** Sur Linux et Android, un script de version ne laissait sortir que `retro_*`. ld64 n'avait pas cette règle : les symboles C++ des moteurs sortaient donc des `.dylib` et pouvaient entrer en conflit avec un autre cœur du même frontend. L'édition de liens limite désormais les exports à `_retro_*`. La CI macOS vérifie les deux architectures de chaque bibliothèque, et la CI Linux le compte de 25.
+- **États GB/GBC : l'avance du câble distant survit à un état relu.** Entre deux images, la console peut jouer une partie de l'image suivante pour qu'un octet du partenaire n'attende pas. Cette avance manquait à l'état : relu, il faisait jouer l'image suivante en entier au lieu du reste. La cadence des images se décalait alors une fois, jusqu'à une image entière. L'état la garde désormais (voir « Compatibilité des états instantanés »).
+- Tests :
+  - `gbc_remote_link_state` (nouveau), par l'API publique :
+    - un octet en attente, puis un état relu, un redémarrage ou le câble retiré ;
+    - l'avance gardée par l'état, et une avance hors de l'image refusée ;
+  - `gba_raven_hardware` : la machine oubliée ou détachée ;
+  - `nds_raven_machine` : le slot GBA vide, à ses deux propriétaires et en trois largeurs.
 - **États NDS : relecture sûre.** Un état faux ou forgé pouvait lire hors d'un tableau, diviser par zéro ou bloquer `run_frame`, qui ne finissait plus aucune image. Il est désormais refusé par `SaveStateError`. Les contrôles ajoutés portent sur :
   - **la géométrie** : les commandes groupées doivent être connues ; l'index reste dans le groupe ; seule la commande en cours attend des paramètres, au plus son nombre. Avant, un état faux lisait au-delà des quatre commandes. Les entrées de la file doivent elles aussi être connues, et le FIFO n'est jamais derrière un tube vide ;
   - **la rampe du biais du son** : une rampe en cours a un pas non nul, puisqu'elle divise par ce pas, et un biais de 10 bits ;
@@ -469,7 +487,8 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Compatibilité des états instantanés
 
-- Premier format des états NDS (version 1). Les formats GB/GBC et GBA ne changent pas.
+- Premier format des états NDS (version 1). Le format GBA ne change pas.
+- **GB/GBC, format 13**, seulement pour un état pris pendant que le câble distant joue d'avance l'image suivante. Le format ajoute cette avance, en cycles. Tout autre état garde le format 12, que les versions précédentes lisent. Les formats 10 à 13 se relisent tous.
 - **Les deux dispositions de la version 1 sont gardées.** Les six index des files (FIFO de l'IPC, affichage depuis la RAM principale) prennent la taille de `size_t` : 8 octets sur une construction 64 bits, 4 sur une construction 32 bits (`armeabi-v7a`), soit 24 octets de moins. Chaque construction écrit sa disposition et relit les deux : la sienne d'abord, puis l'autre. Les états déjà écrits restent lisibles.
 - Un état NDS incohérent (voir « Corrigé ») est désormais refusé. Les états réels de Pokémon Perle, rechargés 109 fois en 4 000 images à des instants décalés, ne le sont jamais.
 
