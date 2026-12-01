@@ -14,7 +14,7 @@ set(RAVENEMU_LIBRETRO_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 # callbacks, its messages and the state container of src/common.
 function(ravenemu_libretro_core system engine)
     set(target "ravenemu_${system}_libretro")
-    add_library(${target} SHARED ${ARGN} src/common/frontend.cpp src/common/state_container.cpp)
+    add_library(${target} SHARED ${ARGN} src/common/core_options.cpp src/common/frontend.cpp src/common/state_container.cpp)
     # The project version is the single source for every version string.
     target_compile_definitions(${target} PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
     configure_file(info/${target}.info.in "${CMAKE_CURRENT_BINARY_DIR}/info/${target}.info" @ONLY)
