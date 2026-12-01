@@ -72,6 +72,7 @@ if(BUILD_TESTING)
     # RavenNDS screen layouts, without the engine: image and touch area.
     add_executable(libretro_nds_screens_tests tests/nds_screens_test.cpp src/nds/screens.cpp)
     target_include_directories(libretro_nds_screens_tests PRIVATE src ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
+    target_compile_features(libretro_nds_screens_tests PRIVATE cxx_std_20)
     target_compile_options(libretro_nds_screens_tests PRIVATE ${RAVENEMU_WARNING_OPTIONS})
     add_test(NAME libretro_nds_screens COMMAND libretro_nds_screens_tests)
     # RavenNDS, on a ROM written for the test: image, sound, buttons, touch
