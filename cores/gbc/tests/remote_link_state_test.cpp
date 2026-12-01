@@ -14,7 +14,8 @@
 // Câble distant et changement de machine (état relu, redémarrage, câble
 // retiré) : un octet du partenaire qui attend encore son cycle reçoit sa
 // réponse, lignes au repos (0xFF), au lieu d'être oublié. Sinon le partenaire,
-// qui attend chaque réponse en temps réel, resterait bloqué.
+// qui attend chaque réponse en temps réel, resterait bloqué. Et l'avance prise
+// sur l'image suivante pour le câble survit à un état relu (format 13).
 namespace {
 
 using namespace ravenemu;
@@ -46,12 +47,23 @@ std::vector<std::uint8_t> idle_rom() {
     return rom;
 }
 
-void run_frame(Core& core) {
+// Échantillons produits depuis le dernier retrait.
+std::size_t drain_audio(Core& core) {
+    std::vector<std::int16_t> audio(4096);
+    std::size_t total = 0;
+    for (std::size_t read = 0; (read = core.read_audio(audio)) > 0;) total += read;
+    return total;
+}
+
+// Échantillons de l'image jouée.
+std::size_t run_frame(Core& core) {
     std::vector<std::int32_t> framebuffer(160 * 144);
     core.run_frame(framebuffer, false);
-    std::vector<std::int16_t> audio(4096);
-    while (core.read_audio(audio) > 0) {
-    }
+    return drain_audio(core);
+}
+
+std::uint16_t version_of(const std::vector<std::uint8_t>& state) {
+    return static_cast<std::uint16_t>((state[4] << 8U) | state[5]);
 }
 
 void send(RemoteLink& link, std::uint32_t id, std::uint32_t interval) {
@@ -89,9 +101,48 @@ std::optional<std::uint32_t> deferred_reply(const std::function<void(Core&, Pair
     return reply_to(*pair.partner, 3);
 }
 
+// L'octet 2 attend 30 000 cycles : entre deux images, la console avance
+// d'autant dans l'image suivante. L'état prend cette avance ; relu, il la
+// rend, et l'image suivante ne joue que le reste, comme sans relecture.
+void advance_test() {
+    Pair pair;
+    auto core = gbc::make_core();
+    core->load_rom(idle_rom(), {});
+    check(core->connect_remote_link(pair.console.get(), 0), "câble distant branché");
+    pair.partner->set_connected(true);
+    pair.console->set_connected(true);
+    const auto full = run_frame(*core);
+    check(version_of(core->save_state()) == 12, "sans avance : format 12, lu par les versions précédentes");
+    send(*pair.partner, 1, 0);
+    core->service_remote_link();
+    send(*pair.partner, 2, 30'000);
+    core->service_remote_link();
+    check(drain_audio(*core) > 0, "avance jouée entre deux images");
+    const auto state = core->save_state();
+    check(version_of(state) == 13, "avance du câble distant : format 13");
+    const auto continued = run_frame(*core);
+    core->load_state(state);
+    const auto restored = run_frame(*core);
+    check(continued < full && restored == continued && core->save_state() != state,
+          "état relu : l'image suivante reprend où elle en était");
+    const auto refused = [&](std::uint32_t carried) {
+        auto bytes = state;
+        for (std::size_t index = 0; index < 4; ++index)
+            bytes[bytes.size() - 4 + index] = static_cast<std::uint8_t>(carried >> (24U - 8U * index));
+        try {
+            core->load_state(bytes);
+        } catch (const SaveStateError&) {
+            return true;
+        }
+        return false;
+    };
+    check(refused(0) && refused(70'224), "avance hors de l'image refusée");
+}
+
 } // namespace
 
 int main() {
+    advance_test();
     const auto kept = deferred_reply([](Core&, Pair&) {});
     check(kept.has_value(), "sans changement de machine, l'octet attendu est servi à son cycle");
     const auto restored = deferred_reply([](Core& core, Pair&) { core.load_state(core.save_state()); });
