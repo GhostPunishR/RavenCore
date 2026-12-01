@@ -723,6 +723,31 @@ void card_owner_test() {
     check(machine.hw.card.read(0x04, 0) == control, "écriture de l'ARM9 sans le slot : ignorée");
 }
 
+// Slot GBA vide, à son propriétaire (EXMEMCNT bit 7 : 0 pour l'ARM9, 1 pour
+// l'ARM7) : la ROM rend l'adresse / 2 par demi-mot, la RAM des 0xFF ; l'autre
+// CPU lit des 0. Les trois largeurs d'accès.
+void empty_gba_slot_test() {
+    Machine machine{test_rom("####", {0xeafffffeU}, {0xeafffffeU})};
+    const auto reads = [&](bool arm7, std::uint32_t address, unsigned width) {
+        if (arm7) return width == 1 ? machine.bus7.read8(address) : width == 2 ? machine.bus7.read16(address) : machine.bus7.read32(address);
+        return width == 1 ? machine.bus9.read8(address) : width == 2 ? machine.bus9.read16(address) : machine.bus9.read32(address);
+    };
+    for (const bool arm7_owner : {false, true}) {
+        machine.bus9.write16(0x0400'0204U, arm7_owner ? 0x0080U : 0U);
+        for (const bool arm7 : {false, true}) {
+            const bool owner = arm7 == arm7_owner;
+            // 0x08001235 : demi-mots 0x091A et 0x091B ; octet impair, poids fort.
+            const bool rom_ok = reads(arm7, 0x0800'1235U, 1) == (owner ? 0x09U : 0U) &&
+                                reads(arm7, 0x0800'1234U, 2) == (owner ? 0x091aU : 0U) &&
+                                reads(arm7, 0x0800'1234U, 4) == (owner ? 0x091b'091aU : 0U);
+            const bool ram_ok = reads(arm7, 0x0a00'0001U, 1) == (owner ? 0xffU : 0U) &&
+                                reads(arm7, 0x0a00'0002U, 2) == (owner ? 0xffffU : 0U) &&
+                                reads(arm7, 0x0a00'0004U, 4) == (owner ? 0xffff'ffffU : 0U);
+            check(rom_ok && ram_ok, "slot GBA vide : adresse / 2 en ROM, 0xFF en RAM, 0 hors propriétaire");
+        }
+    }
+}
+
 // Programmes du test des décompressions par fonctions de rappel : ils
 // remplissent la structure des fonctions, puis appellent les SWI.
 const std::initializer_list<std::uint32_t> callback_arm9_program{
@@ -877,6 +902,7 @@ int main() {
     two_processors_test();
     refused_rom_test();
     card_owner_test();
+    empty_gba_slot_test();
     callback_decompression_test();
     return 0;
 }
