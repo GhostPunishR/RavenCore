@@ -32,6 +32,13 @@ Machine::Machine(SharedRom rom, const UserSettings& settings) : header(parse_hea
     hw.lcd.start(hw.scheduler, hw.now);
 }
 
+void Machine::take_memory_of(Machine& previous) noexcept {
+    auto& ram = hw.memory.main_ram;
+    std::copy(ram.begin(), ram.end(), previous.hw.memory.main_ram.begin());
+    ram.swap(previous.hw.memory.main_ram);
+    hw.cp15.take_dtcm_of(previous.hw.cp15);
+}
+
 void Machine::run_until(Cycles target) {
     while (hw.now < target) {
         const auto end = std::min({target, hw.scheduler.next(), hw.now + max_slice});

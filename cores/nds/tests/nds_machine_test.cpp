@@ -536,6 +536,30 @@ void input_test() {
     check(hinge() == 0, "déjà ouvert : pas de nouvelle IRQ");
 }
 
+// Une machine qui en remplace une autre reprend ses tampons de RAM principale
+// et de DTCM, avec son propre contenu : l'hôte garde les mêmes adresses, et
+// la machine continue comme si de rien n'était.
+void take_memory_test(const std::vector<std::uint8_t>& rom, const Machine& original, const std::vector<std::uint8_t>& saved) {
+    Machine previous{rom};
+    const auto* ram = previous.main_ram().data();
+    const auto* dtcm = previous.dtcm().data();
+    Machine replacement{rom};
+    replacement.reuse_rom_hash(original);
+    replacement.load_state(saved);
+    Machine witness{rom};
+    witness.reuse_rom_hash(original);
+    witness.load_state(saved);
+    replacement.take_memory_of(previous);
+    check(replacement.main_ram().data() == ram && replacement.dtcm().data() == dtcm && replacement.main_ram().size() == 4U << 20U &&
+              replacement.dtcm().size() == 16U * 1024U,
+          "machine de remplacement : mêmes tampons pour l'hôte");
+    check(replacement.save_state() == saved, "machine de remplacement : son propre contenu, recopié");
+    replacement.run_frame();
+    witness.run_frame();
+    check(replacement.save_state() == witness.save_state() && replacement.frame() == witness.frame(),
+          "machine de remplacement : la même suite qu'une machine qui garde ses tampons");
+}
+
 // L'empreinte se reprend d'une machine sur la même ROM, jamais d'une autre.
 void rom_hash_test(const std::vector<std::uint8_t>& rom, const Machine& original, const std::vector<std::uint8_t>& saved) {
     Machine same{rom};
@@ -628,6 +652,7 @@ void state_test() {
     check(rejects(saved, test_rom("ABCD")), "état d'une autre ROM refusé (empreinte SHA-256)");
     check(rejects(truncated, rom) && rejects(longer, rom), "état tronqué ou trop long refusé");
     rom_hash_test(rom, original, saved);
+    take_memory_test(rom, original, saved);
 }
 
 
