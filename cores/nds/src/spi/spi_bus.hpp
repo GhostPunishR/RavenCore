@@ -3,6 +3,7 @@
 #include "cartridge/save_memory.hpp"
 #include "interrupts/interrupt_controller.hpp"
 #include "machine/scheduler.hpp"
+#include "machine/user_settings.hpp"
 #include "spi/power_management.hpp"
 #include "spi/touch_screen.hpp"
 
@@ -28,6 +29,9 @@ public:
         archive(power_, firmware_, touch_, control_, data_, busy_until_);
     }
     SpiBus();
+    // Flash du firmware réécrite pour ces réglages : à la construction de la
+    // machine seulement, avant que le jeu ne la lise.
+    void set_user_settings(const UserSettings& settings);
 
     [[nodiscard]] std::uint32_t read(Cycles now) const noexcept;
     void write(std::uint32_t value, std::uint32_t mask, Cycles now, Scheduler& scheduler);

@@ -14,6 +14,8 @@
 #include <libretro.h>
 
 #include "machine/machine.hpp"
+#include "nds/options.hpp"
+#include "nds/screens.hpp"
 
 #ifndef RAVENEMU_VERSION
 #error "RAVENEMU_VERSION comes from the CMake project version"
@@ -39,8 +41,7 @@ namespace {
 namespace nds = ravenemu::nds;
 
 constexpr const char* name = "RavenNDS";
-constexpr unsigned screen_width = 256, screen_height = 192;
-constexpr unsigned width = screen_width, height = 2 * screen_height;
+constexpr unsigned screen_width = Screens::screen_width, screen_height = Screens::screen_height;
 constexpr double fps = static_cast<double>(nds::system_clock_hz) / static_cast<double>(nds::LcdTiming::frame_cycles);
 constexpr double sample_rate = static_cast<double>(nds::system_clock_hz) / 1024.0;
 static_assert(nds::Hardware::screen_pixels == screen_width * screen_height);
@@ -68,6 +69,7 @@ struct Game {
     bool pending_save_import = true;
     std::size_t state_capacity = 0;
     bool run_error_logged = false;
+    Screens screens;
 };
 std::unique_ptr<Game> game;
 
@@ -90,10 +92,10 @@ nds::DateTime host_date_time() {
     return date;
 }
 
-// Une machine neuve sur la ROM, la puce de sauvegarde adossée à SAVE_RAM,
-// l'horloge à l'heure de l'appareil.
+// Une machine neuve sur la ROM, dans la langue choisie, la puce de sauvegarde
+// adossée à SAVE_RAM, l'horloge à l'heure de l'appareil.
 std::unique_ptr<nds::Machine> new_machine(nds::SharedRom rom, const std::vector<std::uint8_t>& save_ram) {
-    auto machine = std::make_unique<nds::Machine>(std::move(rom));
+    auto machine = std::make_unique<nds::Machine>(std::move(rom), nds_options::user_settings());
     machine->hw.card.save().set_backing(save_ram);
     machine->set_date_time(host_date_time());
     return machine;
@@ -155,27 +157,36 @@ constexpr std::array<Key, 12> keys{{
     {RETRO_DEVICE_ID_JOYPAD_R, nds::Button::r},
 }};
 
-// Coordonnée du pointeur (-0x7FFF à 0x7FFF sur l'image) en point de l'image,
-// de 0 à size - 1 : 0x10000 pas répartis également entre les points.
-constexpr unsigned pointer_axis(int value, unsigned size) {
-    const auto shifted = static_cast<std::uint64_t>(std::clamp(value, -0x7fff, 0x7fff) + 0x8000);
-    return static_cast<unsigned>((shifted * size) >> 16U);
-}
-static_assert(pointer_axis(-0x7fff, width) == 0 && pointer_axis(0x7fff, width) == width - 1);
-static_assert(pointer_axis(-0x8000, height) == 0 && pointer_axis(0x8000, height) == height - 1);
-static_assert(pointer_axis(-1, height) == screen_height - 1 && pointer_axis(0, height) == screen_height,
-              "le milieu de l'image : première ligne de l'écran du bas");
-
 // Crayon posé là où le pointeur appuie, s'il est sur l'écran du bas.
 void read_touch(nds::Machine& machine) {
     if (input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) == 0) {
         machine.set_touch(false);
         return;
     }
-    const auto x = pointer_axis(input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X), width);
-    const auto y = pointer_axis(input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y), height);
-    if (y < screen_height) machine.set_touch(false);
-    else machine.set_touch(true, x, y - screen_height);
+    const auto point = game->screens.touch_point(input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X),
+                                                 input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y));
+    if (point) machine.set_touch(true, point->x, point->y);
+    else machine.set_touch(false);
+}
+
+// Géométrie de l'image pour la disposition des écrans.
+retro_game_geometry geometry(const Screens& screens) {
+    retro_game_geometry shape{};
+    shape.base_width = screens.width();
+    shape.base_height = screens.height();
+    shape.max_width = Screens::max_width;
+    shape.max_height = Screens::max_height;
+    shape.aspect_ratio = static_cast<float>(screens.width()) / static_cast<float>(screens.height());
+    return shape;
+}
+// La disposition change en jeu : la nouvelle géométrie au frontend.
+void update_layout() {
+    if (!nds_options::updated()) return;
+    const auto layout = nds_options::screen_layout();
+    if (layout == game->screens.layout()) return;
+    game->screens.set_layout(layout);
+    auto shape = geometry(game->screens);
+    env_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &shape);
 }
 void read_input(nds::Machine& machine) {
     if (!input_cb) return;
@@ -237,6 +248,7 @@ void retro_set_environment(retro_environment_t callback) {
     if (!env_cb) return;
     retro_log_callback logging{};
     log_cb = env_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) ? logging.log : nullptr;
+    nds_options::declare();
 }
 void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
 void retro_set_audio_sample(retro_audio_sample_t callback) { sample_cb = callback; }
@@ -258,11 +270,7 @@ void retro_get_system_info(struct retro_system_info* info) {
 }
 void retro_get_system_av_info(struct retro_system_av_info* info) {
     if (!info) return;
-    info->geometry.base_width = width;
-    info->geometry.base_height = height;
-    info->geometry.max_width = width;
-    info->geometry.max_height = height;
-    info->geometry.aspect_ratio = static_cast<float>(width) / static_cast<float>(height);
+    info->geometry = geometry(game ? game->screens : Screens{});
     info->timing.fps = fps;
     info->timing.sample_rate = sample_rate;
 }
@@ -287,6 +295,7 @@ bool retro_load_game(const struct retro_game_info* info) {
         if (state_bytes > std::numeric_limits<std::uint32_t>::max() - save_capacity - state_margin - state_header)
             throw std::runtime_error("état instantané trop grand");
         loaded->state_capacity = state_header + state_bytes + save_capacity + state_margin;
+        loaded->screens.set_layout(nds_options::screen_layout());
         game = std::move(loaded);
         set_input_descriptors();
         return true;
@@ -318,12 +327,16 @@ void retro_run(void) {
     try {
         import_save_ram_once();
         if (poll_cb) poll_cb();
+        update_layout();
         auto& machine = *game->machine;
         read_input(machine);
         machine.run_frame();
         update_save_ram();
         const int av = wanted_av();
-        if (video_cb) video_cb(machine.frame().data(), width, height, width * sizeof(std::uint32_t));
+        if (video_cb) {
+            const auto image = game->screens.compose(machine.frame());
+            video_cb(image.pixels, image.width, image.height, image.width * sizeof(std::uint32_t));
+        }
         refresh_audio((av & RETRO_AV_ENABLE_AUDIO) != 0);
     } catch (const std::exception& error) {
         // Jamais d'exception à travers l'ABI C ; signalée une fois par jeu.

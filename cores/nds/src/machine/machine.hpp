@@ -4,6 +4,7 @@
 #include "bios/bios.hpp"
 #include "cartridge/header.hpp"
 #include "machine/hardware.hpp"
+#include "machine/user_settings.hpp"
 #include "memory/bus7.hpp"
 #include "memory/bus9.hpp"
 
@@ -34,7 +35,9 @@ public:
     explicit Machine(std::vector<std::uint8_t> rom);
     // Sur une ROM partagée, celle d'une autre machine par exemple
     // (hw.card.shared_rom()) : rien n'est recopié. `rom` : non nulle.
-    explicit Machine(SharedRom rom);
+    // `settings` : les réglages utilisateur du firmware (langue, pseudo…),
+    // dans la Flash du firmware et dans leur copie en RAM principale.
+    explicit Machine(SharedRom rom, const UserSettings& settings = {});
 
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -95,8 +98,8 @@ private:
     [[nodiscard]] const std::array<std::uint8_t, 32>& rom_hash() const;
     void read_state(std::span<const std::uint8_t> bytes, unsigned index_bytes);
     void check_times() const;
-    void direct_boot();
-    void boot_memory();
+    void direct_boot(const UserSettings& settings);
+    void boot_memory(const UserSettings& settings);
     void boot_processors();
     void run_arm9(Cycles end);
     void run_arm7(Cycles end);

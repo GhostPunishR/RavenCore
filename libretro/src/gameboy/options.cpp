@@ -7,17 +7,6 @@
 
 namespace ravenemu::libretro {
 
-// Core options, labelled in French and sorted in categories by a frontend
-// that knows options v2; an older one gets the plain « Label; a|b|c » list.
-// The first choice is the default.
-struct OptionChoice { const char* value; const char* label; };
-struct OptionSpec {
-    const char* key;
-    const char* label;
-    const char* info;
-    const char* category;
-    std::vector<OptionChoice> choices;
-};
 OptionSpec lcd_option(const char* key, const char* info) {
     return {key, "Correction des couleurs LCD", info, "video", {{"disabled", "Désactivée"}, {"enabled", "Activée"}}};
 }
@@ -97,55 +86,16 @@ const std::vector<OptionSpec> option_specs{
 };
 
 void declare_options() {
-    unsigned version = 0;
-    if (env_cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 2) {
-        static std::array<retro_core_option_v2_category, 5> categories{{
-            {"video", "Image", "Couleurs et rendu de l'image."},
-            {"input", "Commandes", "Croix, boutons et capteurs."},
-            {"system", "Système", "Console émulée, boot ROM et BIOS, appliqués au chargement du jeu."},
-            {"cartridge", "Cartouche", "Matériel de la cartouche, quand sa détection se trompe."},
-            {nullptr, nullptr, nullptr},
-        }};
-        static std::vector<retro_core_option_v2_definition> definitions;
-        definitions.assign(option_specs.size() + 1, retro_core_option_v2_definition{});
-        for (std::size_t index = 0; index < option_specs.size(); ++index) {
-            const auto& spec = option_specs[index];
-            auto& definition = definitions[index];
-            definition.key = spec.key;
-            definition.desc = spec.label;
-            definition.info = spec.info;
-            definition.category_key = spec.category;
-            for (std::size_t choice = 0; choice < spec.choices.size(); ++choice)
-                definition.values[choice] = {spec.choices[choice].value, spec.choices[choice].label};
-            definition.default_value = spec.choices.front().value;
-        }
-        retro_core_options_v2 options{categories.data(), definitions.data()};
-        if (env_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options)) return;
-    }
-    static std::vector<std::string> texts;
-    static std::vector<retro_variable> variables;
-    texts.clear();
-    variables.clear();
-    for (const auto& spec : option_specs) {
-        std::string text = std::string(spec.label) + "; ";
-        for (std::size_t choice = 0; choice < spec.choices.size(); ++choice)
-            text += (choice ? "|" : "") + std::string(spec.choices[choice].value);
-        texts.push_back(std::move(text));
-    }
-    for (std::size_t index = 0; index < option_specs.size(); ++index)
-        variables.push_back({option_specs[index].key, texts[index].c_str()});
-    variables.push_back({nullptr, nullptr});
-    env_cb(RETRO_ENVIRONMENT_SET_VARIABLES, variables.data());
+    static const std::array<retro_core_option_v2_category, 5> categories{{
+        {"video", "Image", "Couleurs et rendu de l'image."},
+        {"input", "Commandes", "Croix, boutons et capteurs."},
+        {"system", "Système", "Console émulée, boot ROM et BIOS, appliqués au chargement du jeu."},
+        {"cartridge", "Cartouche", "Matériel de la cartouche, quand sa détection se trompe."},
+        {nullptr, nullptr, nullptr},
+    }};
+    ravenemu::libretro::declare_options(option_specs, categories);
 }
 
-const char* option(const char* key) {
-    retro_variable variable{key, nullptr};
-    return env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) ? variable.value : nullptr;
-}
-bool option_is(const char* key, std::string_view value) {
-    const char* current = option(key);
-    return current && value == current;
-}
 // Image and input options: read when a game loads, and again whenever they change.
 void read_live_options() {
 #if defined(RAVENEMU_LIBRETRO_GBC)

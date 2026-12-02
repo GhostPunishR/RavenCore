@@ -14,7 +14,7 @@ set(RAVENEMU_LIBRETRO_EXPORTS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 # callbacks, its messages and the state container of src/common.
 function(ravenemu_libretro_core system engine)
     set(target "ravenemu_${system}_libretro")
-    add_library(${target} SHARED ${ARGN} src/common/frontend.cpp src/common/state_container.cpp)
+    add_library(${target} SHARED ${ARGN} src/common/core_options.cpp src/common/frontend.cpp src/common/state_container.cpp)
     # The project version is the single source for every version string.
     target_compile_definitions(${target} PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
     configure_file(info/${target}.info.in "${CMAKE_CURRENT_BINARY_DIR}/info/${target}.info" @ONLY)
@@ -46,7 +46,7 @@ foreach(system IN ITEMS gbc gba)
     target_compile_definitions(ravenemu_${system}_libretro PRIVATE RAVENEMU_LIBRETRO_${system_upper}=1)
 endforeach()
 # Not yet in the published archives (package.sh): the owner decides when.
-ravenemu_libretro_core(nds nds_raven_core src/nds/nds_libretro.cpp)
+ravenemu_libretro_core(nds nds_raven_core src/nds/nds_libretro.cpp src/nds/options.cpp src/nds/screens.cpp)
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
 # it comes, RavenGBC set to Game Boy Color hardware, a GBA game on RavenGBA.
@@ -69,8 +69,15 @@ if(BUILD_TESTING)
         target_link_libraries(libretro_smoke_${scenario} PRIVATE ${core})
         add_test(NAME libretro_smoke_${scenario} COMMAND libretro_smoke_${scenario})
     endforeach()
+    # RavenNDS screen layouts, without the engine: image and touch area.
+    add_executable(libretro_nds_screens_tests tests/nds_screens_test.cpp src/nds/screens.cpp)
+    target_include_directories(libretro_nds_screens_tests PRIVATE src ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
+    target_compile_features(libretro_nds_screens_tests PRIVATE cxx_std_20)
+    target_compile_options(libretro_nds_screens_tests PRIVATE ${RAVENEMU_WARNING_OPTIONS})
+    add_test(NAME libretro_nds_screens COMMAND libretro_nds_screens_tests)
     # RavenNDS, on a ROM written for the test: image, sound, buttons, touch
-    # screen, cartridge save and states, through the Libretro interface alone.
+    # screen, options, cartridge save and states, through the Libretro
+    # interface alone.
     add_executable(libretro_smoke_nds tests/nds_smoke.cpp)
     target_include_directories(libretro_smoke_nds PRIVATE include ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
     target_compile_definitions(libretro_smoke_nds PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")

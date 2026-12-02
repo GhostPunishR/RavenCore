@@ -17,18 +17,18 @@ void write16(Memory& memory, std::uint32_t address, std::uint32_t value) { store
 
 } // namespace
 
-void Machine::direct_boot() {
+void Machine::direct_boot(const UserSettings& settings) {
     const auto rom = hw.card.rom();
     if (secure_area(rom, header) == SecureArea::encrypted)
         throw CartridgeError("zone sécurisée chiffrée : seules les ROM déchiffrées démarrent sans BIOS");
     hw.cp15.reset();
     arm9.reset();
     arm7.reset();
-    boot_memory();
+    boot_memory(settings);
     boot_processors();
 }
 
-void Machine::boot_memory() {
+void Machine::boot_memory(const UserSettings& settings) {
     auto& memory = hw.memory;
     memory.wram_control = 3;  // les 32 Kio partagés à l'ARM7
     const auto rom = hw.card.rom();
@@ -60,8 +60,8 @@ void Machine::boot_memory() {
     write32(memory, 0x027f'f884U, 6);  // tâche de l'ARM7
     write16(memory, 0x027f'fc40U, 1);  // démarrage normal
     for (std::uint32_t index = 0; index < CartridgeHeader::size; ++index) *memory.main(0x027f'fe00U + index) = rom[index];
-    const auto settings = user_settings_block(UserSettings{});
-    std::copy(settings.begin(), settings.end(), memory.main(0x027f'fc80U));
+    const auto block = user_settings_block(settings);
+    std::copy(block.begin(), block.end(), memory.main(0x027f'fc80U));
     hw.post_boot = {1, 1};
     hw.external_memory = {0x6000U, 0};  // slots à l'ARM9, RAM principale en mode synchrone
     // Le firmware monte le biais du son à 200h (le niveau moyen de GBATEK) :

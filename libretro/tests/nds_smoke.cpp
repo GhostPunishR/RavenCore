@@ -10,9 +10,12 @@
 #include <cstring>
 #include <initializer_list>
 #include <iostream>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /**
@@ -116,6 +119,23 @@ const std::initializer_list<std::uint32_t> arm9_program{
     0xe1d200b2U,  // ldrh r0, [r2, #2]
     0xe20000ffU,  // and r0, r0, #0xff
     0xe12fff1eU,  // bx lr
+};
+
+// ROM de la langue : l'ARM9 affiche la banque A sur l'écran du bas et y
+// recopie sans fin, dans le premier point, le mot de la langue des réglages
+// utilisateur (0x027FFCE4, bits 0-2).
+const std::initializer_list<std::uint32_t> language_arm9_program{
+    0xe3a00301U,  // mov r0, #0x04000000
+    0xe3a01080U,  // mov r1, #0x80
+    0xe5c01240U,  // strb r1, [r0, #0x240]     ; VRAMCNT_A : LCDC
+    0xe3a01802U,  // mov r1, #0x00020000
+    0xe5801000U,  // str r1, [r0]              ; DISPCNT : affichage de la VRAM A
+    0xe59f100cU,  // ldr r1, =0x027ffce4
+    0xe3a0251aU,  // mov r2, #0x06800000
+    0xe1d130b0U,  // 1: ldrh r3, [r1]          ; langue
+    0xe1c230b0U,  // strh r3, [r2]
+    0xeafffffcU,  // b 1b
+    0x027ffce4U,  // .word 0x027ffce4
 };
 
 const std::initializer_list<std::uint32_t> arm7_program{
@@ -294,6 +314,12 @@ std::uint64_t audio_sum = 0;
 std::array<bool, 16> held{};
 struct Pointer { bool pressed; int x, y; };
 Pointer pointer{};
+// Options : celles déclarées, les valeurs choisies, le signal de changement.
+std::vector<std::string> declared_options;
+std::map<std::string, std::string> option_values;
+bool options_changed = false;
+std::optional<unsigned> frontend_language;
+std::optional<retro_game_geometry> new_geometry;
 
 void log_printf(retro_log_level, const char*, ...) {}
 bool environment(unsigned command, void* value) {
@@ -313,6 +339,30 @@ bool environment(unsigned command, void* value) {
         return true;
     case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
         *static_cast<int*>(value) = av_flags;
+        return true;
+    case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+        *static_cast<unsigned*>(value) = 2;
+        return true;
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+        for (const auto* option = static_cast<const retro_core_options_v2*>(value)->definitions; option->key; ++option)
+            declared_options.emplace_back(option->key);
+        return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE: {
+        auto* variable = static_cast<retro_variable*>(value);
+        const auto found = option_values.find(variable->key);
+        if (found == option_values.end()) return false;
+        variable->value = found->second.c_str();
+        return true;
+    }
+    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+        *static_cast<bool*>(value) = std::exchange(options_changed, false);
+        return true;
+    case RETRO_ENVIRONMENT_GET_LANGUAGE:
+        if (!frontend_language) return false;
+        *static_cast<unsigned*>(value) = *frontend_language;
+        return true;
+    case RETRO_ENVIRONMENT_SET_GEOMETRY:
+        new_geometry = *static_cast<const retro_game_geometry*>(value);
         return true;
     default:
         return false;
@@ -372,9 +422,11 @@ void metadata_test() {
           "nom, version et extension de RavenNDS");
     retro_system_av_info av{};
     retro_get_system_av_info(&av);
-    check(av.geometry.base_width == width && av.geometry.base_height == height && av.geometry.max_width == width &&
+    check(av.geometry.base_width == width && av.geometry.base_height == height && av.geometry.max_width == 2 * width &&
               av.geometry.max_height == height && std::abs(av.geometry.aspect_ratio - 2.0f / 3.0f) < 1e-6f,
-          "les deux écrans l'un sous l'autre : 256 × 384");
+          "les deux écrans l'un sous l'autre : 256 × 384, jusqu'à 512 de large côte à côte");
+    const auto declared = [](const char* key) { return std::find(declared_options.begin(), declared_options.end(), key) != declared_options.end(); };
+    check(declared("ravenemu_nds_screen_layout") && declared("ravenemu_nds_language"), "options déclarées : écrans et langue");
     check(std::abs(av.timing.fps - 33'513'982.0 / (355.0 * 6.0 * 263.0)) < 1e-9 &&
               std::abs(av.timing.sample_rate - 33'513'982.0 / 1024.0) < 1e-9,
           "59,83 images par seconde, son à 32 728,5 Hz");
@@ -476,6 +528,66 @@ void touch_test() {
     pointer = {false, pointer_at(100, width), pointer_at(300, height)};
     run(1);
     check(bottom_value(1) == 0x7, "pointeur relâché : crayon levé");
+}
+
+void set_option(const char* key, const char* value) {
+    option_values[key] = value;
+    options_changed = true;
+}
+
+// Côte à côte, en jeu : nouvelle géométrie, le haut à gauche, le bas à droite,
+// et le crayon sur la moitié droite.
+void layout_test() {
+    set_option("ravenemu_nds_screen_layout", "left_right");
+    new_geometry.reset();
+    pointer = {true, pointer_at(256 + 40, 2 * width), pointer_at(30, height / 2)};
+    run(2);
+    check(new_geometry && new_geometry->base_width == 2 * width && new_geometry->base_height == height / 2 &&
+              new_geometry->max_width == 2 * width && std::abs(new_geometry->aspect_ratio - 8.0f / 3.0f) < 1e-6f,
+          "côte à côte : géométrie de 512 × 192 donnée au frontend");
+    check(frame_width == 2 * width && frame_height == height / 2 && frame_pitch == 2 * width * 4, "côte à côte : image de 512 × 192");
+    const auto bottom_at = [](unsigned index) {  // point `index` de l'écran du bas, à droite de chaque ligne
+        const auto pixel = frame.at((index / 256U) * 512U + 256U + index % 256U);
+        return ((pixel >> 19U) & 31U) | (((pixel >> 11U) & 31U) << 5U) | (((pixel >> 3U) & 31U) << 10U);
+    };
+    check((frame[0] & 0xffffffU) == 0xffffffU && (frame[256 + 100] & 0xffffffU) == 0xff0000U, "le haut à gauche, le bas à droite");
+    check(bottom_at(1) == 0x3 && bottom_at(3) == 41U * 16U && bottom_at(2) == 31U * 16U, "crayon posé en (40, 30) de l'écran du bas");
+    pointer = {true, pointer_at(100, 2 * width), pointer_at(30, height / 2)};
+    run(1);
+    check(bottom_at(1) == 0x7, "pointeur sur l'écran du haut, à gauche : crayon levé");
+    pointer = {};
+    set_option("ravenemu_nds_screen_layout", "top_bottom");
+    run(1);
+    check(frame_width == width && frame_height == height && new_geometry->base_height == height, "retour aux écrans l'un sous l'autre");
+}
+
+// Langue de la console : choisie, ou celle du frontend, appliquée à chaque
+// machine neuve (chargement, redémarrage).
+void language_test() {
+    retro_unload_game();
+    auto rom = test_rom(language_arm9_program, {0xeafffffeU});
+    const auto language = [&] {
+        run(2);
+        return bottom_value(0) & 7U;
+    };
+    option_values.clear();
+    frontend_language.reset();
+    check(load(rom) && language() == 2, "sans option ni langue du frontend : français, comme avant");
+    retro_unload_game();
+    frontend_language = RETRO_LANGUAGE_GERMAN;
+    check(load(rom) && language() == 3, "automatique : la langue du frontend, l'allemand");
+    retro_unload_game();
+    frontend_language = RETRO_LANGUAGE_KOREAN;
+    check(load(rom) && language() == 1, "langue du frontend inconnue du DS : l'anglais");
+    set_option("ravenemu_nds_language", "ja");
+    check(language() == 1, "changement en jeu : appliqué au redémarrage seulement");
+    retro_reset();
+    check(language() == 0, "redémarrage : japonais");
+    retro_unload_game();
+    set_option("ravenemu_nds_language", "it");
+    check(load(rom) && language() == 4, "langue choisie : l'italien, quelle que soit celle du frontend");
+    option_values.clear();
+    frontend_language.reset();
 }
 
 std::vector<std::uint8_t> serialize() {
@@ -600,10 +712,12 @@ int main() {
         save_test(file);
         buttons_test();
         touch_test();
+        layout_test();
         state_test();
         reset_test();
         state_before_detection_test(rom);
         provisional_flash_test();
+        language_test();
         retro_deinit();
     } catch (const std::exception& error) {
         std::cerr << "RavenNDS : " << error.what() << '\n';

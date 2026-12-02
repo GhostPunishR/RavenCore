@@ -159,6 +159,22 @@ void direct_boot_test() {
               (main_word(machine, 0x027f'fc9aU) & 0xffffU) == 8,
           "réglages utilisateur générés : version 5, pseudo de 8 lettres");
     check(machine.hw.sound.read(0x104, 0) == 0x200, "biais du son à 200h, comme le laisse le firmware");
+    check((main_word(machine, 0x027f'fce4U) & 7U) == 2, "langue par défaut : français");
+}
+
+// Réglages utilisateur donnés à la machine : dans leur copie en RAM et dans
+// les deux exemplaires de la Flash du firmware, que le jeu peut relire.
+void user_settings_test() {
+    UserSettings settings;
+    settings.language = 1;  // anglais
+    settings.nickname = u"Ana";
+    Machine machine{std::make_shared<const std::vector<std::uint8_t>>(test_rom()), settings};
+    check((main_word(machine, 0x027f'fce4U) & 7U) == 1 && (main_word(machine, 0x027f'fc86U) & 0xffffU) == u'A' &&
+              (main_word(machine, 0x027f'fc9aU) & 0xffffU) == 3,
+          "réglages en RAM : langue et pseudo de l'hôte");
+    const auto firmware = machine.hw.spi.firmware().data();
+    for (const std::size_t area : {0x3fe00U, 0x3ff00U})
+        check((firmware[area + 0x64] & 7U) == 1 && firmware[area + 0x1a] == 3, "réglages dans la Flash du firmware");
 }
 
 // SoundBias (SWI 08h) de l'ARM7 : le biais descend pas à pas, et l'ARM7 reste
@@ -888,6 +904,7 @@ void callback_decompression_test() {
 
 int main() {
     direct_boot_test();
+    user_settings_test();
     sound_bias_test();
     main_memory_display_test();
     rtc_interrupt_test();

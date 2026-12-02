@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/core_options.hpp"
 #include "gameboy/adapter.hpp"
 
 #include <array>
@@ -34,9 +35,8 @@ inline bool opposing_allowed = false;
 // Correction LCD des consoles couleur (video.cpp), choisie par les options.
 inline bool lcd_correction = false;
 
+// Les options de RavenGBC ou de RavenGBA (common/core_options.hpp).
 void declare_options();
-const char* option(const char* key);
-bool option_is(const char* key, std::string_view value);
 void read_live_options();
 void apply_options(ravenemu::Core& machine);
 void update_options();

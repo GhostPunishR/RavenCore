@@ -3,16 +3,16 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <string_view>
+#include <string>
 
 // Réglages utilisateur que le firmware recopie en RAM à 0x027FFC80 (GBATEK,
 // « DS Firmware User Settings »), générés par RavenCore : aucun firmware de
-// Nintendo n'est lu. Le pseudo, la langue et la date de naissance seront
-// réglables par l'hôte ; ce sont ici des valeurs par défaut.
+// Nintendo n'est lu. L'hôte les donne à la machine neuve (Machine) ; ce sont
+// ici les valeurs par défaut.
 namespace ravenemu::nds {
 
 struct UserSettings {
-    std::u16string_view nickname{u"RavenEmu"};
+    std::u16string nickname{u"RavenEmu"};
     unsigned language{2};  // 0 japonais, 1 anglais, 2 français, 3 allemand, 4 italien, 5 espagnol
     unsigned favorite_color{0};
     unsigned birthday_month{1};
