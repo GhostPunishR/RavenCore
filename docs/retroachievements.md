@@ -1,8 +1,8 @@
 # Mémoire RetroAchievements
 
-Les succès lisent la mémoire du jeu aux adresses que fixe rcheevos pour chaque console. RavenCore la rend par `read_achievement_memory()` (API C : `ravenemu_read_achievement_memory()`), que RavenEmu utilise directement. Les cœurs Libretro en déclarent une copie à RetroArch (`RETRO_ENVIRONMENT_SET_MEMORY_MAPS`), dans la même disposition.
+Les succès lisent la mémoire du jeu aux adresses que fixe rcheevos pour chaque console. RavenCore la rend par `read_achievement_memory()` (API C : `ravenemu_read_achievement_memory()`), que RavenEmu utilise directement. RavenGBC et RavenGBA en déclarent une copie à RetroArch (`RETRO_ENVIRONMENT_SET_MEMORY_MAPS`), dans la même disposition. RavenNDS déclare la mémoire même de sa machine ([Nintendo DS](#nintendo-ds-ravennds)).
 
-## Copie Libretro
+## Copie Libretro (RavenGBC et RavenGBA)
 
 RetroArch garde ses pointeurs pendant toute la partie, alors que RavenCore recrée sa machine à chaque reset et à chaque chargement d'état. Le cœur expose donc une copie de l'espace, à adresse fixe, rafraîchie après chaque image (quand les succès sont évalués), après un reset et après un chargement d'état. Une écriture du frontend dans cette copie n'atteint pas le jeu : les codes de triche ne sont pas pris en charge.
 
@@ -50,6 +50,24 @@ Limites :
 - La puce de sauvegarde est exposée telle qu'elle est stockée : SRAM 32 Kio sans miroir, Flash 64 Kio, EEPROM 512 octets ou 8 Kio. D'une Flash de 128 Kio, seule la banque 0 est visible, quelle que soit la banque choisie par le jeu.
 - Coût : 24 µs par image sur un PC (0,7 % d'une image de Pokémon Émeraude).
 
+## Nintendo DS (RavenNDS)
+
+| Adresses | Taille | Contenu |
+| --- | --- | --- |
+| 0x0000000-0x03FFFFF | 4 Mio | RAM principale (0x02000000) |
+| 0x0400000-0x0FFFFFF | | réservé à la RAM supplémentaire de la DSi : rien |
+| 0x1000000-0x1003FFF | 16 Kio | DTCM, déclarée à 0x0E000000 |
+
+Sur la console, le jeu place la DTCM où il veut, par CP15. La table de rcheevos lui donne une adresse fixe, 0x0E000000, où rien d'autre n'est projeté. L'ITCM n'est pas dans la table.
+
+**Pas de copie.** La RAM principale du DS fait 4 Mio : la recopier à chaque image coûterait environ 0,3 ms par image sur un PC. RavenNDS déclare donc la mémoire même de la machine. La RAM principale est aussi `RETRO_MEMORY_SYSTEM_RAM`, pour les frontends qui ne lisent pas la carte.
+
+**Adresses stables.** La machine neuve d'un redémarrage ou d'un état relu reprend les deux tampons de l'ancienne (`Machine::take_memory_of`) : elle y recopie sa propre mémoire, puis les échange avec les siens. Les adresses données à RetroArch restent valables jusqu'au déchargement du jeu.
+
+Conséquences :
+- Coût : rien par image ; une copie de 4 Mio par redémarrage ou état relu, de 0,2 à 0,6 ms sur un PC.
+- Une écriture du frontend dans cette mémoire atteint le jeu.
+
 ## Vérification
 
 - `gbc_raven_core` :
@@ -60,4 +78,9 @@ Limites :
 - `libretro_smoke_gb` et `libretro_smoke_gbc` (RavenGBC, un jeu Game Boy puis la Game Boy Color), `libretro_smoke_gba` :
   - carte déclarée aux adresses de la console, en descripteurs que RetroArch accepte ;
   - copie qui suit chaque image, un changement de banque, un reset et un chargement d'état.
-- Vérifié en local avec `rc_libretro`, le code de rcheevos qui relie un cœur Libretro aux succès dans RetroArch, compilé hors du dépôt. Pas encore essayé en jeu dans RetroArch, ni testé par RetroAchievements.
+- `nds_raven_machine` : la machine qui en remplace une autre garde ses tampons, avec son propre contenu, et joue la même image qu'une machine qui garde les siens.
+- `libretro_smoke_nds` :
+  - carte déclarée au chargement, aux adresses de rcheevos ;
+  - un mot écrit par l'hôte en RAM principale, lu par le jeu ;
+  - après un redémarrage et un état relu : mêmes adresses, mémoire de la machine neuve ou de l'état, écritures de l'hôte toujours lues par le jeu.
+- Vérifié en local avec `rc_libretro`, le code de rcheevos qui relie un cœur Libretro aux succès dans RetroArch, compilé hors du dépôt. Pour RavenNDS, sur Pokémon Perle : les trois régions de la table DS, et, après un redémarrage et un état relu, la mémoire de l'état lue par les pointeurs du début. Pas encore essayé en jeu dans RetroArch, ni testé par RetroAchievements.

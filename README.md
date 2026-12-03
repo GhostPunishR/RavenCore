@@ -141,7 +141,7 @@ Un code refusé affiche sa raison. Les patchs de ROM GBA, le changement de chiff
 
 ### RetroAchievements
 
-RavenGBC et RavenGBA déclarent à RetroArch la mémoire que surveille RetroAchievements : les succès s'activent comme avec les autres cœurs, et RetroArch applique lui-même les règles du mode Hardcore. RetroAchievements n'a pas encore testé RavenCore.
+RavenGBC, RavenGBA et RavenNDS déclarent à RetroArch la mémoire que surveille RetroAchievements : les succès s'activent comme avec les autres cœurs, et RetroArch applique lui-même les règles du mode Hardcore. RetroAchievements n'a pas encore testé RavenCore.
 
 ### Deux joueurs reliés par câble link
 
@@ -172,6 +172,7 @@ RavenNDS, le cœur Libretro du Nintendo DS, est en cours d'écriture : il n'entr
 | Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle |
 | États instantanés | Oui ; un état se relit d'une construction 32 bits à une 64 bits, et inversement |
 | Options | Disposition des écrans et langue de la console, ci-dessous |
+| RetroAchievements | La RAM principale et la DTCM, aux adresses de la table DS de rcheevos ; la RAM principale est aussi la mémoire système (`SYSTEM_RAM`) |
 
 Les options de RavenNDS s'affichent en français, dans les catégories **Image** et **Système** :
 
@@ -180,7 +181,7 @@ Les options de RavenNDS s'affichent en français, dans les catégories **Image**
 | Disposition des écrans | `ravenemu_nds_screen_layout` | `top_bottom` : haut, puis bas (par défaut) ; `left_right` : côte à côte ; `bottom_top` : bas, puis haut ; `top_only`, `bottom_only` : un seul écran. Appliquée en jeu ; le crayon suit l'écran du bas, sans écran tactile quand il n'est pas affiché |
 | Langue de la console | `ravenemu_nds_language` | `auto` (par défaut) : celle du frontend, l'anglais si le DS ne la connaît pas, le français si le frontend ne la donne pas. Ou `fr`, `en`, `de`, `it`, `es`, `ja`. Les jeux en plusieurs langues la suivent ; appliquée au chargement du jeu et au redémarrage |
 
-Pas encore : RetroAchievements, les codes de triche, le micro, le couvercle et la communication sans fil. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
+Pas encore : les codes de triche, le micro, le couvercle et la communication sans fil. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
 
 ## Intégrer dans un projet
 
@@ -242,7 +243,7 @@ ctest --test-dir build --output-on-failure
   - le mode UART et l'adaptateur sans fil ;
   - l'exception d'instruction indéfinie.
 - **Capteurs** : ceux des cartouches GBA suivent les mesures publiées par GBATEK, mais n'ont pas encore été essayés en jeu. Le sens des axes d'inclinaison (GBA et MBC7) et l'échelle du gyroscope restent à confirmer.
-- **RetroAchievements** : les cœurs Libretro exposent une copie de la mémoire du jeu, rafraîchie à chaque image. Elle est vérifiée avec le code de rcheevos qu'utilise RetroArch, mais pas encore en jeu dans RetroArch. Sur Game Boy, les deux fenêtres de ROM suivent la banque choisie par le jeu et les registres d'E/S sont exposés ; restent hors carte la RAM du MBC7 et, pour le MBC2, les bits hauts que relit le CPU. Le détail est dans [docs/retroachievements.md](docs/retroachievements.md). L'intégration de [RavenEmu Android](https://github.com/GhostPunishR/RavenEmu) est distincte.
+- **RetroAchievements** : RavenGBC et RavenGBA exposent une copie de la mémoire du jeu, rafraîchie à chaque image ; RavenNDS, la RAM principale et la DTCM elles-mêmes. Cette mémoire est vérifiée avec le code de rcheevos qu'utilise RetroArch, mais pas encore en jeu dans RetroArch. Sur Game Boy, les deux fenêtres de ROM suivent la banque choisie par le jeu et les registres d'E/S sont exposés ; restent hors carte la RAM du MBC7 et, pour le MBC2, les bits hauts que relit le CPU. Le détail est dans [docs/retroachievements.md](docs/retroachievements.md). L'intégration de [RavenEmu Android](https://github.com/GhostPunishR/RavenEmu) est distincte.
 - **Codes de triche** : décodés d'après Pan Docs et GBATEK, vérifiés avec des codes fabriqués pour les tests, pas encore avec des codes publiés essayés en jeu. Un code GBA de 16 chiffres est reconnu à son déchiffrement : sur des codes Action Replay fabriqués, environ un sur 40 000 est lu à tort comme un code GameShark.
 - **Câble link distant** : deux consoles seulement, prévu pour un réseau local. La console qui cadence un transfert attend un aller-retour réseau : un jeu GBA qui enchaîne les transferts peut ralentir. Essayé entre un téléphone et un PC : un échange Pokémon Émeraude ↔ Saphir va au bout, mais lentement. Détails dans [docs/remote_link.md](docs/remote_link.md).
 - **Nintendo DS** : cœur en aperçu, vérifié par ses propres tests et, en local, sur Pokémon Perle, sans suite de test publique comparable à celles du Game Boy ; l'anticrénelage de la 3D n'est pas émulé, faute de détail dans GBATEK. Ce qui manque encore à RavenNDS est listé dans [Nintendo DS](#nintendo-ds-aperçu).
