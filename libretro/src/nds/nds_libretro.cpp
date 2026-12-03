@@ -8,6 +8,8 @@
 // - Écran tactile : le pointeur du frontend (écran du téléphone ou souris)
 //   sur l'écran du bas.
 // - Horloge : la date et l'heure de l'appareil au chargement du jeu.
+// - RetroAchievements : la RAM principale et la DTCM, aux adresses de la
+//   carte DS de rcheevos (declare_memory_map).
 #include "common/frontend.hpp"
 #include "common/state_container.hpp"
 
@@ -221,6 +223,42 @@ void set_input_descriptors() {
     env_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, const_cast<retro_input_descriptor*>(descriptors.data()));
 }
 
+// La carte mémoire du DS pour RetroAchievements (rcheevos, consoleinfo.c) :
+// la RAM principale à 0x02000000 et la DTCM à 0x0E000000. Cette seconde
+// adresse est une convention de rcheevos : sur la console, le jeu place la
+// DTCM où il veut (CP15). Les deux tampons gardent leur adresse jusqu'au
+// déchargement du jeu : la machine qui en remplace une autre les reprend
+// (Machine::take_memory_of).
+void declare_memory_map(nds::Machine& machine) {
+    const auto ram = machine.main_ram();
+    const auto dtcm = machine.dtcm();
+    std::array<retro_memory_descriptor, 2> descriptors{};
+    descriptors[0].flags = RETRO_MEMDESC_SYSTEM_RAM;
+    descriptors[0].ptr = ram.data();
+    descriptors[0].start = 0x0200'0000;
+    descriptors[0].len = ram.size();
+    descriptors[1].flags = RETRO_MEMDESC_SYSTEM_RAM;
+    descriptors[1].ptr = dtcm.data();
+    descriptors[1].start = 0x0e00'0000;
+    descriptors[1].len = dtcm.size();
+    retro_memory_map map{descriptors.data(), static_cast<unsigned>(descriptors.size())};
+    env_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+}
+// La machine neuve remplace l'ancienne en reprenant ses tampons de mémoire.
+void replace_machine(std::unique_ptr<nds::Machine> machine) {
+    machine->take_memory_of(*game->machine);
+    game->machine = std::move(machine);
+}
+// La mémoire que le frontend lit et écrit : la puce de sauvegarde
+// (SAVE_RAM) et la RAM principale (SYSTEM_RAM), toutes deux à adresse fixe
+// jusqu'au déchargement du jeu.
+std::span<std::uint8_t> memory(unsigned id) {
+    if (!game) return {};
+    if (id == RETRO_MEMORY_SAVE_RAM) return game->save_ram;
+    if (id == RETRO_MEMORY_SYSTEM_RAM) return game->machine->main_ram();
+    return {};
+}
+
 // Le son produit pendant l'image, retiré de la machine même quand le frontend
 // n'en veut pas (avance rapide, run-ahead), sans quoi il s'accumulerait.
 void refresh_audio(bool deliver) {
@@ -248,6 +286,9 @@ void retro_set_environment(retro_environment_t callback) {
     if (!env_cb) return;
     retro_log_callback logging{};
     log_cb = env_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) ? logging.log : nullptr;
+    // La carte mémoire déclarée avec chaque jeu (declare_memory_map).
+    bool achievements = true;
+    env_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
     nds_options::declare();
 }
 void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
@@ -296,6 +337,7 @@ bool retro_load_game(const struct retro_game_info* info) {
             throw std::runtime_error("état instantané trop grand");
         loaded->state_capacity = state_header + state_bytes + save_capacity + state_margin;
         loaded->screens.set_layout(nds_options::screen_layout());
+        declare_memory_map(*loaded->machine);
         game = std::move(loaded);
         set_input_descriptors();
         return true;
@@ -317,7 +359,7 @@ void retro_reset(void) {
     if (!game) return;
     try {
         import_save_ram_once();
-        game->machine = machine_like(*game->machine, game->save_ram);
+        replace_machine(machine_like(*game->machine, game->save_ram));
     } catch (const std::exception& error) {
         log_failure(RETRO_LOG_ERROR, "redémarrage refusé", error.what());
     }
@@ -371,7 +413,7 @@ bool retro_unserialize(const void* data, std::size_t size) {
         import_save_ram_once();
         auto machine = machine_like(*game->machine, game->save_ram);
         machine->load_state(states->front());
-        game->machine = std::move(machine);
+        replace_machine(std::move(machine));
         adopt_restored_chip(game->machine->hw.card.save());
         return true;
     } catch (const std::exception& error) {
@@ -383,12 +425,7 @@ void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned, bool, const char*) {}
 unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
-// Seule la puce de sauvegarde est exposée, en écriture : SAVE_RAM.
-void* retro_get_memory_data(unsigned id) {
-    return game && id == RETRO_MEMORY_SAVE_RAM ? game->save_ram.data() : nullptr;
-}
-std::size_t retro_get_memory_size(unsigned id) {
-    return game && id == RETRO_MEMORY_SAVE_RAM ? game->save_ram.size() : 0;
-}
+void* retro_get_memory_data(unsigned id) { return memory(id).data(); }
+std::size_t retro_get_memory_size(unsigned id) { return memory(id).size(); }
 
 } // extern "C"
