@@ -1,8 +1,8 @@
 #pragma once
 
-#include "gpu/geometry/polygon_ram.hpp"
-#include "gpu/raster/renderer.hpp"
-#include "gpu/vram.hpp"
+#include "ppu/geometry/polygon_ram.hpp"
+#include "ppu/raster/renderer.hpp"
+#include "ppu/vram.hpp"
 
 #include <array>
 #include <cstdint>

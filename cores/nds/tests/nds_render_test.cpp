@@ -1,7 +1,7 @@
-#include "gpu/geometry/polygon_ram.hpp"
-#include "gpu/raster/exact_division.hpp"
-#include "gpu/raster/rasterizer.hpp"
-#include "gpu/raster/renderer.hpp"
+#include "ppu/geometry/polygon_ram.hpp"
+#include "ppu/raster/exact_division.hpp"
+#include "ppu/raster/rasterizer.hpp"
+#include "ppu/raster/renderer.hpp"
 
 #include "check.hpp"
 

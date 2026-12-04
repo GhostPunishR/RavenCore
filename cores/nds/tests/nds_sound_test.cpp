@@ -1,5 +1,5 @@
-#include "sound/adpcm.hpp"
-#include "sound/sound.hpp"
+#include "apu/adpcm.hpp"
+#include "apu/sound.hpp"
 
 #include "check.hpp"
 

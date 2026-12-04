@@ -1,8 +1,8 @@
-#include "gpu/geometry/polygon_ram.hpp"
-#include "gpu/raster/renderer.hpp"
-#include "gpu/raster/texture_blend.hpp"
-#include "gpu/raster/texture_sampler.hpp"
-#include "gpu/vram.hpp"
+#include "ppu/geometry/polygon_ram.hpp"
+#include "ppu/raster/renderer.hpp"
+#include "ppu/raster/texture_blend.hpp"
+#include "ppu/raster/texture_sampler.hpp"
+#include "ppu/vram.hpp"
 
 #include "check.hpp"
 

@@ -1,4 +1,4 @@
-#include "gpu/raster/fog.hpp"
+#include "ppu/raster/fog.hpp"
 #include "render_scene.hpp"
 
 #include "check.hpp"
