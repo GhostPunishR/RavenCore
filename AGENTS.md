@@ -5,6 +5,15 @@
 > du cœur GB/GBC sont dans [CONTRIBUTING.md](CONTRIBUTING.md) ; les tests et
 > leurs mesures dans [cores/gbc/tests/README.md](cores/gbc/tests/README.md).
 
+## Mêmes noms de dossiers dans tous les cœurs
+
+Un composant qui existe dans plusieurs cœurs porte le même nom de dossier
+dans chacun (`interrupts/`, `timers/`, `dma/`, `ppu/`, `apu/`,
+`cartridge/`…), au pluriel pour une famille de composants. Avant de créer un
+dossier, reprendre son nom dans la table « Mêmes noms de dossiers dans tous
+les cœurs » de [CONTRIBUTING.md](CONTRIBUTING.md) ; un dossier nouveau s'y
+ajoute.
+
 ## Refactoriser quand le code devient trop long
 
 Avant d'ajouter du code à un fichier source de plus de **800 lignes**, à un

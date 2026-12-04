@@ -287,7 +287,7 @@ Le dossier `cores/nds/` suivrait les règles du dépôt : un dossier par composa
 | `dma/` | `dma_channel.hpp`, `dma_controller.hpp` |
 | `ppu/` | `lcd_timing.hpp`, `display_capture.hpp`, `engine2d/` (fonds, objets, fenêtres, effets), `geometry/` (FIFO, matrices, éclairage, découpage), `raster/` (rasterisation, textures, effets d'image) |
 | `apu/` | `sound_channel.hpp`, `adpcm.hpp`, `sound.hpp` (registres et mixeur), `capture_unit.hpp` |
-| `cartridge/` | `header.hpp`, `protocol.hpp`, `save/` (`eeprom.hpp`, `flash.hpp`, `save_detector.hpp`) |
+| `cartridge/` | `header.hpp`, `game_card.hpp` (bus de la carte), `save_memory.hpp` (puces de sauvegarde) |
 | `spi/`, `rtc/`, `wifi/` | `firmware.hpp` (généré), `touchscreen.hpp`, `power_management.hpp` ; horloge ; puce Wi-Fi muette |
 | `bios/` | `bios9.hpp`, `bios7.hpp` (HLE), en réutilisant la décompression partagée |
 

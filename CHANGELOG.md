@@ -434,6 +434,12 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Modifié
 
+- **Mêmes noms de dossiers dans les trois cœurs**, sans changement de comportement. Un composant présent dans plusieurs cœurs porte désormais le même nom de dossier dans chacun :
+  - GB/GBC : `interrupt/` et `timer/` deviennent `interrupts/` et `timers/` ; le DMA de l'OAM et le HDMA passent de `memory/` à `dma/` ;
+  - GBA : les puces de sauvegarde passent de `save/` à `cartridge/` ;
+  - DS : `sound/` et `gpu/` deviennent `apu/` et `ppu/`.
+
+  Les fichiers gardent leur nom. La règle et la table des noms sont dans CONTRIBUTING.md et AGENTS.md. En Release, les bibliothèques construites sont identiques octet pour octet avant et après.
 - **Options Libretro communes aux trois cœurs** (`libretro/src/common/core_options`), sans changement de comportement : la déclaration des options (v2 par catégories, ou liste simple pour un frontend plus ancien) quitte l'adaptateur de RavenGBC et RavenGBA, et RavenNDS s'en sert aussi. Les 64 scénarios du harnais d'équivalence (options v2 et anciennes, ROM de test GB, GBC et GBA, Pokémon Perle en local) donnent les mêmes empreintes avant et après.
 - **Frontières internes, sans changement de comportement** :
   - `Bus7` du DS n'inclut plus `Bus9` : les deux types de fonctions de rappel passent dans `memory/bus_hooks.hpp` ;

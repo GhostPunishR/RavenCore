@@ -42,6 +42,30 @@ Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/RE
 
 Conservez la séparation entre la logique matérielle et les frontends. Les dossiers `cores/` ne doivent pas dépendre d'Android, de JNI ou de RetroArch.
 
+### Mêmes noms de dossiers dans tous les cœurs
+
+Un composant matériel porte le même nom de dossier dans chaque cœur, même quand la documentation de sa console l'appelle autrement : le son du DS est dans `apu/`, ses moteurs 2D et sa 3D dans `ppu/`. Les noms sont en minuscules, au pluriel pour une famille de composants (`interrupts/`, `timers/`), même quand une console n'en a qu'un.
+
+Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui existe déjà dans un autre cœur prend le nom qu'il y porte ; un dossier vraiment nouveau s'ajoute à la table.
+
+| Dossier | Composant | GB/GBC | GBA | DS |
+| --- | --- | :-: | :-: | :-: |
+| `cpu/` | processeurs | ✓ | ✓ | ✓ |
+| `memory/` | bus et mémoire | ✓ | ✓ | ✓ |
+| `dma/` | DMA | ✓ | ✓ | ✓ |
+| `interrupts/` | interruptions | ✓ | ✓ | ✓ |
+| `timers/` | timers | ✓ | ✓ | ✓ |
+| `ppu/` | image : 2D, et 3D du DS | ✓ | ✓ | ✓ |
+| `apu/` | son | ✓ | ✓ | ✓ |
+| `cartridge/` | cartouche, avec ses puces de sauvegarde et son horloge | ✓ | ✓ | ✓ |
+| `input/` | boutons | ✓ | ✓ | ✓ |
+| `machine/` | assemblage de la console, boucle d'image | ✓ | ✓ | ✓ |
+| `serial/` | port série, câble link | ✓ | ✓ | |
+| `bios/` | BIOS émulé (HLE) | | ✓ | ✓ |
+| `support/` | petits outils (bits) | ✓ | ✓ | |
+
+Dossiers propres à un cœur : `boot/` (ROM de démarrage), `infrared/` et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `state/` (états instantanés) du DS.
+
 ### Cœur GB/GBC : un fichier par composant
 
 Le cœur GB/GBC est fait d'en-têtes, un dossier par composant matériel de `cores/gbc/src/` (`cpu/`, `ppu/`, `apu/`, `memory/`, `dma/`, `timers/`, `cartridge/`…). Un composant qui en regroupe plusieurs a un fichier pour chacun :
