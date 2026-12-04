@@ -121,7 +121,12 @@ private:
     void direct_boot(const UserSettings& settings);
     void boot_memory(const UserSettings& settings);
     void boot_processors();
-    bool sleeping() noexcept;
+    // Veille : l'ARM7 se réveille dès que IE ET IF n'est plus nul (run_arm7).
+    // Défini ici pour être mis en ligne : run_until le teste à chaque tranche.
+    bool sleeping() noexcept {
+        if (hw.asleep && hw.irq7.pending()) hw.asleep = false;
+        return hw.asleep;
+    }
     void sleep_for(Cycles duration);
     void run_arm9(Cycles end);
     void run_arm7(Cycles end);

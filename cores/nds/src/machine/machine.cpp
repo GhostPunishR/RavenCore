@@ -39,12 +39,6 @@ void Machine::take_memory_of(Machine& previous) noexcept {
     hw.cp15.take_dtcm_of(previous.hw.cp15);
 }
 
-// Veille : l'ARM7 se réveille dès que IE ET IF n'est plus nul (run_arm7).
-bool Machine::sleeping() noexcept {
-    if (hw.asleep && hw.irq7.pending()) hw.asleep = false;
-    return hw.asleep;
-}
-
 void Machine::run_until(Cycles target) {
     while (hw.now < target && !sleeping()) {
         const auto end = std::min({target, hw.scheduler.next(), hw.now + max_slice});
