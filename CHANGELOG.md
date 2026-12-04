@@ -421,6 +421,16 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - `libretro_nds_screens` (nouveau) : image et zone tactile des cinq dispositions ;
   - `libretro_smoke_nds` : options déclarées, passage côte à côte en jeu, langue d'une ROM qui l'affiche ; carte mémoire de RetroAchievements, `SYSTEM_RAM`, écritures de l'hôte lues par le jeu, adresses et contenu au redémarrage et à l'état relu ;
   - `nds_raven_machine` : réglages utilisateur en RAM et dans la Flash du firmware ; une machine qui en remplace une autre garde ses tampons de mémoire.
+- **RavenNDS : le couvercle.** L2 ferme ou ouvre le couvercle, à chaque appui, avec un message à l'écran ; R2 reste libre pour le micro. Fermé, les écrans sont noirs et le crayon ignoré. Le couvercle suit la machine : un état relu le remet comme il y était, un redémarrage l'ouvre.
+- **Cœur NDS : la veille** (GBATEK, « HALTCNT », « BIOS Halt Functions »). `HALTCNT` en mode 3, `Sleep` (SWI 07h) et `CustomHalt` (SWI 1Fh, C0h) de l'ARM7 arrêtent toute la machine : les deux CPU, les écrans, les timers et le son. Avant, la veille comptait comme un Halt de l'ARM7, et l'ARM9 continuait de tourner. Pokémon Perle, couvercle fermé plus de 20 images, renvoyait alors l'ARM7 en veille dès son réveil, et ne se réveillait jamais.
+  - **Réveil** : quand IE ET IF de l'ARM7 n'est plus nul, comme pour Halt. Les causes possibles en veille sont le couvercle ouvert (IRQ 22), un bouton choisi par KEYCNT (IRQ 12) et l'interruption de l'horloge (IRQ 7).
+  - **Pour l'hôte**, une image de veille dure toujours une image : `run_frame` rend une image de silence et garde la dernière image (`Machine::asleep`, `Machine::lid_closed`).
+  - **L'horloge temps réel continue**, de changement en changement : une impulsion de début de minute de 7,9 ms, plus courte qu'une image, lève aussi l'IRQ 7.
+  - `CustomHalt` écrit désormais son paramètre dans HALTCNT : 80h, Halt ; C0h, veille ; 00h, rien. 40h, le mode GBA, n'est pas modélisé.
+  - En local, sur Pokémon Perle, depuis trois états réels : réveil après 5 à 600 images de couvercle fermé, rétroéclairage et haut-parleurs rallumés, le jeu reprend. 600 images de veille avancent l'horloge de 10 secondes. Sans couvercle fermé, mêmes images, même son et mêmes états qu'avant, sur 4 000 images depuis le démarrage et 600 depuis trois états réels.
+- Tests :
+  - `nds_raven_sleep` (nouveau) : `Sleep`, `HALTCNT` et `CustomHalt` ; rien n'avance en veille ; une image de silence ; réveil par le couvercle, par le clavier selon KEYCNT et par l'impulsion de l'horloge ; réveil immédiat si IE ET IF n'est pas nul, que le jeu se rendorme ou non ; entrée en veille au milieu d'une image, dont le reste passe en veille ; état pris en veille, relu dans les deux dispositions et suivi du même réveil ;
+  - `libretro_smoke_nds` : L2 et son message, écrans noirs, crayon ignoré, couvercle tenu par un état relu, ouvert par un redémarrage ; un jeu en veille, écrans noirs et silence, réveillé par le couvercle.
 
 ### Modifié
 
@@ -477,6 +487,8 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **Son NDS : la rampe de `SoundBias` ne donne plus un signal continu.** La sortie retirait 200h, quel que soit le biais. Les jeux baissent le biais à 0 avant la veille ; c'est le cas de Pokémon Perle quand le couvercle se ferme. La sortie tombait alors à -32768 et y restait. Elle retire désormais le biais lui-même, comme une sortie couplée en alternatif : la rampe ne s'entend plus. Au biais habituel de 200h, rien ne change. À 0, la moitié négative du signal est écrêtée.
+  - Test : `nds_raven_sound`, sortie aux biais 0, 200h, 380h et 3FFh, bornée à -200h..1FFh, et rampe muette.
 - **Câble distant : un transfert en attente n'est plus oublié au changement de machine.** Un octet (GB/GBC) ou un transfert (GBA) du partenaire peut attendre que cette console atteigne son cycle. Si la machine changeait à ce moment (état relu, redémarrage, ROM chargée, câble retiré), il était oublié sans réponse. Le partenaire, qui attend chaque réponse en temps réel, restait alors bloqué jusqu'au débranchement. Il reçoit maintenant sa réponse sur-le-champ, comme d'une console sans câble : 0xFF en GB/GBC, les lignes au repos en GBA.
 - **Libretro sur macOS : seuls les 25 points d'entrée sortent des cœurs.** Sur Linux et Android, un script de version ne laissait sortir que `retro_*`. ld64 n'avait pas cette règle : les symboles C++ des moteurs sortaient donc des `.dylib` et pouvaient entrer en conflit avec un autre cœur du même frontend. L'édition de liens limite désormais les exports à `_retro_*`. La CI macOS vérifie les deux architectures de chaque bibliothèque, et la CI Linux le compte de 25.
 - **États GB/GBC : l'avance du câble distant survit à un état relu.** Entre deux images, la console peut jouer une partie de l'image suivante pour qu'un octet du partenaire n'attende pas. Cette avance manquait à l'état : relu, il faisait jouer l'image suivante en entier au lieu du reste. La cadence des images se décalait alors une fois, jusqu'à une image entière. L'état la garde désormais (voir « Compatibilité des états instantanés »).
@@ -510,6 +522,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 ### Compatibilité des états instantanés
 
 - Premier format des états NDS (version 1). Le format GBA ne change pas.
+- **NDS, version 2**, seulement pour un état pris pendant la veille : la version 1, suivie d'un octet de veille. Tout autre état garde la version 1, que les versions précédentes relisent. Les deux versions se relisent, dans leurs deux dispositions.
 - **GB/GBC, format 13**, seulement pour un état pris pendant que le câble distant joue d'avance l'image suivante. Le format ajoute cette avance, en cycles. Tout autre état garde le format 12, que les versions précédentes lisent. Les formats 10 à 13 se relisent tous.
 - **Les deux dispositions de la version 1 sont gardées.** Les six index des files (FIFO de l'IPC, affichage depuis la RAM principale) prennent la taille de `size_t` : 8 octets sur une construction 64 bits, 4 sur une construction 32 bits (`armeabi-v7a`), soit 24 octets de moins. Chaque construction écrit sa disposition et relit les deux : la sienne d'abord, puis l'autre. Les états déjà écrits restent lisibles.
 - Un état NDS incohérent (voir « Corrigé ») est désormais refusé. Les états réels de Pokémon Perle, rechargés 109 fois en 4 000 images à des instants décalés, ne le sont jamais.
