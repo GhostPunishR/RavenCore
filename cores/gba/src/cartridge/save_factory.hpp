@@ -1,8 +1,8 @@
 #pragma once
 
-#include "save/sram.hpp"
-#include "save/flash.hpp"
-#include "save/eeprom.hpp"
+#include "cartridge/sram.hpp"
+#include "cartridge/flash.hpp"
+#include "cartridge/eeprom.hpp"
 
 namespace ravenemu::gba {
 

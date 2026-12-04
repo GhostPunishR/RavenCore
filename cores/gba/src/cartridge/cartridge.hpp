@@ -1,7 +1,7 @@
 #pragma once
 
 #include "cartridge/gpio.hpp"
-#include "save/save_factory.hpp"
+#include "cartridge/save_factory.hpp"
 
 namespace ravenemu::gba {
 

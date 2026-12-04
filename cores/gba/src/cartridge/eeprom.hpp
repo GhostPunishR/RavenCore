@@ -1,6 +1,6 @@
 #pragma once
 
-#include "save/save_memory.hpp"
+#include "cartridge/save_memory.hpp"
 
 namespace ravenemu::gba {
 
