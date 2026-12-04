@@ -33,6 +33,8 @@ public:
     // `frame` : l'écran du haut, puis celui du bas, en lignes de 256 points.
     // L'image rendue reste valable jusqu'à l'appel suivant.
     [[nodiscard]] ScreenImage compose(const std::vector<std::uint32_t>& frame);
+    // Les écrans éteints : une image noire, à la taille de la disposition.
+    [[nodiscard]] ScreenImage blank();
     // Point de l'écran du bas sous le pointeur (coordonnées du frontend, de
     // -0x7FFF à 0x7FFF sur l'image) ; rien s'il est ailleurs.
     [[nodiscard]] std::optional<TouchPoint> touch_point(int pointer_x, int pointer_y) const noexcept;

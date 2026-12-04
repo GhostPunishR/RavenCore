@@ -7,6 +7,7 @@
 //   directions opposées ne s'appuient pas ensemble, comme sur la console.
 // - Écran tactile : le pointeur du frontend (écran du téléphone ou souris)
 //   sur l'écran du bas.
+// - Couvercle : L2 le ferme ou l'ouvre, à chaque appui (read_lid).
 // - Horloge : la date et l'heure de l'appareil au chargement du jeu.
 // - RetroAchievements : la RAM principale et la DTCM, aux adresses de la
 //   carte DS de rcheevos (declare_memory_map).
@@ -72,6 +73,7 @@ struct Game {
     std::size_t state_capacity = 0;
     bool run_error_logged = false;
     Screens screens;
+    bool lid_button = false;  // L2 tenu à l'image précédente
 };
 std::unique_ptr<Game> game;
 
@@ -159,9 +161,10 @@ constexpr std::array<Key, 12> keys{{
     {RETRO_DEVICE_ID_JOYPAD_R, nds::Button::r},
 }};
 
-// Crayon posé là où le pointeur appuie, s'il est sur l'écran du bas.
+// Crayon posé là où le pointeur appuie, s'il est sur l'écran du bas et que
+// le couvercle est ouvert.
 void read_touch(nds::Machine& machine) {
-    if (input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) == 0) {
+    if (machine.lid_closed() || input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) == 0) {
         machine.set_touch(false);
         return;
     }
@@ -190,8 +193,21 @@ void update_layout() {
     auto shape = geometry(game->screens);
     env_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &shape);
 }
+// L2 ferme ou ouvre le couvercle à chaque appui (R2 reste libre pour le
+// micro). Le couvercle suit la machine : un état relu ou un redémarrage le
+// remet tel qu'il y est. L'ouverture réveille le jeu qui dort (IRQ 22).
+void read_lid(nds::Machine& machine) {
+    const auto held = input_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2) != 0;
+    if (held && !game->lid_button) {
+        const auto closed = !machine.lid_closed();
+        machine.set_lid_closed(closed);
+        show_message(closed ? "Couvercle fermé (L2 pour l'ouvrir)" : "Couvercle ouvert");
+    }
+    game->lid_button = held;
+}
 void read_input(nds::Machine& machine) {
     if (!input_cb) return;
+    read_lid(machine);
     std::array<bool, keys.size()> held{};
     for (std::size_t index = 0; index < keys.size(); ++index)
         held[index] = input_cb(0, RETRO_DEVICE_JOYPAD, 0, keys[index].id) != 0;
@@ -202,7 +218,7 @@ void read_input(nds::Machine& machine) {
     read_touch(machine);
 }
 void set_input_descriptors() {
-    static const std::array<retro_input_descriptor, 16> descriptors{{
+    static const std::array<retro_input_descriptor, 17> descriptors{{
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down"},
@@ -215,6 +231,7 @@ void set_input_descriptors() {
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "L"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "R"},
+        {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Close/Open Lid"},
         {0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X, "Touch X"},
         {0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y, "Touch Y"},
         {0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED, "Touch"},
@@ -376,7 +393,9 @@ void retro_run(void) {
         update_save_ram();
         const int av = wanted_av();
         if (video_cb) {
-            const auto image = game->screens.compose(machine.frame());
+            // Couvercle fermé, ou console en veille : les écrans sont éteints.
+            const auto dark = machine.lid_closed() || machine.asleep();
+            const auto image = dark ? game->screens.blank() : game->screens.compose(machine.frame());
             video_cb(image.pixels, image.width, image.height, image.width * sizeof(std::uint32_t));
         }
         refresh_audio((av & RETRO_AV_ENABLE_AUDIO) != 0);
