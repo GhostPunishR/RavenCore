@@ -86,9 +86,7 @@ void Bus7::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
     case 0x214: hw.irq7.write(offset, value, mask); break;
     case 0x300:
         hw.post_boot[1] = merge(hw.post_boot[1], value, mask & 1U);
-        // HALTCNT (0x04000301), bits 6-7 : 2 = Halt, 3 = veille (comptée
-        // comme Halt), 1 = mode GBA (non modélisé).
-        if ((mask & 0xff00U) != 0 && ((value >> 15U) & 1U) != 0) hw.arm7_halted = true;
+        if ((mask & 0xff00U) != 0) hw.power_down((value >> 8U) & 0xffU);  // HALTCNT (0x04000301)
         break;
     case 0x304: hw.power_control7 = merge(hw.power_control7, value, mask & 3U); break;
     default: break;

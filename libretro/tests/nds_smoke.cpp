@@ -265,6 +265,15 @@ const std::initializer_list<std::uint32_t> flash_arm9_program{
     0xe12fff1eU,  // bx lr
 };
 
+// ARM7 qui dort (SWI Sleep), réveillé par le couvercle.
+const std::initializer_list<std::uint32_t> sleeping_arm7_program{
+    0xe3a02301U,  // mov r2, #0x04000000
+    0xe3a03501U,  // mov r3, #0x400000
+    0xe5823210U,  // str r3, [r2, #0x210]      ; IE : couvercle (IRQ 22)
+    0xef070000U,  // swi #0x070000             ; Sleep
+    0xeafffffeU,  // b .
+};
+
 void put32(std::vector<std::uint8_t>& rom, std::size_t at, std::uint32_t value) {
     for (unsigned byte = 0; byte < 4; ++byte) rom[at + byte] = static_cast<std::uint8_t>(value >> (8U * byte));
 }
@@ -747,6 +756,72 @@ void achievements_test() {
     check(!retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0, "jeu retiré : plus de RAM");
 }
 
+// Le couvercle : L2 le ferme ou l'ouvre, à chaque appui. Fermé, les écrans
+// sont noirs et le crayon ignoré : l'ARM7 de la ROM, qui range la position du
+// crayon à 02200000h tant qu'il est posé, n'y écrit rien. Un état relu le
+// remet comme il y était ; un redémarrage l'ouvre. Un jeu qui dort a aussi
+// les écrans noirs, et se tait.
+bool dark() {
+    return frame.size() == std::size_t{width} * height &&
+           std::all_of(frame.begin(), frame.end(), [](std::uint32_t pixel) { return (pixel & 0xff'ffffU) == 0; });
+}
+void press_lid_button() {
+    held[RETRO_DEVICE_ID_JOYPAD_L2] = true;
+    run(1);
+    held[RETRO_DEVICE_ID_JOYPAD_L2] = false;
+    run(1);
+}
+void lid_test() {
+    auto rom = test_rom();
+    check(load(rom), "jeu chargé");
+    auto* ram = static_cast<std::uint8_t*>(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+    run(2);
+    check(!dark() && bottom_value(1) == 0x7, "couvercle ouvert : les écrans, la charnière ouverte");
+    last_message.clear();
+    held[RETRO_DEVICE_ID_JOYPAD_L2] = true;
+    run(1);
+    check(dark() && last_message == "Couvercle fermé (L2 pour l'ouvrir)", "L2 : couvercle fermé, écrans noirs, message");
+    last_message.clear();
+    run(2);
+    check(dark() && last_message.empty(), "L2 tenu : le couvercle reste fermé");
+    held[RETRO_DEVICE_ID_JOYPAD_L2] = false;
+    std::fill_n(ram + 0x20'0000, 4, std::uint8_t{0});
+    pointer = {true, pointer_at(30, width), pointer_at(192 + 40, height)};
+    run(2);
+    check(dark() && std::all_of(ram + 0x20'0000, ram + 0x20'0004, [](std::uint8_t byte) { return byte == 0; }),
+          "couvercle fermé : le crayon est ignoré");
+    const auto closed = serialize();
+    press_lid_button();
+    check(last_message == "Couvercle ouvert" && !dark() && bottom_value(1) == 0x3 && bottom_value(3) == 31U * 16U &&
+              bottom_value(2) == 41U * 16U,
+          "L2 de nouveau : couvercle ouvert, message, les écrans et le crayon posé");
+    pointer = {};
+    check(retro_unserialize(closed.data(), closed.size()), "état pris couvercle fermé : relu");
+    run(1);
+    check(dark(), "état relu : le couvercle est fermé comme dans l'état");
+    press_lid_button();
+    check(!dark() && bottom_value(1) == 0x7, "L2 : ouvert, crayon levé");
+    press_lid_button();
+    check(dark(), "L2 : fermé");
+    retro_reset();
+    run(2);
+    check(!dark(), "redémarrage : la console neuve a le couvercle ouvert");
+    retro_unload_game();
+
+    auto sleeping = test_rom(arm9_program, sleeping_arm7_program);
+    check(load(sleeping), "jeu qui dort chargé");
+    run(1);
+    audio_frames = 0;
+    audio_sum = 0;
+    run(1);
+    check(dark() && audio_frames == 547 && audio_sum == 0, "jeu en veille, couvercle ouvert : écrans noirs, une image de silence");
+    press_lid_button();
+    check(dark(), "couvercle fermé : toujours en veille");
+    press_lid_button();
+    check(!dark() && bottom_value(0) == 0x3ff, "couvercle rouvert : IRQ 22, le jeu se réveille");
+    retro_unload_game();
+}
+
 } // namespace
 
 int main() {
@@ -765,10 +840,11 @@ int main() {
             return std::any_of(descriptors.begin(), descriptors.end(),
                                [&](const retro_input_descriptor& d) { return d.device == device && d.id == id; });
         };
-        check(descriptors.size() == 15 && described(RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ID_JOYPAD_X) &&
+        check(descriptors.size() == 16 && described(RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ID_JOYPAD_X) &&
                   described(RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ID_JOYPAD_Y) &&
+                  described(RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ID_JOYPAD_L2) &&
                   described(RETRO_DEVICE_POINTER, RETRO_DEVICE_ID_POINTER_PRESSED),
-              "douze boutons et le pointeur décrits");
+              "douze boutons, le couvercle et le pointeur décrits");
         video_and_audio_test();
         save_test(file);
         buttons_test();
@@ -780,6 +856,7 @@ int main() {
         provisional_flash_test();
         language_test();
         achievements_test();
+        lid_test();
         retro_deinit();
     } catch (const std::exception& error) {
         std::cerr << "RavenNDS : " << error.what() << '\n';

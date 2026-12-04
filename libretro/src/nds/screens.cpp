@@ -54,6 +54,11 @@ ScreenImage Screens::compose(const std::vector<std::uint32_t>& frame) {
     return {buffer_.data(), width(), height()};
 }
 
+ScreenImage Screens::blank() {
+    buffer_.assign(std::size_t{width()} * height(), 0xff00'0000U);
+    return {buffer_.data(), width(), height()};
+}
+
 std::optional<TouchPoint> Screens::touch_point(int pointer_x, int pointer_y) const noexcept {
     const auto x = pointer_axis(pointer_x, width());
     const auto y = pointer_axis(pointer_y, height());

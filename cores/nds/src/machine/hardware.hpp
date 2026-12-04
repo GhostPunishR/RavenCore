@@ -105,6 +105,18 @@ struct Hardware {
     Cycles arm7_cycles{};
     bool arm9_halted{};
     bool arm7_halted{};
+    // Veille (HALTCNT mode 3) : toute la machine s'arrête jusqu'à ce que IE
+    // ET IF de l'ARM7 ne soit plus nul. Hors de `serialize` : la machine ne
+    // l'écrit que dans la version 2 de l'état (machine_state.cpp).
+    bool asleep{};
+
+    // HALTCNT (0x04000301, ARM7), bits 6-7 : 2 = Halt, 3 = veille ; 0 ne fait
+    // rien, et 1 (mode GBA) n'est pas modélisé.
+    void power_down(std::uint32_t haltcnt) noexcept {
+        const auto mode = (haltcnt >> 6U) & 3U;
+        if (mode >= 2) arm7_halted = true;
+        if (mode == 3) asleep = true;
+    }
 
     [[nodiscard]] Cycles arm9_time() const noexcept { return arm9_cycles >> 1U; }
     [[nodiscard]] Cycles arm7_time() const noexcept { return arm7_cycles; }

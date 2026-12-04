@@ -55,6 +55,12 @@ if(BUILD_TESTING)
     target_link_libraries(nds_raven_machine_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_machine COMMAND nds_raven_machine_tests)
 
+    # Veille : HALTCNT, Sleep et CustomHalt, réveil, horloge, état.
+    add_executable(nds_raven_sleep_tests tests/nds_sleep_test.cpp)
+    target_include_directories(nds_raven_sleep_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_sleep_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_sleep COMMAND nds_raven_sleep_tests)
+
     # Horloge temps réel, pilotée bit par bit.
     add_executable(nds_raven_rtc_tests tests/nds_rtc_test.cpp)
     target_include_directories(nds_raven_rtc_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)

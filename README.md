@@ -168,6 +168,7 @@ RavenNDS, le cœur Libretro du Nintendo DS, est en cours d'écriture : il n'entr
 | Image | Les deux écrans l'un sous l'autre, 256 × 384 ; ou, selon l'option, côte à côte (512 × 192), inversés, ou un seul écran |
 | Son | Stéréo, 32 728,5 Hz |
 | Commandes | La croix, A, B, X, Y, L, R, Start et Select ; l'écran tactile par le pointeur de RetroArch (écran du téléphone ou souris), sur l'écran du bas |
+| Couvercle | L2 le ferme ou l'ouvre, à chaque appui, avec un message à l'écran. Fermé, les écrans sont noirs et le crayon ignoré. Le jeu qui se met alors en veille, comme Pokémon Perle, s'arrête et se tait ; l'horloge continue, et il se réveille à l'ouverture. Un état instantané garde le couvercle et la veille |
 | Horloge | La date et l'heure de l'appareil au lancement du jeu |
 | Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle |
 | États instantanés | Oui ; un état se relit d'une construction 32 bits à une 64 bits, et inversement |
@@ -181,7 +182,7 @@ Les options de RavenNDS s'affichent en français, dans les catégories **Image**
 | Disposition des écrans | `ravenemu_nds_screen_layout` | `top_bottom` : haut, puis bas (par défaut) ; `left_right` : côte à côte ; `bottom_top` : bas, puis haut ; `top_only`, `bottom_only` : un seul écran. Appliquée en jeu ; le crayon suit l'écran du bas, sans écran tactile quand il n'est pas affiché |
 | Langue de la console | `ravenemu_nds_language` | `auto` (par défaut) : celle du frontend, l'anglais si le DS ne la connaît pas, le français si le frontend ne la donne pas. Ou `fr`, `en`, `de`, `it`, `es`, `ja`. Les jeux en plusieurs langues la suivent ; appliquée au chargement du jeu et au redémarrage |
 
-Pas encore : les codes de triche, le micro, le couvercle et la communication sans fil. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
+Pas encore : les codes de triche, le micro et la communication sans fil. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
 
 ## Intégrer dans un projet
 

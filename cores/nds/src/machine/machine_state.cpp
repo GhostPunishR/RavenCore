@@ -14,13 +14,18 @@ namespace {
 
 constexpr std::uint32_t magic = 0x52564e53U;  // « RVNS »
 constexpr std::uint16_t version = 1;
+// Version 2 : la version 1, puis la veille. Écrite seulement quand la console
+// dort : les autres états restent ceux de la version 1, que les versions
+// précédentes de RavenCore relisent.
+constexpr std::uint16_t asleep_version = 2;
 constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
 
 } // namespace
 
 template <class Archive>
-void Machine::serialize(Archive& archive) {
+void Machine::serialize(Archive& archive, std::uint16_t format) {
     archive(hw, bus9, bus7, arm9, arm7, bios9, bios7);
+    if (format == asleep_version) archive(hw.asleep);
 }
 
 const std::array<std::uint8_t, 32>& Machine::rom_hash() const {
@@ -38,17 +43,18 @@ std::vector<std::uint8_t> Machine::save_state() const { return save_state(state:
 
 std::vector<std::uint8_t> Machine::save_state(unsigned index_bytes) const {
     ravenemu::detail::BinaryWriter out(6U << 20U);
+    const auto format = hw.asleep ? asleep_version : version;
     out.u32(magic);
-    out.u16(version);
+    out.u16(format);
     out.u8(console);
     out.raw(rom_hash());
     state::Writer writer{out, index_bytes};
     // La même fonction sert à lire : l'écriture ne change rien à la machine.
-    const_cast<Machine&>(*this).serialize(writer);
+    const_cast<Machine&>(*this).serialize(writer, format);
     return std::move(out).take();
 }
 
-// La version 1 a deux dispositions (state_archive.hpp, `index`) : celle de
+// Chaque version a deux dispositions (state_archive.hpp, `index`) : celle de
 // cette plateforme d'abord, puis l'autre. Une lecture complète réécrit tout
 // l'état, y compris ce qu'une première lecture refusée a laissé.
 void Machine::load_state(std::span<const std::uint8_t> bytes) {
@@ -62,13 +68,15 @@ void Machine::load_state(std::span<const std::uint8_t> bytes) {
 void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_bytes) {
     ravenemu::detail::BinaryReader in{bytes};
     if (in.u32() != magic) throw SaveStateError("Ce fichier n'est pas un état RavenEmu");
-    if (in.u16() != version) throw SaveStateError("Version d'état NDS non prise en charge");
+    const auto format = in.u16();
+    if (format != version && format != asleep_version) throw SaveStateError("Version d'état NDS non prise en charge");
     if (in.u8() != console) throw SaveStateError("État issu d'une autre console");
     std::array<std::uint8_t, 32> hash{};
     in.raw(hash);
     if (hash != rom_hash()) throw SaveStateError("État issu d'une autre ROM");
     state::Reader reader{in, index_bytes};
-    serialize(reader);
+    hw.asleep = false;
+    serialize(reader, format);
     if (!in.exhausted()) throw SaveStateError("État NDS corrompu");
     check_times();
     hw.sound.output().clear();

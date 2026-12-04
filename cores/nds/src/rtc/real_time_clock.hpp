@@ -63,6 +63,10 @@ public:
         archive.require(bit_ < 8);
     }
     void set_date_time(const DateTime& date_time, Cycles now) noexcept;
+    // Veille de la console : le temps émulé s'arrête, l'horloge, qui a son
+    // propre quartz, continue de `duration`. `update` traite ensuite les
+    // débuts de minute passés.
+    void pass(Cycles duration, Cycles now) noexcept;
     [[nodiscard]] DateTime date_time(Cycles now) const noexcept;
     [[nodiscard]] unsigned weekday(Cycles now) const noexcept;  // 0 = lundi
 

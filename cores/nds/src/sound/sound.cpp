@@ -67,6 +67,11 @@ void Sound::write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask,
     }
 }
 
+void Sound::silence(Cycles duration) {
+    const auto samples = static_cast<std::size_t>(duration / cycles_per_sample);
+    output_.resize(std::min(buffer_limit, output_.size() + 2 * samples), 0);
+}
+
 void Sound::set_bias_level(bool high) noexcept {
     bias_ = high ? 0x200U : 0U;
     ramp_.active = false;
@@ -158,9 +163,11 @@ void Sound::mix() {
         case 3: level = direct[0][side] + direct[1][side]; break;
         default: break;
         }
-        // × maître / 128 / 64, partie entière, + biais, bornes 0..3FFh.
+        // × maître / 128 / 64, partie entière, + biais, bornes 0..3FFh ; la
+        // sortie retire le biais (couplage en alternatif).
         const auto value = std::clamp<std::int64_t>(((level * master) >> 21) + level_bias, 0, 0x3ff);
-        if (output_.size() < buffer_limit) output_.push_back(static_cast<std::int16_t>((value - 0x200) * 64));
+        const auto coupled = std::clamp<std::int64_t>(value - level_bias, -0x200, 0x1ff);
+        if (output_.size() < buffer_limit) output_.push_back(static_cast<std::int16_t>(coupled * 64));
     }
 }
 

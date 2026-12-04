@@ -198,7 +198,33 @@ void mixer_test() {
     bench.sound.write(0x100, 0x007f, all, bench.now);  // maître coupé
     check(bench.run(4)[3] == silence, "maître coupé : seul le biais sort");
     bench.sound.set_bias_level(false);
-    check(bench.run(4)[3] == low, "SoundBias à 0 : la sortie tombe à 000h");
+    check(bench.run(4)[3] == silence, "SoundBias à 0, maître coupé : le biais seul ne s'entend pas");
+}
+
+// Sortie couplée en alternatif : le biais en est retiré, et les bornes
+// 0..3FFh écrêtent le signal autour de lui.
+void coupling_test() {
+    Bench bench;
+    bench.constant(0, 0x4000, full_left, 0x100);  // 100h au-dessus du biais
+    check(bench.run(8)[7] == 0x4000, "biais 200h : la sortie habituelle");
+    bench.sound.write(0x104, 0x380, all, bench.now);
+    check(bench.run(2)[1] == 0x7f * 64, "biais 380h : le haut écrêté à 3FFh, 7Fh au-dessus du biais");
+    bench.sound.set_bias_level(false);
+    check(bench.run(2)[1] == 0x4000, "biais 0 : la moitié positive passe");
+    bench.constant(0, -0x4000, full_left, 0x100);
+    const auto negative = bench.run(8);
+    check(negative[7] == silence, "biais 0 : la moitié négative est écrêtée");
+    bench.sound.set_bias_level(true);
+    check(bench.run(2)[1] == -0x4000, "biais 200h : la moitié négative revient");
+    // Deux canaux au plus : près de 3FEh d'un côté du biais.
+    bench.constant(0, 0x7fff, full_left, 0x100);
+    bench.constant(2, 0x7fff, full_left, 0x140);
+    bench.sound.set_bias_level(false);
+    check(bench.run(8)[7] == high, "biais 0 : 1FFh au plus au-dessus du biais");
+    bench.constant(0, -0x8000, full_left, 0x100);
+    bench.constant(2, -0x8000, full_left, 0x140);
+    bench.sound.write(0x104, 0x3ff, all, bench.now);
+    check(bench.run(8)[7] == low, "biais 3FFh : 200h au plus au-dessous du biais");
 }
 
 // Un canal arrêté se tait, sauf avec Hold.
@@ -322,8 +348,8 @@ void bias_ramp_test() {
     check(bench.sound.ramp_bias(false, Sound::cycles_per_sample, bench.now) == 0x200 * Sound::cycles_per_sample,
           "durée : 200h pas");
     const auto samples = bench.run(3);
-    check(samples == std::vector<std::int16_t>{-2 * 64, -3 * 64, -4 * 64}, "le biais descend d'un pas par période");
-    check(bench.sound.read(0x104, bench.now) == 0x200 - 4, "SOUNDBIAS suit la rampe");
+    check(samples == std::vector<std::int16_t>(3, silence), "la rampe ne s'entend pas : sortie couplée en alternatif");
+    check(bench.sound.read(0x104, bench.now) == 0x200 - 4, "SOUNDBIAS suit la rampe, d'un pas par période");
     bench.run(0x200);
     check(bench.sound.read(0x104, bench.now) == 0 && bench.sound.ramp_bias(false, 1, bench.now) == 0, "rampe finie : 000h");
     bench.sound.ramp_bias(true, 2 * Sound::cycles_per_sample, bench.now);
@@ -339,6 +365,7 @@ int main() {
     pcm_test();
     adpcm_test();
     mixer_test();
+    coupling_test();
     stop_test();
     capture_rounding_test();
     capture_mixer_test();

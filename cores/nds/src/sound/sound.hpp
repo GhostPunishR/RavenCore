@@ -30,9 +30,13 @@
 // a + b (b seul si a est arrêté) sur 16 bits, sans borne.
 // Sortie : un échantillon stéréo toutes les 1024 périodes système, soit
 // 32 728,5 Hz (le DS module à 32,768 kHz), converti en 16 bits signés
-// autour de 200h : (sortie - 200h) << 6. Les canaux et le mixeur sont lus au
-// début de chaque échantillon de sortie, sans interpolation ; les captures
-// gardent cette valeur jusqu'au suivant.
+// autour du biais : (sortie - biais) << 6, borné à -200h..1FFh. Choix de
+// RavenCore : la sortie analogique, couplée en alternatif, ne garde pas la
+// tension du biais ; la rampe de SoundBias qui précède la veille ne devient
+// donc pas un signal continu. Au biais habituel de 200h, rien ne change ;
+// à 0, la moitié négative du signal est écrêtée. Les canaux et le mixeur
+// sont lus au début de chaque échantillon de sortie, sans interpolation ;
+// les captures gardent cette valeur jusqu'au suivant.
 namespace ravenemu::nds {
 
 class Sound {
@@ -63,6 +67,11 @@ public:
     // `step` périodes système, depuis `now`, jusqu'à 0 ou 200h. Rend la durée
     // de la rampe.
     Cycles ramp_bias(bool high, Cycles step, Cycles now);
+
+    // Veille de la console : le son est arrêté, mais l'hôte reçoit des
+    // échantillons nuls au rythme habituel pendant `duration` (le reste d'un
+    // échantillon est perdu).
+    void silence(Cycles duration);
 
     // Échantillons produits, gauche puis droite ; l'hôte les retire.
     [[nodiscard]] std::vector<std::int16_t>& output() noexcept { return output_; }
