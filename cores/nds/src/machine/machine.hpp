@@ -79,6 +79,15 @@ public:
     // ou comparée octet par octet), plutôt que de la recalculer au premier
     // état : la machine neuve où l'hôte charge un état s'épargne le SHA-256.
     void reuse_rom_hash(const Machine& other);
+    // RAM principale (4 Mio) et DTCM (16 Kio), lues et écrites par l'hôte
+    // (RetroAchievements, codes de triche du frontend).
+    [[nodiscard]] std::span<std::uint8_t> main_ram() noexcept { return hw.memory.main_ram; }
+    [[nodiscard]] std::span<std::uint8_t> dtcm() noexcept { return hw.cp15.dtcm_memory(); }
+    // La machine neuve qui en remplace une autre (redémarrage, état relu)
+    // recopie sa RAM principale et sa DTCM dans les tampons de `previous`,
+    // puis les reprend : leurs adresses restent celles que l'hôte connaît.
+    // `previous`, qui garde les anciens tampons de celle-ci, ne sert plus.
+    void take_memory_of(Machine& previous) noexcept;
     // Les deux écrans de la dernière image, en ARGB8888 : 256 × 192 en haut,
     // puis 256 × 192 en bas.
     [[nodiscard]] const std::vector<std::uint32_t>& frame() const noexcept { return hw.frame; }

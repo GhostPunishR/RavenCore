@@ -320,6 +320,10 @@ std::map<std::string, std::string> option_values;
 bool options_changed = false;
 std::optional<unsigned> frontend_language;
 std::optional<retro_game_geometry> new_geometry;
+// RetroAchievements : le cœur s'y dit prêt, et la carte mémoire déclarée.
+bool achievements_supported = false;
+std::vector<retro_memory_descriptor> memory_map;
+unsigned memory_maps_declared = 0;
 
 void log_printf(retro_log_level, const char*, ...) {}
 bool environment(unsigned command, void* value) {
@@ -364,6 +368,15 @@ bool environment(unsigned command, void* value) {
     case RETRO_ENVIRONMENT_SET_GEOMETRY:
         new_geometry = *static_cast<const retro_game_geometry*>(value);
         return true;
+    case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
+        achievements_supported = *static_cast<const bool*>(value);
+        return true;
+    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+        const auto* map = static_cast<const retro_memory_map*>(value);
+        memory_map.assign(map->descriptors, map->descriptors + map->num_descriptors);
+        ++memory_maps_declared;
+        return true;
+    }
     default:
         return false;
     }
@@ -430,8 +443,10 @@ void metadata_test() {
     check(std::abs(av.timing.fps - 33'513'982.0 / (355.0 * 6.0 * 263.0)) < 1e-9 &&
               std::abs(av.timing.sample_rate - 33'513'982.0 / 1024.0) < 1e-9,
           "59,83 images par seconde, son à 32 728,5 Hz");
-    check(retro_serialize_size() == 0 && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == 0 && !save_ram(),
-          "sans jeu : ni état ni sauvegarde");
+    check(retro_serialize_size() == 0 && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == 0 && !save_ram() &&
+              retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0 && !retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM),
+          "sans jeu : ni état, ni sauvegarde, ni RAM");
+    check(achievements_supported, "RetroAchievements pris en charge");
 }
 
 void refused_rom_test() {
@@ -450,9 +465,9 @@ std::vector<std::uint8_t> load_with_save(std::vector<std::uint8_t>& rom) {
     check(retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == save_capacity &&
               std::all_of(save_ram(), save_ram() + save_capacity, [](std::uint8_t byte) { return byte == 0xff; }),
           "SAVE_RAM : 1 Mio, vierge");
-    check(!retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0 &&
-              !retro_get_memory_data(RETRO_MEMORY_RTC) && retro_get_memory_size(RETRO_MEMORY_VIDEO_RAM) == 0,
-          "seule SAVE_RAM est exposée");
+    check(retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 4U << 20U && !retro_get_memory_data(RETRO_MEMORY_RTC) &&
+              retro_get_memory_size(RETRO_MEMORY_VIDEO_RAM) == 0,
+          "SAVE_RAM et SYSTEM_RAM exposées, rien d'autre");
     std::vector<std::uint8_t> file(64 * 1024);
     for (std::size_t index = 0; index < file.size(); ++index) file[index] = static_cast<std::uint8_t>(index * 13U + 7U);
     file[0x20] = 41;
@@ -686,6 +701,52 @@ void provisional_flash_test() {
           "B : l'EEPROM reprend le contenu de l'état, sans l'écriture d'après lui");
 }
 
+// La mémoire de RetroAchievements : la RAM principale et la DTCM, aux adresses
+// de rcheevos, et qui gardent leur adresse au redémarrage et à l'état relu.
+// L'ARM9 de la ROM recopie sans fin le mot de 02200000h (Y, puis X) dans les
+// points 2 et 3 de l'écran du bas : un mot que l'hôte y écrit se voit à l'image.
+void achievements_test() {
+    retro_unload_game();
+    auto rom = test_rom();
+    const auto declared = memory_maps_declared;
+    check(load(rom) && memory_maps_declared == declared + 1 && memory_map.size() == 2, "carte mémoire déclarée au chargement");
+    auto* ram = static_cast<std::uint8_t*>(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+    const auto& main = memory_map[0];
+    const auto& dtcm = memory_map[1];
+    check(main.ptr == ram && main.offset == 0 && main.start == 0x0200'0000U && main.len == 4U << 20U && main.select == 0 &&
+              main.flags == RETRO_MEMDESC_SYSTEM_RAM,
+          "RAM principale : 4 Mio à 02000000h, SYSTEM_RAM");
+    check(dtcm.ptr && dtcm.offset == 0 && dtcm.start == 0x0e00'0000U && dtcm.len == 16U * 1024U && dtcm.select == 0 &&
+              dtcm.flags == RETRO_MEMDESC_SYSTEM_RAM,
+          "DTCM : 16 Kio à 0E000000h, comme le veut rcheevos");
+    check(std::equal(rom.begin() + 0x200, rom.begin() + 0x220, ram), "la RAM principale contient le programme de l'ARM9");
+    auto* tcm = static_cast<std::uint8_t*>(dtcm.ptr);
+    const auto shows = [&](std::uint16_t y, std::uint16_t x) {
+        const std::array<std::uint8_t, 4> word{static_cast<std::uint8_t>(y), static_cast<std::uint8_t>(y >> 8U),
+                                               static_cast<std::uint8_t>(x), static_cast<std::uint8_t>(x >> 8U)};
+        std::copy(word.begin(), word.end(), ram + 0x20'0000);
+        run(2);
+        return bottom_value(2) == y && bottom_value(3) == x;
+    };
+    check(shows(0x1234, 0x0567), "un mot écrit par l'hôte en RAM principale : le jeu le lit");
+    tcm[0x100] = 0xa5;
+    const auto state = serialize();
+    tcm[0x100] = 0x5a;
+    retro_reset();
+    check(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) == ram && memory_maps_declared == declared + 1,
+          "redémarrage : la RAM garde son adresse, la carte reste valable");
+    check(std::equal(rom.begin() + 0x200, rom.begin() + 0x220, ram) && ram[0x20'0000] == 0 && tcm[0x100] == 0,
+          "redémarrage : aux mêmes adresses, la mémoire de la machine neuve");
+    check(shows(0x0222, 0x0111), "redémarrage : l'hôte écrit toujours dans la mémoire du jeu");
+    check(retro_unserialize(state.data(), state.size()) && retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) == ram &&
+              memory_maps_declared == declared + 1,
+          "état relu : la RAM garde son adresse, la carte reste valable");
+    check(ram[0x20'0000] == 0x34 && ram[0x20'0003] == 0x05 && tcm[0x100] == 0xa5, "état relu : aux mêmes adresses, la mémoire de l'état");
+    check(shows(0x0444, 0x0333), "état relu : l'hôte écrit toujours dans la mémoire du jeu");
+    retro_unload_game();
+    check(!retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0, "jeu retiré : plus de RAM");
+}
+
 } // namespace
 
 int main() {
@@ -718,6 +779,7 @@ int main() {
         state_before_detection_test(rom);
         provisional_flash_test();
         language_test();
+        achievements_test();
         retro_deinit();
     } catch (const std::exception& error) {
         std::cerr << "RavenNDS : " << error.what() << '\n';

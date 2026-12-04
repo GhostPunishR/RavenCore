@@ -411,10 +411,16 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - **Langue de la console**, appliquée au chargement du jeu et au redémarrage : automatique, ou l'une des six langues du DS. Automatique prend la langue du frontend, l'anglais pour une langue que le DS ne connaît pas, et le français, comme avant, si le frontend ne la donne pas. Le cœur écrit la langue choisie dans les réglages utilisateur du firmware, en Flash comme en RAM (`Machine(SharedRom, UserSettings)`).
 
   Sans option choisie, Pokémon Perle donne, en local, les mêmes images, le même son et les mêmes états qu'avant.
+- **RavenNDS : RetroAchievements.** RavenNDS se déclare prêt pour RetroAchievements et donne à RetroArch la mémoire du DS, aux adresses de la table de rcheevos : la RAM principale (4 Mio, à 0x02000000) et la DTCM (16 Kio, à l'adresse conventionnelle 0x0E000000). La RAM principale est aussi `RETRO_MEMORY_SYSTEM_RAM`, et le fichier d'information annonce la carte (`memory_descriptors = "true"`).
+  - **Sans copie** : c'est la mémoire même de la machine. La machine neuve d'un redémarrage ou d'un état relu reprend ses tampons (`Machine::take_memory_of`, `Machine::main_ram`, `Machine::dtcm`), dont l'adresse ne change donc pas. Coût : rien par image, une copie de 4 Mio par redémarrage ou état relu (de 0,2 à 0,6 ms sur un PC).
+  - Une écriture du frontend dans cette mémoire atteint le jeu.
+  - En local, sur Pokémon Perle : images, son, états et SAVE_RAM identiques à ceux d'avant ; `rc_libretro`, le code de rcheevos de RetroArch, y trouve les trois régions de la table DS et lit, après un redémarrage et un état relu, la mémoire de l'état par ses pointeurs du début.
+
+  Détail dans [docs/retroachievements.md](docs/retroachievements.md).
 - Tests :
   - `libretro_nds_screens` (nouveau) : image et zone tactile des cinq dispositions ;
-  - `libretro_smoke_nds` : options déclarées, passage côte à côte en jeu, langue d'une ROM qui l'affiche ;
-  - `nds_raven_machine` : réglages utilisateur en RAM et dans la Flash du firmware.
+  - `libretro_smoke_nds` : options déclarées, passage côte à côte en jeu, langue d'une ROM qui l'affiche ; carte mémoire de RetroAchievements, `SYSTEM_RAM`, écritures de l'hôte lues par le jeu, adresses et contenu au redémarrage et à l'état relu ;
+  - `nds_raven_machine` : réglages utilisateur en RAM et dans la Flash du firmware ; une machine qui en remplace une autre garde ses tampons de mémoire.
 
 ### Modifié
 

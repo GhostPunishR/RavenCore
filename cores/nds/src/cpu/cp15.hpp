@@ -2,9 +2,11 @@
 
 #include "arm/cpu.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 // Coprocesseur système de l'ARM9 (GBATEK, « ARM CP15 System Control
@@ -109,6 +111,14 @@ public:
     [[nodiscard]] bool dtcm_reads() const noexcept { return (control_ & dtcm_load) == 0; }
     std::uint8_t* itcm(std::uint32_t address) noexcept { return &itcm_[address & (itcm_size - 1)]; }
     std::uint8_t* dtcm(std::uint32_t address) noexcept { return &dtcm_[(address - dtcm_base_) & (dtcm_size - 1)]; }
+    // La DTCM entière, pour l'hôte (RetroAchievements).
+    [[nodiscard]] std::span<std::uint8_t> dtcm_memory() noexcept { return dtcm_; }
+    // Recopie la DTCM dans le tampon de `previous`, puis le reprend : son
+    // adresse ne change pas (Machine::take_memory_of).
+    void take_dtcm_of(Cp15& previous) noexcept {
+        std::copy(dtcm_.begin(), dtcm_.end(), previous.dtcm_.begin());
+        dtcm_.swap(previous.dtcm_);
+    }
 
 private:
     // C2,C0,0..1 ; C3,C0,0 ; C5,C0,0..3.
