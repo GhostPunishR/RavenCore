@@ -44,7 +44,7 @@ Conservez la séparation entre la logique matérielle et les frontends. Les doss
 
 ### Cœur GB/GBC : un fichier par composant
 
-Le cœur GB/GBC est fait d'en-têtes, un dossier par composant matériel de `cores/gbc/src/` (`cpu/`, `ppu/`, `apu/`, `memory/`, `timer/`, `cartridge/`…). Un composant qui en regroupe plusieurs a un fichier pour chacun :
+Le cœur GB/GBC est fait d'en-têtes, un dossier par composant matériel de `cores/gbc/src/` (`cpu/`, `ppu/`, `apu/`, `memory/`, `timers/`, `cartridge/`…). Un composant qui en regroupe plusieurs a un fichier pour chacun :
 
 | Composant | Fichiers |
 | --- | --- |

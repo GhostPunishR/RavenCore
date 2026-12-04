@@ -6,7 +6,7 @@
 #include "cartridge/cartridge.hpp"
 #include "apu/apu.hpp"
 #include "ppu/ppu.hpp"
-#include "timer/timer.hpp"
+#include "timers/timer.hpp"
 #include "serial/serial_port.hpp"
 #include "input/joypad.hpp"
 #include "speed/speed_controller.hpp"

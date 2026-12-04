@@ -1,6 +1,6 @@
 #pragma once
 
-#include "interrupt/interrupt_controller.hpp"
+#include "interrupts/interrupt_controller.hpp"
 #include <ravenemu/link_endpoint.hpp>
 
 #include <cstdint>
