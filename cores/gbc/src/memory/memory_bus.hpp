@@ -1,8 +1,8 @@
 #pragma once
 
 #include "memory/bus.hpp"
-#include "memory/hdma.hpp"
-#include "memory/oam_dma.hpp"
+#include "dma/hdma.hpp"
+#include "dma/oam_dma.hpp"
 #include "cartridge/cartridge.hpp"
 #include "apu/apu.hpp"
 #include "ppu/ppu.hpp"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "memory/oam_dma.hpp"
+#include "dma/oam_dma.hpp"
 #include "ppu/ppu.hpp"
 #include "support/bits.hpp"
 

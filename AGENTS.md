@@ -13,7 +13,7 @@ de **80 lignes**, le découper :
 
 - **un fichier par composant**, nommé d'après lui, dans le dossier de son
   composant matériel : `ppu/background_fetcher.hpp`, `apu/square_channel.hpp`,
-  `memory/oam_dma.hpp`. La carte du cœur GB/GBC est dans CONTRIBUTING.md ;
+  `dma/oam_dma.hpp`. La carte du cœur GB/GBC est dans CONTRIBUTING.md ;
 - un fichier de test de plus de **1 000 lignes** se découpe de même, par
   composant testé, quand on y ajoute des tests ;
 - exceptions : en-têtes tiers (`libretro/include/libretro.h`), fichiers
