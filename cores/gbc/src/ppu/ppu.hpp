@@ -1,6 +1,6 @@
 #pragma once
 
-#include "interrupt/interrupt_controller.hpp"
+#include "interrupts/interrupt_controller.hpp"
 #include "ppu/cgb_color.hpp"
 #include "ppu/compatibility_palettes.hpp"
 #include "ppu/frame_codec.hpp"

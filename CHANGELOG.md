@@ -170,8 +170,8 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - **Cœur NDS, 3D : moteur de géométrie** (GBATEK, « DS 3D Overview », « DS 3D I/O Map », « DS 3D Geometry Commands », « DS 3D Matrix Load/Multiply », « DS 3D Matrix Stack », « DS 3D Status », « DS 3D Tests ») :
   - commandes reçues par GXFIFO (0x04000400), groupées ou non, ou par leurs ports (0x04000440 à 0x040005FF). Le FIFO a 256 entrées et le PIPE 4, avec la règle de passage de l'un à l'autre décrite par GBATEK. Les commandes invalides sont ignorées ;
   - chaque commande attend tous ses paramètres, puis dure le temps de la table de GBATEK. MTX_MULT et MTX_TRANS prennent 30 cycles de plus en mode 2. SWAP_BUFFERS arrête le moteur jusqu'au V-Blank, plus 392 cycles. Un CPU qui écrit dans le FIFO plein attend qu'une place se libère ;
-  - matrices de 32 bits, dont 12 après la virgule (`gpu/geometry/matrix.hpp`) : chargements 4 × 4 et 4 × 3, identité, produits 4 × 4, 4 × 3 et 3 × 3, échelle et translation, en C = M × C ;
-  - quatre modes de matrice, et les piles de projection, de coordonnées, de directions et de texture, avec leurs erreurs (`gpu/geometry/matrix_unit.cpp`) ;
+  - matrices de 32 bits, dont 12 après la virgule (`ppu/geometry/matrix.hpp`) : chargements 4 × 4 et 4 × 3, identité, produits 4 × 4, 4 × 3 et 3 × 3, échelle et translation, en C = M × C ;
+  - quatre modes de matrice, et les piles de projection, de coordonnées, de directions et de texture, avec leurs erreurs (`ppu/geometry/matrix_unit.cpp`) ;
   - GXSTAT : tests, piles, FIFO, moteur occupé, et l'IRQ 21 du FIFO, tenue tant que sa condition est vraie. Le registre relit aussi CLIPMTX_RESULT et VECMTX_RESULT ; POS_TEST et VEC_TEST rendent leurs résultats ;
   - DMA de géométrie (mode 7) : jusqu'à 112 mots à la fois, chaque fois que le FIFO passe sous la moitié ;
   - pas encore : BOX_TEST répond « dedans ». Le rendu viendra ensuite.
@@ -183,10 +183,10 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - sommets : COLOR (5 bits étendus à 6), TEXCOORD, VTX_16, VTX_10, VTX_XY, VTX_XZ, VTX_YZ et VTX_DIFF. POS_TEST remplace le dernier sommet ;
   - coordonnées de texture : modes 0, 1 (au TEXCOORD) et 3 (au VTX), sur 16 bits. Le mode 2 vient avec l'éclairage ;
   - BEGIN_VTXS et POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE. Triangles et quadrilatères séparés ou en bandes : une bande de triangles sur deux est retournée, et les quadrilatères en bande se lisent v0, v1, v3, v2 ;
-  - découpage contre les six faces du volume de vue (`gpu/geometry/clipper.cpp`), attributs interpolés. Un polygone qui coupe le plan lointain est caché sans POLYGON_ATTR bit 12 ;
+  - découpage contre les six faces du volume de vue (`ppu/geometry/clipper.cpp`), attributs interpolés. Un polygone qui coupe le plan lointain est caché sans POLYGON_ATTR bit 12 ;
   - faces avant et arrière d'après l'aire à l'écran, cachées par les bits 6 et 7 ; les segments sont toujours gardés. Polygones d'un point au-delà de DISP_1DOT_DEPTH ;
   - viewport, (0, 0) en bas à gauche ;
-  - RAM des polygones et des sommets (`gpu/geometry/polygon_ram.hpp`) : 2048 polygones, 6144 sommets, sommets partagés dans les bandes sans découpage. Le jeu est échangé au SWAP_BUFFERS, avec ses deux bits. RAM_COUNT, et DISP3DCNT bit 13 en cas de débordement ;
+  - RAM des polygones et des sommets (`ppu/geometry/polygon_ram.hpp`) : 2048 polygones, 6144 sommets, sommets partagés dans les bandes sans découpage. Le jeu est échangé au SWAP_BUFFERS, avec ses deux bits. RAM_COUNT, et DISP3DCNT bit 13 en cas de débordement ;
   - choix de RavenCore, faute de détail dans GBATEK : l'ordre des faces et l'arrondi du découpage, le test de face, et les polygones cachés par leur face laissés hors de la RAM.
 - Tests :
   - `nds_raven_polygons` (nouveau fichier) : triangles, formats des sommets, faces, segments, bandes et partage des sommets, découpage sur chaque bord, plans lointain et proche, viewport, polygones d'un point, coordonnées de texture, échange, RAM pleine ;
@@ -204,7 +204,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - les rotations par la matrice des directions, et le vecteur H ;
   - la brillance, sans table et avec ;
   - la durée de NORMAL selon les lumières, et la texture en mode 0 et 2.
-- **Cœur NDS, 3D : rendu** (`gpu/raster/`, d'après GBATEK, « DS 3D Rear-Plane », « DS 3D Polygon Attributes », « DS 3D Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing », « DS 3D Final 2D Output ») :
+- **Cœur NDS, 3D : rendu** (`ppu/raster/`, d'après GBATEK, « DS 3D Rear-Plane », « DS 3D Polygon Attributes », « DS 3D Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing », « DS 3D Final 2D Output ») :
   - registres du rendu, de 0x04000320 à 0x040003BF, en écriture seule. RDLINES_COUNT se lit 46 : le tampon de lignes n'est jamais à court ;
   - image de 256 × 192 points, refaite à la ligne 214 de chaque image depuis la RAM de rendu. Elle part du plan arrière : CLEAR_COLOR (couleur, alpha, identifiant) et CLEAR_DEPTH, étendu de 15 à 24 bits ;
   - polygones opaques et en fil de fer (les bords seuls), puis translucides, dans l'ordre de la RAM ;
@@ -223,7 +223,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - l'interpolation linéaire et en perspective, avec des w de plus de 20 bits, et les profondeurs en Z et en W ;
     - la ligne en BGR555 ;
   - `nds_raven_machine` : un triangle envoyé par le bus de l'ARM9 sort rouge à l'écran du bas. Le test vérifie aussi le défilé par BG0HOFS, le mode 6, le mode 0 sans le bit 3 et RDLINES_COUNT.
-- **Cœur NDS, 3D : textures** (`gpu/raster/texture_sampler.cpp`, `texture_blend.hpp`, d'après GBATEK, « DS Memory Control - VRAM », « DS 3D Texture Attributes », « DS 3D Texture Formats », « DS 3D Texture Blending ») :
+- **Cœur NDS, 3D : textures** (`ppu/raster/texture_sampler.cpp`, `texture_blend.hpp`, d'après GBATEK, « DS Memory Control - VRAM », « DS 3D Texture Attributes », « DS 3D Texture Formats », « DS 3D Texture Blending ») :
   - VRAM : les banques A à D deviennent les emplacements de texture 0 à 3 (MST 3), E les emplacements de palette 0 à 3, F et G l'emplacement 0, 1, 4 ou 5. Le CPU ne les voit plus ;
   - TEXIMAGE_PARAM : adresse, taille de 8 à 1024 texels par côté, bornage ou répétition, retournement, couleur 0 transparente. PLTT_BASE, par pas de 16 octets (8 pour 4 couleurs) ;
   - les sept formats : A3I5 (alpha étendu en A × 4 + A / 2), 4, 16 et 256 couleurs, compressé 4 × 4 et ses quatre modes, A5I3 et couleur directe ;
@@ -261,11 +261,11 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - `nds_raven_shadow` (nouveau fichier) : sol dans le volume, devant et derrière, masque sans dessin, identifiants, pochoir vidé par le rendu et à chaque image ;
   - `nds_raven_render` : plan arrière en bitmap, décalage, profondeur sur 15 bits, tri par lignes, égalités et stabilité sur 40 polygones.
 - **Cœur NDS, 3D : contours, brouillard, taille des polygones** (d'après GBATEK, « EDGE_COLOR », « FOG_COLOR », « FOG_OFFSET », « FOG_TABLE », « Polygon Size ») :
-  - marquage des contours (DISP3DCNT bit 5, `gpu/raster/edge_marking.cpp`), une fois tous les polygones tracés :
+  - marquage des contours (DISP3DCNT bit 5, `ppu/raster/edge_marking.cpp`), une fois tous les polygones tracés :
     - un point marqué comme bord d'un polygone opaque prend la couleur EDGE_COLOR[identifiant / 8] ;
     - il faut pour cela que l'un de ses quatre voisins ait un autre identifiant et une profondeur strictement plus grande ;
     - hors de l'écran, le voisin est le plan arrière ;
-  - brouillard (DISP3DCNT bits 6 à 11, `gpu/raster/fog.cpp`) :
+  - brouillard (DISP3DCNT bits 6 à 11, `ppu/raster/fog.cpp`) :
     - 32 bornes à partir de FOG_OFFSET, densités de FOG_TABLE interpolées entre deux bornes, et 127 qui vaut 128 ;
     - mélange de la couleur et de l'alpha, ou de l'alpha seul ;
     - alpha du brouillard forcé à 31 avant la première borne (le « Fog Glitch ») ;
@@ -298,7 +298,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
     - chaque point prend EVA = alpha / 2 et EVB = 16 - alpha / 2 au lieu de BLDALPHA ;
     - GBATEK donne cette formule avec un « probably (?) », et la règle des fenêtres qu'il cite comme incertaine n'est pas reprise ;
     - éclaircissement et assombrissement restent ceux de la 2D ;
-  - capture d'écran du moteur A (`gpu/display_capture.cpp`), DISPCAPCNT en 0x04000064 :
+  - capture d'écran du moteur A (`ppu/display_capture.cpp`), DISPCAPCNT en 0x04000064 :
     - source A : l'image composée (fonds, 3D, objets, effets, avant la luminosité maîtresse) ou la 3D seule ;
     - source B : la VRAM affichée (décalage de lecture ignoré en mode d'affichage VRAM) ou la FIFO de la RAM principale ;
     - A, B, ou leur mélange (A × alphaA × EVA + B × alphaB × EVB) / 16 ;
@@ -434,6 +434,12 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Modifié
 
+- **Mêmes noms de dossiers dans les trois cœurs**, sans changement de comportement. Un composant présent dans plusieurs cœurs porte désormais le même nom de dossier dans chacun :
+  - GB/GBC : `interrupt/` et `timer/` deviennent `interrupts/` et `timers/` ; le DMA de l'OAM et le HDMA passent de `memory/` à `dma/` ;
+  - GBA : les puces de sauvegarde passent de `save/` à `cartridge/` ;
+  - DS : `sound/` et `gpu/` deviennent `apu/` et `ppu/`.
+
+  Les fichiers gardent leur nom. La règle et la table des noms sont dans CONTRIBUTING.md et AGENTS.md. En Release, les bibliothèques construites sont identiques octet pour octet avant et après.
 - **Options Libretro communes aux trois cœurs** (`libretro/src/common/core_options`), sans changement de comportement : la déclaration des options (v2 par catégories, ou liste simple pour un frontend plus ancien) quitte l'adaptateur de RavenGBC et RavenGBA, et RavenNDS s'en sert aussi. Les 64 scénarios du harnais d'équivalence (options v2 et anciennes, ROM de test GB, GBC et GBA, Pokémon Perle en local) donnent les mêmes empreintes avant et après.
 - **Frontières internes, sans changement de comportement** :
   - `Bus7` du DS n'inclut plus `Bus9` : les deux types de fonctions de rappel passent dans `memory/bus_hooks.hpp` ;
@@ -476,7 +482,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - de 33 % (94,5 → 62,9 millions) dans l'introduction.
 
   Le temps par image baisse dans les mêmes proportions : 5,2 → 3,5 ms, 14,7 → 11,5 ms et 6,7 → 4,6 ms sur la machine de développement. Images, son et état final restent identiques sur 300 images depuis chaque moment (empreintes). Trois optimisations y contribuent :
-  - **tracé des polygones** : plus d'allocation par polygone ni par ligne. La perspective se simplifie exactement quand les deux bouts ont le même w. Les six divisions d'un point, par le même nombre, passent par un seul inverse en double, corrigé d'au plus une unité : c'est le quotient de `/`, au bit près (`gpu/raster/exact_division.hpp`) ;
+  - **tracé des polygones** : plus d'allocation par polygone ni par ligne. La perspective se simplifie exactement quand les deux bouts ont le même w. Les six divisions d'un point, par le même nombre, passent par un seul inverse en double, corrigé d'au plus une unité : c'est le quotient de `/`, au bit près (`ppu/raster/exact_division.hpp`) ;
   - **2D** : l'ordre des fonds et l'absence de fenêtre sont établis une fois par ligne. La conversion en ARGB8888 passe par une table de 32 intensités, calculée une fois par ligne et vérifiée sur toutes les couleurs et tous les réglages de luminosité ;
   - **VRAM** : une page vue par une seule banque se lit et s'écrit directement.
 

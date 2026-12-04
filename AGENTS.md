@@ -5,6 +5,15 @@
 > du cœur GB/GBC sont dans [CONTRIBUTING.md](CONTRIBUTING.md) ; les tests et
 > leurs mesures dans [cores/gbc/tests/README.md](cores/gbc/tests/README.md).
 
+## Mêmes noms de dossiers dans tous les cœurs
+
+Un composant qui existe dans plusieurs cœurs porte le même nom de dossier
+dans chacun (`interrupts/`, `timers/`, `dma/`, `ppu/`, `apu/`,
+`cartridge/`…), au pluriel pour une famille de composants. Avant de créer un
+dossier, reprendre son nom dans la table « Mêmes noms de dossiers dans tous
+les cœurs » de [CONTRIBUTING.md](CONTRIBUTING.md) ; un dossier nouveau s'y
+ajoute.
+
 ## Refactoriser quand le code devient trop long
 
 Avant d'ajouter du code à un fichier source de plus de **800 lignes**, à un
@@ -13,7 +22,7 @@ de **80 lignes**, le découper :
 
 - **un fichier par composant**, nommé d'après lui, dans le dossier de son
   composant matériel : `ppu/background_fetcher.hpp`, `apu/square_channel.hpp`,
-  `memory/oam_dma.hpp`. La carte du cœur GB/GBC est dans CONTRIBUTING.md ;
+  `dma/oam_dma.hpp`. La carte du cœur GB/GBC est dans CONTRIBUTING.md ;
 - un fichier de test de plus de **1 000 lignes** se découpe de même, par
   composant testé, quand on y ajoute des tests ;
 - exceptions : en-têtes tiers (`libretro/include/libretro.h`), fichiers

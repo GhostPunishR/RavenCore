@@ -1,5 +1,5 @@
-#include "gpu/display_capture.hpp"
-#include "gpu/vram.hpp"
+#include "ppu/display_capture.hpp"
+#include "ppu/vram.hpp"
 
 #include "check.hpp"
 

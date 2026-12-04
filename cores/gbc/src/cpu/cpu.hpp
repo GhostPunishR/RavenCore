@@ -1,7 +1,7 @@
 #pragma once
 
 #include "memory/bus.hpp"
-#include "interrupt/interrupt_controller.hpp"
+#include "interrupts/interrupt_controller.hpp"
 
 namespace ravenemu::cgb {
 

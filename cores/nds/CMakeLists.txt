@@ -5,30 +5,30 @@ add_library(nds_raven_core STATIC
     src/cartridge/game_card.cpp
     src/cartridge/header.cpp
     src/cartridge/save_memory.cpp
-    src/gpu/affine_background.cpp
-    src/gpu/compositor.cpp
-    src/gpu/geometry/clipper.cpp
-    src/gpu/geometry/geometry_engine.cpp
-    src/gpu/geometry/lighting.cpp
-    src/gpu/geometry/matrix_unit.cpp
-    src/gpu/geometry/polygon_assembler.cpp
-    src/gpu/engine2d.cpp
-    src/gpu/object_renderer.cpp
-    src/gpu/display_capture.cpp
-    src/gpu/raster/edge_marking.cpp
-    src/gpu/raster/fog.cpp
-    src/gpu/raster/rasterizer.cpp
-    src/gpu/raster/renderer.cpp
-    src/gpu/raster/texture_sampler.cpp
+    src/ppu/affine_background.cpp
+    src/ppu/compositor.cpp
+    src/ppu/geometry/clipper.cpp
+    src/ppu/geometry/geometry_engine.cpp
+    src/ppu/geometry/lighting.cpp
+    src/ppu/geometry/matrix_unit.cpp
+    src/ppu/geometry/polygon_assembler.cpp
+    src/ppu/engine2d.cpp
+    src/ppu/object_renderer.cpp
+    src/ppu/display_capture.cpp
+    src/ppu/raster/edge_marking.cpp
+    src/ppu/raster/fog.cpp
+    src/ppu/raster/rasterizer.cpp
+    src/ppu/raster/renderer.cpp
+    src/ppu/raster/texture_sampler.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
     src/machine/machine_state.cpp
     src/memory/io7.cpp
     src/memory/io9.cpp
     src/rtc/real_time_clock.cpp
-    src/sound/capture_unit.cpp
-    src/sound/sound.cpp
-    src/sound/sound_channel.cpp
+    src/apu/capture_unit.cpp
+    src/apu/sound.cpp
+    src/apu/sound_channel.cpp
     src/spi/firmware_image.cpp
     src/spi/spi_bus.cpp
 )

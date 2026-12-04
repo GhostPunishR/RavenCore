@@ -1,5 +1,5 @@
-#include "gpu/geometry/geometry_engine.hpp"
-#include "gpu/geometry/matrix.hpp"
+#include "ppu/geometry/geometry_engine.hpp"
+#include "ppu/geometry/matrix.hpp"
 
 #include "check.hpp"
 

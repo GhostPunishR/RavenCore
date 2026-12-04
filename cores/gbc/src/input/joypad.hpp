@@ -1,6 +1,6 @@
 #pragma once
 
-#include "interrupt/interrupt_controller.hpp"
+#include "interrupts/interrupt_controller.hpp"
 
 namespace ravenemu::cgb {
 

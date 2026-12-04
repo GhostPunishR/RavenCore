@@ -42,15 +42,40 @@ Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/RE
 
 Conservez la séparation entre la logique matérielle et les frontends. Les dossiers `cores/` ne doivent pas dépendre d'Android, de JNI ou de RetroArch.
 
+### Mêmes noms de dossiers dans tous les cœurs
+
+Un composant matériel porte le même nom de dossier dans chaque cœur, même quand la documentation de sa console l'appelle autrement : le son du DS est dans `apu/`, ses moteurs 2D et sa 3D dans `ppu/`. Les noms sont en minuscules, au pluriel pour une famille de composants (`interrupts/`, `timers/`), même quand une console n'en a qu'un.
+
+Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui existe déjà dans un autre cœur prend le nom qu'il y porte ; un dossier vraiment nouveau s'ajoute à la table.
+
+| Dossier | Composant | GB/GBC | GBA | DS |
+| --- | --- | :-: | :-: | :-: |
+| `cpu/` | processeurs | ✓ | ✓ | ✓ |
+| `memory/` | bus et mémoire | ✓ | ✓ | ✓ |
+| `dma/` | DMA | ✓ | ✓ | ✓ |
+| `interrupts/` | interruptions | ✓ | ✓ | ✓ |
+| `timers/` | timers | ✓ | ✓ | ✓ |
+| `ppu/` | image : 2D, et 3D du DS | ✓ | ✓ | ✓ |
+| `apu/` | son | ✓ | ✓ | ✓ |
+| `cartridge/` | cartouche, avec ses puces de sauvegarde et son horloge | ✓ | ✓ | ✓ |
+| `input/` | boutons | ✓ | ✓ | ✓ |
+| `machine/` | assemblage de la console, boucle d'image | ✓ | ✓ | ✓ |
+| `serial/` | port série, câble link | ✓ | ✓ | |
+| `bios/` | BIOS émulé (HLE) | | ✓ | ✓ |
+| `support/` | petits outils (bits) | ✓ | ✓ | |
+
+Dossiers propres à un cœur : `boot/` (ROM de démarrage), `infrared/` et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `state/` (états instantanés) du DS.
+
 ### Cœur GB/GBC : un fichier par composant
 
-Le cœur GB/GBC est fait d'en-têtes, un dossier par composant matériel de `cores/gbc/src/` (`cpu/`, `ppu/`, `apu/`, `memory/`, `timer/`, `cartridge/`…). Un composant qui en regroupe plusieurs a un fichier pour chacun :
+Le cœur GB/GBC est fait d'en-têtes, un dossier par composant matériel de `cores/gbc/src/` (`cpu/`, `ppu/`, `apu/`, `memory/`, `dma/`, `timers/`, `cartridge/`…). Un composant qui en regroupe plusieurs a un fichier pour chacun :
 
 | Composant | Fichiers |
 | --- | --- |
 | PPU | `ppu.hpp` (état et accès simples), `line_timing.hpp` (lignes, modes, STAT, LYC), `video_bus.hpp` (accès du CPU à la VRAM, à l'OAM et à la RAM couleur), `oam_port.hpp` (scan du mode 2, DMA OAM, `oam_corruption.hpp`), `pixel_transfer.hpp` (mode 3), `background_fetcher.hpp`, `object_fetcher.hpp`, `pixel_fifo.hpp`, `pixel_renderer.hpp`, `color_ram.hpp`, `cgb_color.hpp`, `compatibility_palettes.hpp`, `ppu_state.hpp` et `frame_codec.hpp` (états instantanés) |
 | APU | `apu.hpp` (registres, séquenceur, mixeur), `square_channel.hpp`, `wave_channel.hpp`, `noise_channel.hpp`, `sampling.hpp` |
-| Bus mémoire | `memory_bus.hpp` (carte mémoire et registres d'E/S), `oam_dma.hpp`, `hdma.hpp`, `bus.hpp` (interface vue par le CPU) |
+| Bus mémoire | `memory_bus.hpp` (carte mémoire et registres d'E/S), `bus.hpp` (interface vue par le CPU) |
+| DMA | `oam_dma.hpp`, `hdma.hpp` |
 
 La classe `Ppu` garde l'état et déclare toutes ses fonctions ; chaque fichier de composant définit les siennes (`inline`), et `ppu.hpp` les inclut à sa fin. Placez une nouvelle fonction dans le fichier de son composant ; un fichier qui dépasse 800 lignes se découpe d'abord (voir [AGENTS.md](AGENTS.md)). L'ordre des champs des états instantanés est fixé par les fonctions `save` et `load` : un refactor ne doit pas le changer.
 
