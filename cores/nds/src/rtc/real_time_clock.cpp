@@ -59,6 +59,14 @@ void RealTimeClock::set_date_time(const DateTime& date_time, Cycles now) noexcep
     checked_minute_ = base_seconds_ / 60;  // la minute réglée ne compte pas comme un début de minute
 }
 
+// La date avance de `duration` sans que `now` bouge. `base_cycles_` peut
+// passer sous zéro : les différences avec `now` restent justes, modulo 2^64.
+void RealTimeClock::pass(Cycles duration, Cycles now) noexcept {
+    const auto elapsed = now - base_cycles_ + duration;
+    base_seconds_ += static_cast<std::int64_t>(elapsed / system_clock_hz);
+    base_cycles_ = now - elapsed % system_clock_hz;
+}
+
 // Cycles écoulés dans la seconde en cours : la seconde repart à chaque réglage.
 Cycles RealTimeClock::into_second(Cycles now) const noexcept { return (now - base_cycles_) % system_clock_hz; }
 

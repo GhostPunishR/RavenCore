@@ -67,6 +67,11 @@ void Sound::write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask,
     }
 }
 
+void Sound::silence(Cycles duration) {
+    const auto samples = static_cast<std::size_t>(duration / cycles_per_sample);
+    output_.resize(std::min(buffer_limit, output_.size() + 2 * samples), 0);
+}
+
 void Sound::set_bias_level(bool high) noexcept {
     bias_ = high ? 0x200U : 0U;
     ramp_.active = false;

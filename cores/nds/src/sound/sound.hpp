@@ -68,6 +68,11 @@ public:
     // de la rampe.
     Cycles ramp_bias(bool high, Cycles step, Cycles now);
 
+    // Veille de la console : le son est arrêté, mais l'hôte reçoit des
+    // échantillons nuls au rythme habituel pendant `duration` (le reste d'un
+    // échantillon est perdu).
+    void silence(Cycles duration);
+
     // Échantillons produits, gauche puis droite ; l'hôte les retire.
     [[nodiscard]] std::vector<std::int16_t>& output() noexcept { return output_; }
 

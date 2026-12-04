@@ -42,10 +42,18 @@ public:
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
 
+    // Jusqu'à `target`, ou jusqu'à ce que la console s'endorme.
     void run_for(Cycles cycles) { run_until(hw.now + cycles); }
     void run_until(Cycles target);
-    // Jusqu'au début du V-Blank suivant.
+    // Jusqu'au début du V-Blank suivant. La console qui dort passe l'image,
+    // ou ce qu'il en reste, en veille (asleep).
     void run_frame();
+    // Veille (HALTCNT mode 3, SWI Sleep ou CustomHalt de l'ARM7) : ni les CPU,
+    // ni les écrans, ni les timers, ni le son n'avancent ; l'horloge temps
+    // réel continue. run_frame rend alors une image de silence, et garde la
+    // dernière image. L'ARM7 se réveille dès que IE ET IF n'est plus nul :
+    // couvercle ouvert (IRQ 22), bouton selon KEYCNT, alarme de l'horloge.
+    [[nodiscard]] bool asleep() const noexcept { return hw.asleep; }
     // Écran tactile : point touché (pixels de l'écran du bas), ou relâché ;
     // EXTKEYIN bit 6 suit le crayon.
     void set_touch(bool pressed, unsigned x = 0, unsigned y = 0) noexcept;
@@ -54,6 +62,7 @@ public:
     // Couvercle fermé ou ouvert (EXTKEYIN bit 7) : l'ouverture demande l'IRQ
     // 22 de l'ARM7 (GBATEK, « Screens unfolding »).
     void set_lid_closed(bool closed) noexcept;
+    [[nodiscard]] bool lid_closed() const noexcept { return (hw.extended_keys & 0x80U) != 0; }
     // Son produit depuis le dernier retrait, en stéréo (gauche, droite) à
     // 32 728,5 Hz (1024 périodes système) : l'hôte le lit puis le vide.
     [[nodiscard]] std::vector<std::int16_t>& audio() noexcept { return hw.sound.output(); }
@@ -67,9 +76,11 @@ public:
     // versionné, ROM reconnue par son empreinte SHA-256. Le son déjà produit et
     // pas encore retiré n'en fait pas partie. Un état faux lève SaveStateError
     // et laisse la machine à moitié restaurée : l'hôte charge toujours dans une
-    // machine neuve, construite avec la même ROM. La lecture accepte les deux
-    // dispositions de la version 1 (tailles de file sur 8 ou 4 octets, selon
-    // la plateforme qui l'a écrite) et refuse un état aux dates incohérentes.
+    // machine neuve, construite avec la même ROM. La version 2, la version 1
+    // suivie de la veille, n'est écrite que pendant la veille. La lecture
+    // accepte les deux dispositions de chaque version (tailles de file sur 8
+    // ou 4 octets, selon la plateforme qui l'a écrite) et refuse un état aux
+    // dates incohérentes.
     [[nodiscard]] std::vector<std::uint8_t> save_state() const;
     void load_state(std::span<const std::uint8_t> bytes);
     // L'état écrit avec des tailles de file sur `index_bytes` (4 ou 8) : la
@@ -103,13 +114,15 @@ public:
 
 private:
     template <class Archive>
-    void serialize(Archive& archive);
+    void serialize(Archive& archive, std::uint16_t format);
     [[nodiscard]] const std::array<std::uint8_t, 32>& rom_hash() const;
     void read_state(std::span<const std::uint8_t> bytes, unsigned index_bytes);
     void check_times() const;
     void direct_boot(const UserSettings& settings);
     void boot_memory(const UserSettings& settings);
     void boot_processors();
+    bool sleeping() noexcept;
+    void sleep_for(Cycles duration);
     void run_arm9(Cycles end);
     void run_arm7(Cycles end);
     void settle(Cycles now);

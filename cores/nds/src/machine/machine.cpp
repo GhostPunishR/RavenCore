@@ -39,8 +39,14 @@ void Machine::take_memory_of(Machine& previous) noexcept {
     hw.cp15.take_dtcm_of(previous.hw.cp15);
 }
 
+// Veille : l'ARM7 se réveille dès que IE ET IF n'est plus nul (run_arm7).
+bool Machine::sleeping() noexcept {
+    if (hw.asleep && hw.irq7.pending()) hw.asleep = false;
+    return hw.asleep;
+}
+
 void Machine::run_until(Cycles target) {
-    while (hw.now < target) {
+    while (hw.now < target && !sleeping()) {
         const auto end = std::min({target, hw.scheduler.next(), hw.now + max_slice});
         run_arm9(end);
         run_arm7(end);
@@ -49,9 +55,32 @@ void Machine::run_until(Cycles target) {
     }
 }
 
+// Pour l'hôte, une image dure LcdTiming::frame_cycles : la console qui
+// s'endort passe le reste de l'image en veille.
 void Machine::run_frame() {
+    const auto start = hw.now;
     const auto frame = hw.lcd.frames();
-    while (hw.lcd.frames() == frame) run_for(LcdTiming::line_cycles);
+    while (hw.lcd.frames() == frame) {
+        if (sleeping()) {
+            sleep_for(LcdTiming::frame_cycles - std::min(hw.now - start, LcdTiming::frame_cycles));
+            return;
+        }
+        run_for(LcdTiming::line_cycles);
+    }
+}
+
+// Veille : rien n'avance, sauf l'horloge temps réel, dont l'interruption
+// peut réveiller l'ARM7 ; le son se tait. L'horloge passe par chacun de ses
+// changements : une impulsion plus courte qu'une image lève aussi l'IRQ 7.
+void Machine::sleep_for(Cycles duration) {
+    hw.sound.silence(duration);
+    while (duration > 0) {
+        const auto next = hw.rtc.next_change(hw.now);
+        const auto step = next == Scheduler::never ? duration : std::min(duration, next - hw.now);
+        hw.rtc.pass(step, hw.now);
+        hw.rtc_interrupt.check(hw.rtc, hw.scheduler, hw.irq7, hw.now);
+        duration -= step;
+    }
 }
 
 void Machine::set_touch(bool pressed, unsigned x, unsigned y) noexcept {
@@ -91,7 +120,8 @@ void Machine::run_arm9(Cycles end) {
     }
 }
 
-// L'ARM7 sort de Halt dès que IE ET IF n'est plus nul, quel que soit IME.
+// L'ARM7 sort de Halt, et de la veille, dès que IE ET IF n'est plus nul,
+// quel que soit IME.
 void Machine::run_arm7(Cycles end) {
     while (hw.arm7_cycles < end) {
         if (hw.arm7_halted) {
@@ -100,6 +130,7 @@ void Machine::run_arm7(Cycles end) {
                 return;
             }
             hw.arm7_halted = false;
+            hw.asleep = false;
         }
         arm7.set_irq_line(hw.irq7.line());
         arm7.step();

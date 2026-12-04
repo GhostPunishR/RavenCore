@@ -47,10 +47,13 @@ public:
             wait_for_interrupt();
             break;
         case 0x06: halt(); break;
-        case 0x07:  // Sleep (ARM7) : comme Halt, faute de mode veille modélisé
-        case 0x1f:  // CustomHalt (ARM7) ; CustomPost sur l'ARM9
+        case 0x07:  // Sleep (ARM7) : HALTCNT = C0h
             if (Arm9) ++unsupported;
-            else halt();
+            else hw_.power_down(0xc0);
+            break;
+        case 0x1f:  // CustomHalt (ARM7) : HALTCNT = r2 ; CustomPost sur l'ARM9
+            if (Arm9 || ((r[2] >> 6U) & 3U) == 1) ++unsupported;  // le mode GBA n'est pas modélisé
+            else hw_.power_down(r[2] & 0xffU);
             break;
         case 0x08:  // SoundBias (ARM7)
             if (Arm9) ++unsupported;
