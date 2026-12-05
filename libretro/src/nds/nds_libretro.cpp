@@ -60,7 +60,8 @@ constexpr std::size_t save_capacity = std::size_t{1} << 20U;
 // petit-boutiste), l'état de la machine, puis des zéros. Sa taille ne varie
 // pas pendant le jeu : celle d'un
 // état neuf, plus la puce de sauvegarde, plus une marge pour les parties de
-// taille variable (polygones et sommets de la 3D, FIFO, environ 540 Kio au plus).
+// taille variable (polygones et sommets de la 3D, FIFO, environ 540 Kio au plus)
+// et pour la Wi-Fi, écrite dès que le jeu s'en sert (12,3 Kio).
 constexpr std::size_t state_header = 8;
 constexpr std::size_t state_margin = std::size_t{1} << 20U;
 

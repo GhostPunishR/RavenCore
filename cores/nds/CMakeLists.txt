@@ -31,6 +31,7 @@ add_library(nds_raven_core STATIC
     src/apu/sound_channel.cpp
     src/spi/firmware_image.cpp
     src/spi/spi_bus.cpp
+    src/wifi/wifi.cpp
 )
 target_include_directories(nds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(nds_raven_core PUBLIC ravenemu_arm ravenemu_common)
@@ -120,6 +121,10 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_state_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_state_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_state COMMAND nds_raven_state_tests)
+    add_executable(nds_raven_wifi_tests tests/nds_wifi_test.cpp)
+    target_include_directories(nds_raven_wifi_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_wifi_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_wifi COMMAND nds_raven_wifi_tests)
     # États corrompus : refusés, ou acceptés puis exécutés sans incident.
     add_executable(nds_raven_state_mutation_tests tests/nds_state_mutation_test.cpp)
     target_include_directories(nds_raven_state_mutation_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)

@@ -23,6 +23,7 @@
 #include "apu/sound.hpp"
 #include "spi/spi_bus.hpp"
 #include "timers/timers.hpp"
+#include "wifi/wifi.hpp"
 
 #include <array>
 #include <cstdint>
@@ -56,6 +57,9 @@ struct Hardware {
     RealTimeClock rtc;
     RtcInterrupt rtc_interrupt;  // /INT, RCNT et IRQ 7
     Sound sound;
+    // Contrôleur Wi-Fi (0x04800000). Hors de `serialize` : la machine ne
+    // l'écrit que dans la version 3 de l'état (machine_state.cpp).
+    Wifi wifi{irq7};
 
     // KEYINPUT (bits 0-9, 0 = appuyé) ; EXTKEYIN de l'ARM7 : X, Y, crayon
     // posé (bit 6) et couvercle fermé (bit 7), les bits 2, 4 et 5 levés.
@@ -107,7 +111,7 @@ struct Hardware {
     bool arm7_halted{};
     // Veille (HALTCNT mode 3) : toute la machine s'arrête jusqu'à ce que IE
     // ET IF de l'ARM7 ne soit plus nul. Hors de `serialize` : la machine ne
-    // l'écrit que dans la version 2 de l'état (machine_state.cpp).
+    // l'écrit que dans les versions 2 et 3 de l'état (machine_state.cpp).
     bool asleep{};
 
     // HALTCNT (0x04000301, ARM7), bits 6-7 : 2 = Halt, 3 = veille ; 0 ne fait
@@ -124,6 +128,9 @@ struct Hardware {
     [[nodiscard]] bool gba_slot_arm7() const noexcept { return (external_memory[0] & 0x80U) != 0; }
     // Slot de la cartouche DS attribué à l'ARM7 (EXMEMCNT bit 11 de l'ARM9).
     [[nodiscard]] bool card_arm7() const noexcept { return (external_memory[0] & 0x800U) != 0; }
+    // POWCNT2 bit 1 : les ports de la Wi-Fi et WIFIWAITCNT ; coupés, ils se
+    // lisent à 0 et ignorent les écritures.
+    [[nodiscard]] bool wifi_powered() const noexcept { return (power_control7 & 2U) != 0; }
 };
 
 } // namespace ravenemu::nds

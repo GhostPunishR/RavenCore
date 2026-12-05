@@ -18,6 +18,10 @@ constexpr std::uint16_t version = 1;
 // dort : les autres états restent ceux de la version 1, que les versions
 // précédentes de RavenCore relisent.
 constexpr std::uint16_t asleep_version = 2;
+// Version 3 : la version 2, puis la Wi-Fi. Écrite seulement quand le jeu s'en
+// est servi (Wifi::used) ; un état de version 1 ou 2 se relit avec la Wi-Fi à
+// la mise sous tension.
+constexpr std::uint16_t wifi_version = 3;
 constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
 
 } // namespace
@@ -25,7 +29,8 @@ constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
 template <class Archive>
 void Machine::serialize(Archive& archive, std::uint16_t format) {
     archive(hw, bus9, bus7, arm9, arm7, bios9, bios7);
-    if (format == asleep_version) archive(hw.asleep);
+    if (format >= asleep_version) archive(hw.asleep);
+    if (format >= wifi_version) archive(hw.wifi);
 }
 
 const std::array<std::uint8_t, 32>& Machine::rom_hash() const {
@@ -43,7 +48,7 @@ std::vector<std::uint8_t> Machine::save_state() const { return save_state(state:
 
 std::vector<std::uint8_t> Machine::save_state(unsigned index_bytes) const {
     ravenemu::detail::BinaryWriter out(6U << 20U);
-    const auto format = hw.asleep ? asleep_version : version;
+    const auto format = hw.wifi.used() ? wifi_version : hw.asleep ? asleep_version : version;
     out.u32(magic);
     out.u16(format);
     out.u8(console);
@@ -69,13 +74,14 @@ void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_byt
     ravenemu::detail::BinaryReader in{bytes};
     if (in.u32() != magic) throw SaveStateError("Ce fichier n'est pas un état RavenEmu");
     const auto format = in.u16();
-    if (format != version && format != asleep_version) throw SaveStateError("Version d'état NDS non prise en charge");
+    if (format < version || format > wifi_version) throw SaveStateError("Version d'état NDS non prise en charge");
     if (in.u8() != console) throw SaveStateError("État issu d'une autre console");
     std::array<std::uint8_t, 32> hash{};
     in.raw(hash);
     if (hash != rom_hash()) throw SaveStateError("État issu d'une autre ROM");
     state::Reader reader{in, index_bytes};
     hw.asleep = false;
+    hw.wifi.reset();
     serialize(reader, format);
     if (!in.exhausted()) throw SaveStateError("État NDS corrompu");
     check_times();

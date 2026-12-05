@@ -11,8 +11,8 @@
 #include <vector>
 
 // Bus de l'ARM7 (GBATEK, « NDS7 Memory Map ») : BIOS, RAM principale, WRAM
-// partagée et propre, E/S, VRAM qui lui est donnée (banques C et D), slot
-// GBA. Il compte en cycles système. La Wi-Fi n'est pas encore modélisée.
+// partagée et propre, E/S dont la Wi-Fi, VRAM qui lui est donnée (banques C
+// et D), slot GBA. Il compte en cycles système.
 namespace ravenemu::nds {
 
 class Bus7 {
@@ -145,6 +145,8 @@ private:
     std::uint32_t io_word(std::uint32_t address);
     void io_write(std::uint32_t address, std::uint32_t value, unsigned width);
     void io_write_word(std::uint32_t address, std::uint32_t value, std::uint32_t mask);
+    std::uint32_t wifi_read(std::uint32_t address, unsigned width);
+    void wifi_write(std::uint32_t address, std::uint32_t value, unsigned width);
 
     Hardware& hw_;
     std::vector<std::uint8_t> bios_;
