@@ -431,6 +431,19 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - Tests :
   - `nds_raven_sleep` (nouveau) : `Sleep`, `HALTCNT` et `CustomHalt` ; rien n'avance en veille ; une image de silence ; réveil par le couvercle, par le clavier selon KEYCNT et par l'impulsion de l'horloge ; réveil immédiat si IE ET IF n'est pas nul, que le jeu se rendorme ou non ; entrée en veille au milieu d'une image, dont le reste passe en veille ; état pris en veille, relu dans les deux dispositions et suivi du même réveil ;
   - `libretro_smoke_nds` : L2 et son message, écrans noirs, crayon ignoré, couvercle tenu par un état relu, ouvert par un redémarrage ; un jeu en veille, écrans noirs et silence, réveillé par le couvercle.
+- **Cœur NDS : le contrôleur Wi-Fi** (`wifi/`, d'après GBATEK, « DS Wifi »). Pokémon Perle ne reprenait pas une partie sauvegardée : dès qu'une sauvegarde existe, son menu principal initialise la Wi-Fi et vérifie ses puces. Les ports, lus à 0, faisaient échouer cette vérification, et le jeu attendait sans fin sur un écran noir. Le contrôleur répond désormais comme celui du DS d'origine, sans rien émettre ni recevoir :
+  - **les ports** de 4808000h à 4808FFFh : bits inscriptibles, valeurs initiales, miroirs (1000h, 6000h, 7000h, régions WS0 et WS1), ports inutilisés lus FFFFh, ports en écriture seule lus comme leur miroir, remises à zéro de W_MODE_RST ;
+  - **la RAM de 8 Kio** (4804000h) et les tampons circulaires : W_RXBUF_RD_DATA et W_TXBUF_WR_DATA, avec BEGIN, END, GAP, GAPDISP, leurs compteurs et les IRQ 8 et 9 ;
+  - **les interruptions** : W_IF, W_IE et W_IF_SET. L'IRQ 24 de l'ARM7 est demandée quand W_IF ET W_IE passe de 0 à une valeur non nulle ;
+  - **la veille** : réveil demandé par W_POWERSTATE (IRQ 11), veille et réveil forcés par W_POWERFORCE et W_POWERACK ;
+  - **les puces** : la bande de base MM3155 (W_BB_CNT, identifiant 6Dh, registres en lecture seule) et la radio RF9008 (registres de 18 bits, remise à zéro par le registre 1Fh) ;
+  - **le compteur de microsecondes** W_US_COUNT, sans dérive, et **W_RANDOM**, sa suite de 5FDh valeurs ;
+  - **POWCNT2 bit 1**, qui coupe ces ports, et **WIFIWAITCNT** (30h, comme le laisse le firmware).
+
+  Pas encore : l'émission et la réception de trames, les balises et leurs minuteries (W_BEACON_COUNT, W_US_COMPARE, W_POST_BEACON), le mode multijoueur, les statistiques, W_RAM_DISABLE et les temps d'attente de WIFIWAITCNT.
+  - En local, sur Pokémon Perle : démarrage à froid avec une sauvegarde, écran titre, menu principal avec « CONTINUER », et la partie reprend là où elle a été sauvegardée. L'état pris ensuite, de version 3, se relit et redonne les mêmes 300 images et le même son. Sans sauvegarde, et depuis cinq états réels, le jeu ne touche pas à la Wi-Fi : mêmes images, même son, mêmes états et même sauvegarde qu'avant, sur 4 000 images depuis le démarrage et 600 depuis chaque état.
+- Tests :
+  - `nds_raven_wifi` (nouveau) : valeurs initiales, masques, miroirs et ports inutilisés ; RAM ; IRQ 24 au passage de 0 à non nul ; veille et réveil ; remises à zéro de W_MODE_RST ; puces BB et RF ; tampons de réception et d'émission ; compteur de microsecondes ; W_RANDOM ; accès par le bus de l'ARM7 (POWCNT2, mots, octets, STRB ignoré, WIFIWAITCNT) ; état de version 3 relu dans les deux dispositions, et version 1 relue avec la Wi-Fi à la mise sous tension ; états de la Wi-Fi faux, refusés ou relus sans accès hors limites.
 
 ### Modifié
 
@@ -529,6 +542,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 - Premier format des états NDS (version 1). Le format GBA ne change pas.
 - **NDS, version 2**, seulement pour un état pris pendant la veille : la version 1, suivie d'un octet de veille. Tout autre état garde la version 1, que les versions précédentes relisent. Les deux versions se relisent, dans leurs deux dispositions.
+- **NDS, version 3**, seulement pour un état pris après que le jeu s'est servi de la Wi-Fi : la version 2, suivie de l'état du contrôleur Wi-Fi (12,3 Kio). Tout autre état garde la version 1 ou 2. Les trois versions se relisent ; une version 1 ou 2 remet la Wi-Fi à la mise sous tension.
 - **GB/GBC, format 13**, seulement pour un état pris pendant que le câble distant joue d'avance l'image suivante. Le format ajoute cette avance, en cycles. Tout autre état garde le format 12, que les versions précédentes lisent. Les formats 10 à 13 se relisent tous.
 - **Les deux dispositions de la version 1 sont gardées.** Les six index des files (FIFO de l'IPC, affichage depuis la RAM principale) prennent la taille de `size_t` : 8 octets sur une construction 64 bits, 4 sur une construction 32 bits (`armeabi-v7a`), soit 24 octets de moins. Chaque construction écrit sa disposition et relit les deux : la sienne d'abord, puis l'autre. Les états déjà écrits restent lisibles.
 - Un état NDS incohérent (voir « Corrigé ») est désormais refusé. Les états réels de Pokémon Perle, rechargés 109 fois en 4 000 images à des instants décalés, ne le sont jamais.

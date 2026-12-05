@@ -64,7 +64,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `bios/` | BIOS émulé (HLE) | | ✓ | ✓ |
 | `support/` | petits outils (bits) | ✓ | ✓ | |
 
-Dossiers propres à un cœur : `boot/` (ROM de démarrage), `infrared/` et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `state/` (états instantanés) du DS.
+Dossiers propres à un cœur : `boot/` (ROM de démarrage), `infrared/` et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/`, `state/` (états instantanés) et `wifi/` (contrôleur Wi-Fi) du DS.
 
 ### Cœur GB/GBC : un fichier par composant
 
