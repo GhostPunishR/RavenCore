@@ -50,6 +50,8 @@ public:
     // Vrai dès que le jeu a accédé à la Wi-Fi ou à WIFIWAITCNT : l'état
     // instantané ne l'inclut qu'alors.
     [[nodiscard]] bool used() const noexcept { return used_; }
+    // Date du dernier calcul du compteur de microsecondes (Machine::check_times).
+    [[nodiscard]] Cycles counter_updated_at() const noexcept { return microseconds_.updated_at(); }
 
 private:
     [[nodiscard]] std::uint16_t port(std::uint32_t offset) const noexcept { return ports_[offset / 2U]; }

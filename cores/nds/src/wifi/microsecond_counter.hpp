@@ -32,6 +32,9 @@ public:
         update(now);
         running_ = running;
     }
+    // Date du dernier calcul : celle d'un accès de l'ARM7, jamais après son
+    // horloge (Machine::check_times).
+    [[nodiscard]] Cycles updated_at() const noexcept { return since_; }
 
 private:
     void update(Cycles now) noexcept {
