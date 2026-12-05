@@ -77,7 +77,8 @@ public:
     // pas encore retiré n'en fait pas partie. Un état faux lève SaveStateError
     // et laisse la machine à moitié restaurée : l'hôte charge toujours dans une
     // machine neuve, construite avec la même ROM. La version 2, la version 1
-    // suivie de la veille, n'est écrite que pendant la veille. La lecture
+    // suivie de la veille, n'est écrite que pendant la veille ; la version 3,
+    // la version 2 suivie de la Wi-Fi, dès que le jeu s'en est servi. La lecture
     // accepte les deux dispositions de chaque version (tailles de file sur 8
     // ou 4 octets, selon la plateforme qui l'a écrite) et refuse un état aux
     // dates incohérentes.
