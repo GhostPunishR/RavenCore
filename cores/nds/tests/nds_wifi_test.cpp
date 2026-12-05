@@ -271,18 +271,26 @@ void random_test() {
     const auto newer = rig.get(0x044);
     check(newer == wifi::random_step(older) && older < 0x800 && newer < 0x800,
           "W_RANDOM : la valeur verrouillée à la lecture précédente, un pas plus loin");
-    std::uint16_t x = 1;
+    // La période se mesure depuis une valeur lue sur le port : celle de la
+    // suite du contrôleur, et non d'une autre suite de la même règle.
+    auto x = older;
     unsigned period = 0;
     do {
         x = wifi::random_step(x);
         ++period;
-    } while (x != 1);
+    } while (x != older);
     check(period == 0x5fd, "W_RANDOM : 5FDh valeurs avant de recommencer");
-    rig.now = 5000 + wifi::RandomGenerator::period;
-    const auto period_later = rig.get(0x1044);
+    const auto advance = [](std::uint16_t value, unsigned steps) {
+        for (unsigned step = 0; step < steps; ++step) value = wifi::random_step(value);
+        return value;
+    };
+    // `older` est la valeur du cycle 1000 ; la lecture à 5000 a verrouillé
+    // celle du cycle 5000, plus de deux périodes plus loin.
     rig.now = 6000;
     const auto mirrored = rig.get(0x1044);
-    check(mirrored == period_later && rig.get(0x044) != mirrored, "même valeur une période plus tard ; miroir actif");
+    const auto direct = rig.get(0x044);
+    check(mirrored == advance(older, 4000) && direct == advance(older, 5000) && direct != mirrored,
+          "W_RANDOM 4000 cycles plus loin ; le miroir 1044h verrouille comme 044h");
 }
 
 // Le bus de l'ARM7 : POWCNT2 bit 1, largeurs, WIFIWAITCNT, IRQ 24 dans IF.
@@ -337,6 +345,9 @@ void state_test() {
     machine.run_frame();
     const auto untouched = machine.save_state();
     check(state_version(untouched) == 1, "Wi-Fi jamais servie : état de version 1");
+    machine.bus7.write32(0x0400'0304U, 3);
+    check(machine.bus7.read32(0x0400'0204U) >> 16U == 0x30 && state_version(machine.save_state()) == 1,
+          "WIFIWAITCNT lu, Wi-Fi alimentée : toujours la version 1");
     rig.use_wifi();
     const auto state = machine.save_state();
     check(state_version(state) == 3 && state.size() > untouched.size(), "Wi-Fi servie : état de version 3");
@@ -358,6 +369,28 @@ void state_test() {
     machine.load_state(untouched);
     machine.bus7.write32(0x0400'0304U, 3);
     check(machine.bus7.read16(registers + 0x012) == 0 && machine.bus7.read32(ram + 0x100) == 0, "version 1 : Wi-Fi à la mise sous tension");
+}
+
+// Veille (HALTCNT = C0h) : version 3 avec la Wi-Fi, version 2 sans.
+void sleep_state_test() {
+    WifiMachine rig;
+    rig.use_wifi();
+    rig.machine.hw.power_down(0xc0U);
+    const auto sleeping = rig.machine.save_state();
+    Machine woken{rig.rom};
+    woken.load_state(sleeping);
+    check(state_version(sleeping) == 3 && woken.asleep() && woken.save_state() == sleeping &&
+              woken.bus7.read32(ram + 0x100) == 0xcafe'f00dU,
+          "version 3 prise en veille : relue en veille, Wi-Fi comprise");
+    WifiMachine dozing;
+    dozing.machine.run_frame();
+    dozing.machine.hw.power_down(0xc0U);
+    const auto asleep_only = dozing.machine.save_state();
+    woken.load_state(asleep_only);
+    woken.bus7.write32(0x0400'0304U, 3);
+    check(state_version(asleep_only) == 2 && woken.asleep() && woken.bus7.read16(registers + 0x012) == 0 &&
+              woken.bus7.read32(ram + 0x100) == 0,
+          "version 2 : relue en veille, Wi-Fi à la mise sous tension");
 }
 
 // États de version 3 faux : tronqué, version inconnue, compteur de
@@ -445,6 +478,7 @@ int main() {
     random_test();
     bus_test();
     state_test();
+    sleep_state_test();
     corrupt_state_test();
     mutation_test();
     return 0;
