@@ -360,11 +360,13 @@ void state_test() {
     check(machine.bus7.read16(registers + 0x012) == 0 && machine.bus7.read32(ram + 0x100) == 0, "version 1 : Wi-Fi à la mise sous tension");
 }
 
-// États de version 3 faux : tronqué, version inconnue.
+// États de version 3 faux : tronqué, version inconnue, compteur de
+// microsecondes daté après l'horloge de l'ARM7.
 void corrupt_state_test() {
     WifiMachine rig;
     rig.use_wifi();
     const auto state = rig.machine.save_state();
+    const auto saved_at = rig.machine.hw.arm7_time();
     const auto& rom = rig.rom;
     auto truncated = state;
     truncated.pop_back();
@@ -372,6 +374,21 @@ void corrupt_state_test() {
     auto future = state;
     future[5] = 4;
     expect_failure<ravenemu::SaveStateError>([&] { Machine broken{rom}; broken.load_state(future); }, "version 4 acceptée");
+    // La date du compteur de microsecondes, gros-boutiste, précède running_,
+    // read_latch_, waitstates_ et used_ : les octets 14 à 7 avant la fin.
+    const auto dated = [&](Cycles time) {
+        auto bytes = state;
+        for (unsigned index = 0; index < 8; ++index)
+            bytes[bytes.size() - 14 + index] = static_cast<std::uint8_t>(time >> (56U - 8U * index));
+        return bytes;
+    };
+    Cycles stored = 0;
+    for (unsigned index = 0; index < 8; ++index) stored = (stored << 8U) | state[state.size() - 14 + index];
+    check(stored != 0 && stored <= saved_at && dated(stored) == state, "date du compteur de microsecondes à sa place");
+    Machine on_time{rom};
+    on_time.load_state(dated(saved_at));
+    expect_failure<ravenemu::SaveStateError>([&] { Machine broken{rom}; broken.load_state(dated(saved_at + 1)); },
+                                             "compteur de microsecondes daté après l'ARM7 accepté");
 }
 
 // Un état de la Wi-Fi faux, quel qu'il soit, ne fait lire ni écrire hors de
