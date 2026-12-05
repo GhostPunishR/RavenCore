@@ -94,7 +94,9 @@ void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_byt
 // neuve) ; le son, les timers et les CPU ont avancé jusqu'à `now`, ou un peu
 // au-delà par un accès du CPU en fin de tranche. Un état faux ne doit ni
 // bloquer run_frame (aucune image ne finirait) ni lancer un rattrapage sans
-// fin : une image de retard au plus, aucune date démesurée.
+// fin : une image de retard au plus, aucune date démesurée. Le compteur de
+// microsecondes de la Wi-Fi a été calculé au plus tard à l'horloge de l'ARM7 :
+// daté après, il resterait figé jusqu'à ce que l'horloge le rattrape.
 void Machine::check_times() const {
     // Plus de mille ans de jeu. Sous cette borne, que `now` suit à un
     // échantillon près par le son, les sommes de dates ne débordent pas.
@@ -106,7 +108,8 @@ void Machine::check_times() const {
     const auto consistent = lcd >= now && lcd - now <= LcdTiming::line_cycles &&
                             hw.lcd.expects_event_at(lcd) && recent(hw.sound.sample_time(), Sound::cycles_per_sample - 1) &&
                             recent(hw.timers9.last(), frame) && recent(hw.timers7.last(), frame) &&
-                            recent(hw.arm9_time(), frame) && recent(hw.arm7_time(), frame);
+                            recent(hw.arm9_time(), frame) && recent(hw.arm7_time(), frame) &&
+                            hw.wifi.counter_updated_at() <= hw.arm7_time();
     if (!consistent) throw SaveStateError("État NDS corrompu");
 }
 
