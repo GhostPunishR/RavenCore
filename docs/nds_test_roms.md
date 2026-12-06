@@ -1,12 +1,13 @@
 # Suites de test publiques du DS, en local
 
-Quatre suites publiques du DS ont été lancées sur RavenNDS. Leurs ROMs ne sont ni dans le dépôt ni dans la CI : elles se compilent et se lancent en local, comme Pokémon Perle. RavenCore ne reprend ni leur code ni leurs données : GBATEK reste la référence, et leurs résultats ne servent de mesure que là où GBATEK ne dit rien.
+Cinq suites publiques du DS ont été lancées sur RavenNDS. Leurs ROMs ne sont ni dans le dépôt ni dans la CI : elles se compilent et se lancent en local, comme Pokémon Perle. RavenCore ne reprend ni leur code ni leurs données : GBATEK reste la référence, et leurs résultats ne servent de mesure que là où GBATEK ne dit rien.
 
 | Suite | Ce qu'elle vérifie | Résultat sur RavenNDS |
 | --- | --- | --- |
 | armwrestler | Instructions ARM et Thumb de l'ARM9 | Toutes les pages passent |
 | arm7wrestler | Les mêmes sur l'ARM7 | Toutes les pages passent, sauf « ARM V5TE » |
 | rockwrestler (version du 2 avril 2023) | IPC (IPCSYNC, IPCFIFO et ses IRQ), division et racine carrée, WRAMCNT, VRAMCNT, TCM, codes de condition, instructions ARMv5 et passage ARM/Thumb | Les 23 tests passent ; les deux pages « Initial State » affichent des valeurs, sans verdict |
+| gbe-plus-nds-tests (version du 22 août 2020) | Sur l'ARM9 : DMA, bits de IF, division et racine carrée, accès non alignés et miroirs de la mémoire, décalages Thumb, timers | Les 48 tests à verdict passent ; deux pages affichent des valeurs, voir plus bas |
 | polyrastertest | Remplissage des polygones 3D, comparé à des captures d'une console | 2 tests sur 100 ; voir plus bas |
 
 ## arm7wrestler : la page « ARM V5TE »
@@ -14,6 +15,24 @@ Quatre suites publiques du DS ont été lancées sur RavenNDS. Leurs ROMs ne son
 L'ARM7 est un ARMv4T. Cette page lui fait exécuter des instructions de l'ARMv5TE (`CLZ`, `LDRD`, `MRC`, `QADD`) et vérifie lesquelles déclenchent l'exception d'instruction indéfinie. Pour le savoir, elle installe son propre gestionnaire à 380FFDCh. GBATEK (« DS Interrupts ») décrit cette adresse : le BIOS d'origine y appelle le gestionnaire de débogage de l'ARM7. Le gestionnaire de la page lit et corrige ensuite l'adresse de retour à une position fixe de la pile que bâtit ce BIOS. GBATEK ne décrit pas cette pile.
 
 Le BIOS HLE de RavenCore boucle sur le vecteur d'instruction indéfinie : la page s'arrête à sa première instruction. Aucun jeu connu n'exécute d'instruction ARMv5 sur l'ARM7 ; l'écart reste ouvert.
+
+## gbe-plus-nds-tests
+
+Six programmes en assembleur, pour l'ARM9 seul, assemblés en local avec les binutils GNU. Le programme des timers ne s'assemble pas tel quel : son `common.s` définit deux fois les mêmes étiquettes. La copie locale renomme le second jeu.
+
+| Programme | Tests à verdict | Résultat |
+| --- | --- | --- |
+| DMA | Transferts des quatre canaux, remplissages | 8 sur 8 |
+| IRQ | Bits de IF : VBlank, HBlank, VCount, timers 0 à 3, DMA 0 à 3 | 11 sur 11 |
+| Math | Division (trois modes, division par zéro, valeurs maximales), racine carrée sur 32 et 64 bits | 9 sur 9 |
+| Memory | Lectures et écritures non alignées sur 16 et 32 bits, BIOS de l'ARM9, slot GBA désélectionné, miroirs (RAM principale, WRAM partagée, palettes, OAM, ITCM) | 11 sur 11 |
+| THUMB | `LSL` et `LSR` immédiats (0, 16 et 31) | 6 sur 6 |
+| Timer | Cascade, arrêt, valeur de rechargement | 3 sur 3 |
+
+Deux pages affichent des valeurs sans les juger :
+
+- **Timer, diviseurs** : le compte du timer 0 pendant 5 trames, à chaque diviseur. GBATEK donne 560 190 cycles par trame à 33,51 MHz : 5 trames font AAF4h à F/64, 2ABDh à F/256 et AAFh à F/1024, les valeurs affichées. À F/1, BD27h est à 15 cycles des 5 trames exactes (BD36h) : le temps des boucles qui guettent VCOUNT.
+- **Memory, « BIOS RAM USAGE »** : ce que le firmware laisse en RAM principale. Sur RavenNDS, c'est le démarrage direct qui l'écrit, d'après GBATEK : identifiant de la puce, démarrage normal (1), pseudo et étalonnage de l'écran tactile des réglages. Le compteur de trames reste à 0 : GBATEK n'en donne qu'un exemple, relevé sous un autre émulateur.
 
 ## polyrastertest
 
