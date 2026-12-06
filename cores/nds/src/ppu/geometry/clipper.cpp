@@ -1,5 +1,8 @@
 #include "ppu/geometry/clipper.hpp"
 
+#include <algorithm>
+#include <utility>
+
 namespace ravenemu::nds::geometry {
 
 namespace {
@@ -15,6 +18,12 @@ struct Plane {
 };
 
 constexpr std::array<Plane, 6> planes{{{2, true}, {2, false}, {0, true}, {0, false}, {1, true}, {1, false}}};
+
+constexpr std::size_t largest_clip(std::size_t vertices) noexcept {
+    for (std::size_t plane = 0; plane < planes.size(); ++plane) vertices += vertices / 2;
+    return vertices;
+}
+static_assert(largest_clip(4) == Clipper::capacity);
 
 std::int64_t lerp(std::int64_t from, std::int64_t to, std::int64_t numerator, std::int64_t denominator) noexcept {
     return from + (to - from) * numerator / denominator;
@@ -33,29 +42,34 @@ ClipVertex intersection(const ClipVertex& inside, const ClipVertex& outside, std
 
 } // namespace
 
-ClipResult clip_polygon(const std::vector<ClipVertex>& polygon) {
+ClipResult Clipper::clip(std::span<const ClipVertex> polygon) noexcept {
     ClipResult result;
-    result.vertices = polygon;
     for (const auto& vertex : polygon)
         if (vertex.position[2] > vertex.position[3]) result.crosses_far = true;
+    auto input = polygon;
+    auto* output = first_.data();
+    auto* spare = second_.data();
     for (const auto& plane : planes) {
-        if (result.vertices.empty()) break;
-        std::vector<ClipVertex> kept;
-        const auto& input = result.vertices;
+        if (input.empty()) break;
+        // Tout du bon côté : la face ne change rien.
+        if (std::all_of(input.begin(), input.end(), [&](const ClipVertex& vertex) { return plane.distance(vertex) >= 0; })) continue;
+        result.clipped = true;
+        std::size_t kept = 0;
         for (std::size_t index = 0; index < input.size(); ++index) {
             const auto& current = input[index];
             const auto& next = input[(index + 1) % input.size()];
             const auto d_current = plane.distance(current);
             const auto d_next = plane.distance(next);
-            if (d_current >= 0) kept.push_back(current);
-            else result.clipped = true;
+            if (d_current >= 0) output[kept++] = current;
             if ((d_current >= 0) != (d_next >= 0)) {
-                if (d_current >= 0) kept.push_back(intersection(current, next, d_current, d_next));
-                else kept.push_back(intersection(next, current, d_next, d_current));
+                if (d_current >= 0) output[kept++] = intersection(current, next, d_current, d_next);
+                else output[kept++] = intersection(next, current, d_next, d_current);
             }
         }
-        result.vertices = std::move(kept);
+        input = {output, kept};
+        std::swap(output, spare);
     }
+    result.vertices = input;
     return result;
 }
 

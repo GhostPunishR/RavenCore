@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 // Des sommets aux polygones (GBATEK, « DS 3D Polygon Attributes », « DS 3D
@@ -80,9 +81,9 @@ public:
 
 private:
     void add_vertex(const Matrix& clip, const Matrix& texture);
-    void complete(const std::vector<ClipVertex>& polygon, bool flip, std::size_t shared);
+    void complete(std::span<const ClipVertex> polygon, bool flip, std::size_t shared);
     [[nodiscard]] Vertex to_vertex(const ClipVertex& vertex) const noexcept;
-    [[nodiscard]] bool hidden_one_dot(const std::vector<Vertex>& vertices) const noexcept;
+    [[nodiscard]] bool hidden_one_dot(std::span<const Vertex> vertices) const noexcept;
 
     std::array<std::uint8_t, 3> color_{63, 63, 63};
     std::array<std::int16_t, 2> texcoord_{};  // S, T tels que TEXCOORD les a donnés
@@ -104,6 +105,7 @@ private:
     PolygonRam building_;
     PolygonRam rendering_;
     bool overflow_{};
+    Clipper clipper_;  // tampons du découpage, hors état instantané
 };
 
 } // namespace ravenemu::nds::geometry

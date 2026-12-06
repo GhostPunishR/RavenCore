@@ -130,7 +130,8 @@ void PolygonAssembler::add_vertex(const Matrix& clip, const Matrix& m) {
         break;
     default:  // bande de quadrilatères : v0, v1, v3, v2
         if (pending_.size() < 4) return;
-        complete({pending_[0], pending_[1], pending_[3], pending_[2]}, false, strip_polygons_ > 0 ? 2 : 0);
+        const std::array<ClipVertex, 4> quad{pending_[0], pending_[1], pending_[3], pending_[2]};
+        complete(quad, false, strip_polygons_ > 0 ? 2 : 0);
         pending_.erase(pending_.begin(), pending_.begin() + 2);
         break;
     }
@@ -156,7 +157,7 @@ Vertex PolygonAssembler::to_vertex(const ClipVertex& source) const noexcept {
     return vertex;
 }
 
-bool PolygonAssembler::hidden_one_dot(const std::vector<Vertex>& vertices) const noexcept {
+bool PolygonAssembler::hidden_one_dot(std::span<const Vertex> vertices) const noexcept {
     if ((attributes_ & 0x2000U) != 0) return false;
     const auto& first = vertices.front();
     const auto one_point = std::all_of(vertices.begin(), vertices.end(), [&](const Vertex& vertex) {
@@ -168,17 +169,18 @@ bool PolygonAssembler::hidden_one_dot(const std::vector<Vertex>& vertices) const
     return one_point && far;
 }
 
-void PolygonAssembler::complete(const std::vector<ClipVertex>& polygon, bool flip, std::size_t shared) {
+void PolygonAssembler::complete(std::span<const ClipVertex> polygon, bool flip, std::size_t shared) {
     const auto stored_before = previous_stored_whole_;
     previous_stored_whole_ = false;
-    const auto result = clip_polygon(polygon);
+    const auto result = clipper_.clip(polygon);
     if (result.vertices.empty() || (result.crosses_far && (attributes_ & 0x1000U) == 0)) return;
     // Un quadrilatère croisé, forme « interdite » pour GBATEK (« Prohibited Quad
     // shapes »), peut dépasser une fois découpé les 10 sommets d'un polygone.
     // GBATEK ne dit pas ce que fait la console ; RavenCore ne le garde pas.
-    if (result.vertices.size() > Polygon{}.vertices.size()) return;
-    std::vector<Vertex> vertices;
-    for (const auto& vertex : result.vertices) vertices.push_back(to_vertex(vertex));
+    std::array<Vertex, std::tuple_size_v<decltype(Polygon::vertices)>> screen;
+    if (result.vertices.size() > screen.size()) return;
+    for (std::size_t index = 0; index < result.vertices.size(); ++index) screen[index] = to_vertex(result.vertices[index]);
+    const std::span<const Vertex> vertices{screen.data(), result.vertices.size()};
     // Aire signée à l'écran (y vers le haut) : positive dans le sens inverse
     // des aiguilles d'une montre, la face avant ; nulle pour un segment.
     std::int64_t area = 0;
