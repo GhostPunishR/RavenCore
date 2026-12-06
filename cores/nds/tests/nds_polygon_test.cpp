@@ -195,28 +195,40 @@ void viewport_test() {
           "viewport 10, 20, 109, 119 : 100 points de large et de haut");
 }
 
+void viewport_rounding_test() {
+    Bench bench;
+    bench.begin(0);
+    bench.vertex(0, 0.5);
+    bench.vertex(0.5, 1.0 / 3);
+    bench.vertex(0, -1.0 / 3);
+    // GBATEK ne dit pas comment Y s'arrondit : la console tronque de haut en bas,
+    // donc depuis le bas du viewport le quotient s'arrondit vers le haut.
+    check(bench.vertex_of(0, 0).screen_y == 144 && bench.vertex_of(0, 1).screen_y == 128 && bench.vertex_of(0, 2).screen_y == 65,
+          "Y du viewport : exact s'il tombe juste, sinon arrondi vers le haut");
+}
+
 void one_dot_test() {
     Bench bench;
     bench.begin(0);
     bench.vertex(0, 0);
     bench.vertex(0.001, 0);
-    bench.vertex(0, 0.001);  // un seul point à l'écran
+    bench.vertex(0, -0.001);  // un seul point à l'écran : Y se tronque de haut en bas
     bench.engine.write(0x210, 0, all, bench.now);  // DISP_1DOT_DEPTH : 0, tout de suite
     bench.begin(0);
     bench.vertex(0, 0);
     bench.vertex(0.001, 0);
-    bench.vertex(0, 0.001);
+    bench.vertex(0, -0.001);
     check(bench.ram().polygons.size() == 1, "point plus loin que DISP_1DOT_DEPTH : caché");
     bench.begin(0, both_faces | 0x2000U);
     bench.vertex(0, 0);
     bench.vertex(0.001, 0);
-    bench.vertex(0, 0.001);
+    bench.vertex(0, -0.001);
     check(bench.ram().polygons.size() == 2, "POLYGON_ATTR bit 13 : gardé");
     bench.engine.write(0x210, 8, all, bench.now);  // 1,0 avec 3 bits de fraction : w = 1,0 n'est pas plus loin
     bench.begin(0);
     bench.vertex(0, 0);
     bench.vertex(0.001, 0);
-    bench.vertex(0, 0.001);
+    bench.vertex(0, -0.001);
     check(bench.ram().polygons.size() == 3, "DISP_1DOT_DEPTH en 12.3, w en 20.12");
 }
 
@@ -314,6 +326,7 @@ int main() {
     strips_test();
     clipping_test();
     viewport_test();
+    viewport_rounding_test();
     one_dot_test();
     texture_coordinates_test();
     swap_and_overflow_test();

@@ -506,6 +506,9 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **3D NDS : arrondi du Y des sommets.** GBATEK (« VIEWPORT ») donne `(y + w) × hauteur / 2w + Y1`, Y montant depuis le bas, sans dire comment arrondir. RavenCore tronquait vers le bas de l'écran ; les captures d'une console dans polyrastertest montrent une troncature dans le sens du balayage, de haut en bas. Un sommet entre deux lignes remonte donc d'une ligne. Un sommet qui tombe juste ne bouge pas : un polygone plein écran couvre toujours ses 192 lignes.
+  - En local, sur polyrastertest, tests 1 à 37 (les seuls que ses captures permettent de lire) : de 6 250 à 2 586 points faux, et les tests 2 et 5 réussissent. Sur Pokémon Perle, depuis le démarrage et six états réels, 600 images chacun : son et sauvegarde inchangés, et un état relu redonne les mêmes images ; certains bords de la 3D montent d'une ligne.
+  - Test : `nds_raven_polygons`, un Y qui tombe juste et deux qui s'arrondissent vers le haut, de part et d'autre du centre. Le polygone d'un point décale désormais son troisième sommet vers le bas, pour rester sur une seule ligne.
 - **Son NDS : la rampe de `SoundBias` ne donne plus un signal continu.** La sortie retirait 200h, quel que soit le biais. Les jeux baissent le biais à 0 avant la veille ; c'est le cas de Pokémon Perle quand le couvercle se ferme. La sortie tombait alors à -32768 et y restait. Elle retire désormais le biais lui-même, comme une sortie couplée en alternatif : la rampe ne s'entend plus. Au biais habituel de 200h, rien ne change. À 0, la moitié négative du signal est écrêtée.
   - Test : `nds_raven_sound`, sortie aux biais 0, 200h, 380h et 3FFh, bornée à -200h..1FFh, et rampe muette.
 - **Câble distant : un transfert en attente n'est plus oublié au changement de machine.** Un octet (GB/GBC) ou un transfert (GBA) du partenaire peut attendre que cette console atteigne son cycle. Si la machine changeait à ce moment (état relu, redémarrage, ROM chargée, câble retiré), il était oublié sans réponse. Le partenaire, qui attend chaque réponse en temps réel, restait alors bloqué jusqu'au débranchement. Il reçoit maintenant sa réponse sur-le-champ, comme d'une console sans câble : 0xFF en GB/GBC, les lignes au repos en GBA.
@@ -549,6 +552,14 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Documentation
 
+- **Suites de test publiques du DS, en local** ([docs/nds_test_roms.md](docs/nds_test_roms.md)) :
+  - armwrestler passe sur l'ARM9 ;
+  - rockwrestler passe ses 23 tests : IPC, division et racine carrée, WRAMCNT, VRAMCNT, TCM, instructions ARMv4 et ARMv5 ;
+  - gbe-plus-nds-tests passe ses 48 tests à verdict sur l'ARM9 : DMA, bits de IF, division et racine carrée, accès non alignés et miroirs de la mémoire, décalages Thumb, timers ;
+  - arm7wrestler passe sur l'ARM7, sauf sa page « ARM V5TE ». Celle-ci compte sur la pile que bâtit le BIOS d'origine avant d'appeler son gestionnaire de débogage, et GBATEK ne décrit pas cette pile ; aucun jeu connu n'exécute d'instruction ARMv5 sur l'ARM7 ;
+  - polyrastertest : ses captures ne se lisent que pour les tests 1 à 37 ; ce qui reste faux n'est pas dans GBATEK.
+
+  Ces ROMs ne sont ni dans le dépôt ni dans la CI, et RavenCore ne reprend ni leur code ni leurs données.
 - **Temps entre l'ARM9 et l'ARM7** ([docs/nds_timing.md](docs/nds_timing.md)) :
   - **le modèle** : l'ARM9 puis l'ARM7 avancent par tranches d'au plus 64 cycles, coupées par les événements ;
   - **ses conséquences** : sur un aller-retour, l'ARM9 voit la réponse de l'ARM7 jusqu'à une tranche trop tard ;

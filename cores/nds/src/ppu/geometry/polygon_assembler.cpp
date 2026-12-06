@@ -19,6 +19,12 @@ constexpr std::uint8_t expand_color(std::uint32_t five) noexcept { return static
 
 constexpr std::int16_t wrap16(std::int64_t value) noexcept { return static_cast<std::int16_t>(static_cast<std::uint16_t>(value & 0xffff)); }
 
+// Quotient arrondi vers le haut, pour un diviseur positif.
+constexpr std::int64_t divide_rounding_up(std::int64_t numerator, std::int64_t divisor) noexcept {
+    const auto quotient = numerator / divisor;
+    return numerator % divisor > 0 ? quotient + 1 : quotient;
+}
+
 } // namespace
 
 void PolygonAssembler::set_color(std::uint32_t parameter) noexcept {
@@ -140,7 +146,10 @@ Vertex PolygonAssembler::to_vertex(const ClipVertex& source) const noexcept {
     const std::int64_t height = static_cast<std::int64_t>(viewport_ >> 24U) - y1 + 1;
     const auto w = source.position[3];
     vertex.screen_x = static_cast<std::int32_t>(w == 0 ? x1 : (source.position[0] + w) * width / (2 * w) + x1);
-    vertex.screen_y = static_cast<std::int32_t>(w == 0 ? y1 : (source.position[1] + w) * height / (2 * w) + y1);
+    // GBATEK ne dit pas comment Y s'arrondit. Les captures d'une console (polyrastertest)
+    // montrent une troncature dans le sens du balayage, de haut en bas : vu depuis Y1,
+    // en bas, le quotient s'arrondit donc vers le haut.
+    vertex.screen_y = static_cast<std::int32_t>(w == 0 ? y1 : divide_rounding_up((source.position[1] + w) * height, 2 * w) + y1);
     for (unsigned index = 0; index < 3; ++index) vertex.color[index] = static_cast<std::uint8_t>(source.color[index]);
     vertex.s = static_cast<std::int16_t>(source.texture[0]);
     vertex.t = static_cast<std::int16_t>(source.texture[1]);
