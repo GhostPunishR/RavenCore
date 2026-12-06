@@ -286,6 +286,7 @@ void engine_test() {
     engine.write(0x10, 4, 0x1ffU);  // BG0HOFS = 4
     engine.render_line(0, vram, memory, line);
     check(line[3] == 0x03e0 && line[4] == 0x7c00 && line[12] == 0x001f, "défilement horizontal");
+    check(line[251] == 0x001f && line[252] == 0x03e0 && line[255] == 0x03e0, "défilement horizontal : la tuile coupée au bord droit");
     engine.write(0x00, 0x0002'0000U, all);  // affichage de la VRAM, banque A
     vram.set_control(0, 0x80);
     vram.write(Vram::lcdc, (5 * 256 + 7) * 2, 0x1234, 2);
@@ -734,6 +735,10 @@ void extended_palettes_test() {
     engine.render_line(0, vram, memory, line);
     check(line[5] == 0x001f && line[4] == 0x7c00 && line[6] == 0x7c00 && line[0] == 0x7c00,
           "256 couleurs : chaque point de la ligne de tuile, moitié droite comprise");
+    for (unsigned byte = 0; byte < 4; ++byte) vram.write(Vram::bg_a, 64 + byte, 0, 1);  // moitié gauche vide
+    engine.render_line(0, vram, memory, line);
+    check(line[3] == 0x001f && line[4] == 0x7c00 && line[7] == 0x7c00, "256 couleurs : moitié gauche vide, moitié droite tracée");
+    for (unsigned byte = 0; byte < 4; ++byte) vram.write(Vram::bg_a, 64 + byte, 1, 1);
     vram.write(Vram::bg_a, 0x800, 0x0801, 2);   // retournement vertical : la ligne 7 à la ligne 0
     engine.render_line(0, vram, memory, line);
     check(line[0] == 0x001f && line[1] == 0x7c00, "fond texte : retournement vertical des tuiles");
