@@ -554,6 +554,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 - **Suites de test publiques du DS, en local** ([docs/nds_test_roms.md](docs/nds_test_roms.md)) :
   - armwrestler passe sur l'ARM9 ;
+  - rockwrestler passe ses 23 tests : IPC, division et racine carrée, WRAMCNT, VRAMCNT, TCM, instructions ARMv4 et ARMv5 ;
   - arm7wrestler passe sur l'ARM7, sauf sa page « ARM V5TE ». Celle-ci compte sur la pile que bâtit le BIOS d'origine avant d'appeler son gestionnaire de débogage, et GBATEK ne décrit pas cette pile ; aucun jeu connu n'exécute d'instruction ARMv5 sur l'ARM7 ;
   - polyrastertest : ses captures ne se lisent que pour les tests 1 à 37 ; ce qui reste faux n'est pas dans GBATEK.
 

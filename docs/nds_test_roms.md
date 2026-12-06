@@ -1,11 +1,12 @@
 # Suites de test publiques du DS, en local
 
-Trois suites publiques du DS ont été lancées sur RavenNDS. Leurs ROMs ne sont ni dans le dépôt ni dans la CI : elles se compilent et se lancent en local, comme Pokémon Perle. RavenCore ne reprend ni leur code ni leurs données : GBATEK reste la référence, et leurs résultats ne servent de mesure que là où GBATEK ne dit rien.
+Quatre suites publiques du DS ont été lancées sur RavenNDS. Leurs ROMs ne sont ni dans le dépôt ni dans la CI : elles se compilent et se lancent en local, comme Pokémon Perle. RavenCore ne reprend ni leur code ni leurs données : GBATEK reste la référence, et leurs résultats ne servent de mesure que là où GBATEK ne dit rien.
 
 | Suite | Ce qu'elle vérifie | Résultat sur RavenNDS |
 | --- | --- | --- |
 | armwrestler | Instructions ARM et Thumb de l'ARM9 | Toutes les pages passent |
 | arm7wrestler | Les mêmes sur l'ARM7 | Toutes les pages passent, sauf « ARM V5TE » |
+| rockwrestler (version du 2 avril 2023) | IPC (IPCSYNC, IPCFIFO et ses IRQ), division et racine carrée, WRAMCNT, VRAMCNT, TCM, codes de condition, instructions ARMv5 et passage ARM/Thumb | Les 23 tests passent ; les deux pages « Initial State » affichent des valeurs, sans verdict |
 | polyrastertest | Remplissage des polygones 3D, comparé à des captures d'une console | 2 tests sur 100 ; voir plus bas |
 
 ## arm7wrestler : la page « ARM V5TE »
