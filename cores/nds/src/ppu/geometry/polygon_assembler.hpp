@@ -34,8 +34,10 @@
 //   sommets communs dans la RAM ; coupé, il les y écrit tous ;
 // - RAM pleine (2048 polygones, 6144 sommets) : le polygone est perdu et le
 //   débordement signalé (DISP3DCNT bit 13).
-// Choix de RavenCore, faute de détail dans GBATEK : le test de face, et le
-// stockage des polygones cachés par leur face hors de la RAM.
+// Choix de RavenCore, faute de détail dans GBATEK : le test de face, le
+// stockage des polygones cachés par leur face hors de la RAM, et l'abandon
+// d'un polygone de plus de 10 sommets une fois découpé (quadrilatère croisé,
+// forme interdite).
 namespace ravenemu::nds::geometry {
 
 class PolygonAssembler {

@@ -173,6 +173,10 @@ void PolygonAssembler::complete(const std::vector<ClipVertex>& polygon, bool fli
     previous_stored_whole_ = false;
     const auto result = clip_polygon(polygon);
     if (result.vertices.empty() || (result.crosses_far && (attributes_ & 0x1000U) == 0)) return;
+    // Un quadrilatère croisé, forme « interdite » pour GBATEK (« Prohibited Quad
+    // shapes »), peut dépasser une fois découpé les 10 sommets d'un polygone.
+    // GBATEK ne dit pas ce que fait la console ; RavenCore ne le garde pas.
+    if (result.vertices.size() > Polygon{}.vertices.size()) return;
     std::vector<Vertex> vertices;
     for (const auto& vertex : result.vertices) vertices.push_back(to_vertex(vertex));
     // Aire signée à l'écran (y vers le haut) : positive dans le sens inverse
