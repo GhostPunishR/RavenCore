@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <utility>
 
 // Textures 3D, d'après GBATEK (« DS Memory Control - VRAM », « DS 3D Texture
 // Attributes », « DS 3D Texture Formats », « DS 3D Texture Blending ») :
@@ -185,7 +186,9 @@ struct Scene {
     Vram vram = texture_vram();
 
     Scene() { registers.write(0x354 - 0x320, 0x7fff, 0xffffU); }
-    void square(std::uint32_t texture, std::uint32_t attributes, Color color = {63, 63, 63}, std::int32_t z = 0, std::uint32_t palette = 0) {
+    // `transposed` : s suit les lignes et t les colonnes.
+    void square(std::uint32_t texture, std::uint32_t attributes, Color color = {63, 63, 63}, std::int32_t z = 0, std::uint32_t palette = 0,
+                bool transposed = false) {
         geometry::Polygon polygon;
         polygon.attributes = attributes;
         polygon.texture = texture;
@@ -198,6 +201,7 @@ struct Scene {
             vertex.color = color;
             vertex.s = static_cast<std::int16_t>(x * 16);
             vertex.t = static_cast<std::int16_t>((192 - y) * 16);
+            if (transposed) std::swap(vertex.s, vertex.t);
             polygon.vertices[polygon.count++] = static_cast<std::uint16_t>(ram.vertices.size());
             ram.vertices.push_back(vertex);
         }
@@ -218,6 +222,12 @@ void render_test() {
           "texture directe appliquée point pour texel, (0, 0) en haut à gauche");
     scene.render(0);
     check(scene.renderer.pixel(3, 5).color == Color{63, 63, 63}, "DISP3DCNT bit 0 à 0 : pas de texture");
+    Scene turned;  // s constant le long d'une ligne, t variable : chaque point garde son texel
+    turned.vram = scene.vram;
+    turned.square(format(7), opaque, Color{63, 63, 63}, 0, 0, true);
+    turned.render();
+    check(turned.renderer.pixel(3, 5).color == Color{11, 7, 0} && turned.renderer.pixel(4, 5).color == Color{11, 9, 0},
+          "texture tournée : t change le long de la ligne");
 
     Scene holes;  // texel transparent : rien n'est dessiné, sauf en décalque
     holes.vram.write(Vram::texture, 0, 0x001f, 2);

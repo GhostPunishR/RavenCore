@@ -86,10 +86,10 @@ void Renderer::render(const geometry::PolygonRam& ram, std::uint32_t display_con
 // Couleur et alpha d'un point : texel et couleur du sommet mêlés selon le
 // mode du polygone (texture_blend.hpp).
 Shade Renderer::shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha, const Frame& frame,
-                      const TextureView* texture) noexcept {
+                      const Texel* sampled) noexcept {
     const auto mode = (polygon.attributes >> 4U) & 3U;
-    const auto textured = texture != nullptr;
-    const auto texel = textured ? sample_texture(frame.vram, *texture, fragment.s, fragment.t) : Texel{{63, 63, 63}, 31};
+    const auto textured = sampled != nullptr;
+    const auto texel = textured ? *sampled : Texel{{63, 63, 63}, 31};
     if (mode == 1 && textured) return decal(texel, fragment.color, alpha);
     if (mode == 2) {
         const auto table = expand_color(frame.registers.toon_color(fragment.color[0] >> 1U));
@@ -116,6 +116,12 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     // Texture décodée une fois pour le polygone (DISP3DCNT bit 0, format non nul).
     const auto textured = (frame.display_control & 1U) != 0 && texture_format(polygon) != 0;
     const auto texture = textured ? texture_view(polygon.texture, polygon.palette) : TextureView{};
+    // Texel du point précédent, gardé : il ne dépend que de s / 16 et t / 16,
+    // souvent les mêmes pour deux points voisins (texture agrandie), et la
+    // VRAM ne change pas pendant le rendu.
+    Texel texel{};
+    std::array<std::int32_t, 2> texel_at{};
+    auto texel_known = false;
     rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size, fragments_);
     for (const auto& fragment : fragments_) {
         if (wireframe && !fragment.edge) continue;
@@ -131,7 +137,12 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
             stencil_[index] = 1;
             continue;
         }
-        const auto point = shade(polygon, fragment, alpha, frame, textured ? &texture : nullptr);
+        if (textured && (!texel_known || texel_at != std::array{fragment.s >> 4, fragment.t >> 4})) {
+            texel = sample_texture(frame.vram, texture, fragment.s, fragment.t);
+            texel_at = {fragment.s >> 4, fragment.t >> 4};
+            texel_known = true;
+        }
+        const auto point = shade(polygon, fragment, alpha, frame, textured ? &texel : nullptr);
         if (point.alpha <= reference) continue;
         if (point.alpha == 31 || !blending || pixel.alpha == 0) {
             pixel.color = point.color;

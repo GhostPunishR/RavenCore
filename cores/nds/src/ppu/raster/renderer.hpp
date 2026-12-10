@@ -90,9 +90,9 @@ private:
 
     void clear(const Frame& frame) noexcept;
     void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame);
-    // `texture` : celle du polygone, ou nullptr sans texture.
+    // `texel` : celui du point, ou nullptr sans texture.
     [[nodiscard]] static Shade shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha,
-                                     const Frame& frame, const TextureView* texture) noexcept;
+                                     const Frame& frame, const Texel* texel) noexcept;
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
