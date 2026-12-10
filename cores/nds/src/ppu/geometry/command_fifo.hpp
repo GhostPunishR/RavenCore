@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <vector>
 
 // File des commandes de géométrie (GBATEK, « DS 3D Geometry Commands ») :
 // un FIFO de 256 entrées et un PIPE de 4 ; une entrée porte une commande de
@@ -96,7 +97,7 @@ public:
     }
     [[nodiscard]] Entry front() const { return pipe_.front(); }
     void pop() {
-        pipe_.pop_front();
+        pipe_.erase(pipe_.begin());
         if (pipe_.size() < 3)
             for (unsigned moved = 0; moved < 2 && !fifo_.empty(); ++moved) {
                 pipe_.push_back(fifo_.front());
@@ -110,7 +111,7 @@ public:
     [[nodiscard]] bool full() const noexcept { return fifo_.size() >= fifo_capacity; }
 
 private:
-    std::deque<Entry> pipe_;
+    std::vector<Entry> pipe_;  // 4 entrées au plus : un tableau suffit
     std::deque<Entry> fifo_;
 };
 
