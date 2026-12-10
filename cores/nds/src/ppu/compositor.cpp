@@ -81,23 +81,30 @@ void Engine2d::compose_pixels(unsigned line, const Layers& layers, const ObjectL
             ++count;
         }
     }
+    const auto mode = (effect_control >> 6U) & 3U;
     for (unsigned x = 0; x < width; ++x) {
         const auto mask = windows ? window_mask(x, line, objects) : 0x3fU;
         std::array<unsigned, 2> id{backdrop_layer, backdrop_layer};
         std::array<std::uint16_t, 2> color{backdrop, backdrop};
         unsigned found = 0;
+        // Le second calque ne sert qu'au mélange : inutile de le chercher si
+        // le premier ne peut pas se mélanger (objet semi-transparent, ou
+        // première cible en mode 1).
+        unsigned wanted = 2;
         const auto take = [&](unsigned layer, std::uint16_t value) {
-            if (found < 2) {
-                id[found] = layer;
-                color[found] = value;
-                ++found;
-            }
+            if (found >= wanted) return;
+            id[found] = layer;
+            color[found] = value;
+            ++found;
+            const auto semi = layer == object_layer && objects->semi_transparent[x];
+            const auto blends = (mask & 0x20U) != 0 && (semi || (mode == 1 && ((effect_control >> layer) & 1U) != 0));
+            if (found == 1 && !blends) wanted = 1;
         };
         // Par priorité croissante : l'objet passe devant les fonds de même
         // priorité, donc avant le premier fond de priorité égale ou plus grande.
         auto object_pending = objects_on && (mask & 0x10U) != 0 &&
                               (objects->color[x] & ObjectLine::transparent) == 0 && objects->priority[x] < 4;
-        for (unsigned next = 0; next < count && found < 2; ++next) {
+        for (unsigned next = 0; next < count && found < wanted; ++next) {
             if (object_pending && objects->priority[x] <= order_priority[next]) {
                 take(object_layer, objects->color[x]);
                 object_pending = false;
@@ -110,7 +117,6 @@ void Engine2d::compose_pixels(unsigned line, const Layers& layers, const ObjectL
         if ((mask & 0x20U) != 0) {
             const auto first_target = (effect_control >> id[0]) & 1U;
             const auto second_target = (effect_control >> (8U + id[1])) & 1U;
-            const auto mode = (effect_control >> 6U) & 3U;
             const auto semi = id[0] == object_layer && objects->semi_transparent[x];
             // Calque 3D en première cible : EVA et EVB tirés de l'alpha du point.
             const auto three_d = id[0] == 0 && layers.three_d;
