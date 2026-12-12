@@ -182,7 +182,7 @@ Les options de RavenNDS s'affichent en français, dans les catégories **Image**
 | Disposition des écrans | `ravenemu_nds_screen_layout` | `top_bottom` : haut, puis bas (par défaut) ; `left_right` : côte à côte ; `bottom_top` : bas, puis haut ; `top_only`, `bottom_only` : un seul écran. Appliquée en jeu ; le crayon suit l'écran du bas, sans écran tactile quand il n'est pas affiché |
 | Langue de la console | `ravenemu_nds_language` | `auto` (par défaut) : celle du frontend, l'anglais si le DS ne la connaît pas, le français si le frontend ne la donne pas. Ou `fr`, `en`, `de`, `it`, `es`, `ja`. Les jeux en plusieurs langues la suivent ; appliquée au chargement du jeu et au redémarrage |
 
-Pas encore : les codes de triche, le micro et la communication sans fil. Le contrôleur Wi-Fi répond aux jeux qui le vérifient au démarrage, comme Pokémon Perle avant de proposer « Continuer », mais n'émet ni ne reçoit rien. Sur un PC de bureau, Pokémon Perle tourne plus vite que le temps réel ; sur téléphone, la vitesse reste à mesurer.
+Pas encore : les codes de triche, le micro et la communication sans fil. Le contrôleur Wi-Fi répond aux jeux qui le vérifient au démarrage, comme Pokémon Perle avant de proposer « Continuer », mais n'émet ni ne reçoit rien. Sur la machine de développement, Pokémon Perle approche le temps réel (59,8 images/s) dans une ville en 3D comme Féli-Cité, à 59 images/s environ ; sur téléphone, la vitesse reste à mesurer.
 
 ## Intégrer dans un projet
 

@@ -1,8 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <span>
 
 // Découpage d'un polygone contre le volume de vue (GBATEK, « DS 3D Polygon
 // Definitions by Vertices », Clipping) : -w ≤ x, y, z ≤ w. Un sommet hors
@@ -25,11 +26,29 @@ struct ClipVertex {
 };
 
 struct ClipResult {
-    std::vector<ClipVertex> vertices;  // vide : hors du volume
-    bool clipped{};                    // un sommet au moins a été remplacé
-    bool crosses_far{};                // un sommet au-delà du plan lointain
+    std::span<const ClipVertex> vertices;  // vide : hors du volume
+    bool clipped{};                        // un sommet au moins a été remplacé
+    bool crosses_far{};                    // un sommet au-delà du plan lointain
 };
 
-ClipResult clip_polygon(const std::vector<ClipVertex>& polygon);
+// Garde ses deux tampons de travail d'un polygone à l'autre : aucun appel
+// n'alloue de mémoire.
+class Clipper {
+public:
+    // Au plus 4 sommets en entrée. Les sommets rendus sont ceux de `polygon`
+    // si rien n'est coupé, sinon ceux des tampons : valides jusqu'à l'appel
+    // suivant.
+    [[nodiscard]] ClipResult clip(std::span<const ClipVertex> polygon) noexcept;
+
+    // Une face garde les sommets du bon côté et ajoute un sommet par arête
+    // qui la traverse. Pour n sommets, k traversées (k pair, k ≤ n) laissent
+    // au plus n - k/2 sommets dedans : n + n/2 en tout. Un quadrilatère croisé
+    // peut ainsi grandir de 4 à 6, 9, 13, 19, 28 puis 42 sommets.
+    static constexpr std::size_t capacity = 42;
+
+private:
+    std::array<ClipVertex, capacity> first_;
+    std::array<ClipVertex, capacity> second_;
+};
 
 } // namespace ravenemu::nds::geometry

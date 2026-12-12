@@ -478,6 +478,14 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - `libretro/src/nds/`, RavenNDS.
 
   Les symboles C++ des adaptateurs restent cachés dans leur bibliothèque sur tous les systèmes, macOS compris ; seule l'interface Libretro en sort, comme avant. Pour le vérifier, l'ancienne et la nouvelle bibliothèque ont été menées par la même interface, l'horloge figée, sur 64 scénarios, avec les ROM de test publiques GB, GBC et GBA et, en local, Pokémon Perle. Les scénarios couvraient les options v2 et anciennes, leur changement en jeu, les capteurs, la vibration, les boutons et le stick, le câble link, les codes de triche, les états (refus compris), le redémarrage, SAVE_RAM et la carte mémoire. Images, son, états, mémoire, messages et journal sont identiques. Le coût est nul : moins de 0,01 % d'instructions en plus.
+- **Cœur NDS : 13 % d'instructions en moins dans une ville en 3D, aux résultats identiques.** Sur Pokémon Perle, en local, à Féli-Cité (la ville en 3D en haut, la Pokémontre en bas), pour 120 images depuis le même moment : 189,3 → 164,9 millions d'instructions par image. Sur la machine de développement, 1 200 images y prennent 20,5 s de calcul au lieu de 22,9 (meilleur de quatre passes, chargement de la ROM compris) : environ 59 images/s au lieu de 52. Images, son et état final restent identiques, empreintes comparées sur 600 images depuis neuf moments du jeu (démarrage, combats, sauvegarde, villes). Cinq changements y contribuent :
+  - **découpage des polygones** : deux tampons gardés d'un polygone à l'autre, au lieu de vecteurs alloués à chaque face du volume de vue ;
+  - **fonds texte** : une tuile à la fois ; une ligne de tuile nulle donne d'un coup ses points vides ;
+  - **composition** : le second calque d'un point, qui ne sert qu'à la transparence, n'est cherché que si le premier peut se mélanger ;
+  - **FIFO de géométrie** : son tube de quatre entrées passe dans un vecteur, au même format d'état ;
+  - **textures** : le texel du point précédent resert quand s / 16 et t / 16 ne changent pas.
+
+  Tests ajoutés pour les cas que les mutations montraient sans couverture : tuile de 256 couleurs dont seule la moitié droite est opaque, tuile coupée au bord droit par le défilement, texture tournée où t change le long d'une ligne.
 - **Cœur NDS encore plus rapide, aux résultats identiques**, dans la 2D et les textures. Sur Pokémon Perle, en local, pour 40 images depuis les trois mêmes moments du jeu, les instructions par image baissent encore :
   - de 22 % (49,5 → 38,8 millions) à l'image 600 ;
   - de 5 % (158 → 150 millions) sur l'écran-titre en 3D ;
@@ -506,6 +514,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **3D NDS : un quadrilatère croisé ne dépasse plus les 10 sommets d'un polygone.** GBATEK range les quadrilatères croisés parmi les formes interdites (« Prohibited Quad shapes »), sans dire ce que fait la console. Découpé par les faces du volume de vue, un tel quadrilatère peut donner plus de 10 sommets : RavenCore les écrivait alors au-delà du tableau des sommets du polygone. Il ne le garde plus ; GBATEK étant muet, c'est un choix de RavenCore. Test : `nds_raven_polygons`, un quadrilatère croisé qui donne 11 sommets, puis un quadrilatère ordinaire, gardé.
 - **3D NDS : arrondi du Y des sommets.** GBATEK (« VIEWPORT ») donne `(y + w) × hauteur / 2w + Y1`, Y montant depuis le bas, sans dire comment arrondir. RavenCore tronquait vers le bas de l'écran ; les captures d'une console dans polyrastertest montrent une troncature dans le sens du balayage, de haut en bas. Un sommet entre deux lignes remonte donc d'une ligne. Un sommet qui tombe juste ne bouge pas : un polygone plein écran couvre toujours ses 192 lignes.
   - En local, sur polyrastertest, tests 1 à 37 (les seuls que ses captures permettent de lire) : de 6 250 à 2 586 points faux, et les tests 2 et 5 réussissent. Sur Pokémon Perle, depuis le démarrage et six états réels, 600 images chacun : son et sauvegarde inchangés, et un état relu redonne les mêmes images ; certains bords de la 3D montent d'une ligne.
   - Test : `nds_raven_polygons`, un Y qui tombe juste et deux qui s'arrondissent vers le haut, de part et d'autre du centre. Le polygone d'un point décale désormais son troisième sommet vers le bas, pour rester sur une seule ligne.

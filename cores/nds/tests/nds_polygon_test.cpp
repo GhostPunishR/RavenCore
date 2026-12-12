@@ -184,6 +184,24 @@ void clipping_test() {
           "bas du volume : découpé à y = -w");
 }
 
+// Quadrilatère croisé, forme « interdite » pour GBATEK (« Prohibited Quad
+// shapes »). Ses arêtes coupent plusieurs faces : découpé, il aurait 11 sommets,
+// un de plus qu'un polygone n'en garde.
+void crossed_quad_test() {
+    Bench bench;
+    bench.begin(1, both_faces | 0x1000U);  // gardé même s'il coupe le plan lointain
+    bench.vertex(-2.17578125, -6.68115234375, 6.07080078125);
+    bench.vertex(0.56640625, 3.02587890625, -0.513916015625);
+    bench.vertex(-5.548828125, -7.55224609375, 5.41259765625);
+    bench.vertex(3.21484375, 3.348876953125, -5.76025390625);
+    check(bench.ram().polygons.empty() && bench.ram().vertices.empty(), "quadrilatère croisé, 11 sommets une fois découpé : non gardé");
+    bench.vertex(-0.5, 0.5);
+    bench.vertex(-0.5, -0.5);
+    bench.vertex(0.5, -0.5);
+    bench.vertex(0.5, 0.5);
+    check(bench.ram().polygons.size() == 1 && bench.ram().polygons[0].count == 4, "le quadrilatère suivant reste gardé");
+}
+
 void viewport_test() {
     Bench bench;
     bench.send(viewport, {10U | (20U << 8U) | (109U << 16U) | (119U << 24U)});
@@ -325,6 +343,7 @@ int main() {
     culling_test();
     strips_test();
     clipping_test();
+    crossed_quad_test();
     viewport_test();
     viewport_rounding_test();
     one_dot_test();
