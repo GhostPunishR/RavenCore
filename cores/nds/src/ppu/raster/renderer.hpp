@@ -9,7 +9,9 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 // Rendu 3D (GBATEK, « DS 3D Overview », « DS 3D Rear-Plane », « DS 3D Polygon
@@ -58,6 +60,9 @@
 // 15 du bitmap de profondeur), puis de POLYGON_ATTR bit 15, remplacé par un
 // point opaque, et en ET logique pour un point translucide.
 // Pas encore : anticrénelage (GBATEK ne donne pas la couverture des bords).
+// Le rendu se fait d'un bloc (render) ou par bandes de lignes (begin, puis
+// advance), aux mêmes points : chaque point reçoit les mêmes fragments, dans
+// le même ordre des polygones.
 namespace ravenemu::nds {
 
 class Renderer {
@@ -73,7 +78,17 @@ public:
 
     using Pixel = RenderPixel;
 
-    void render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram);
+    void render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram) {
+        begin(ram, display_control, registers, vram);
+        advance(height);
+    }
+    // Rendu par bandes : ce qu'il lit reste valable et inchangé jusqu'à la
+    // dernière ligne (render_thread.hpp).
+    void begin(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram);
+    // Trace les lignes jusqu'à `end` exclue (au plus `height`), et rend le
+    // nombre de lignes finies, contours et brouillard compris : une de moins
+    // que les lignes tracées tant que la suivante ne l'est pas.
+    unsigned advance(unsigned end);
     // Ligne en BGR555 ; `transparent` là où l'alpha est nul.
     void line(unsigned row, std::span<std::uint16_t, width> out) const noexcept;
     // Ligne en BGR555 et alpha de ses points (0 à 31).
@@ -88,8 +103,15 @@ private:
         std::uint32_t display_control;
     };
 
-    void clear(const Frame& frame) noexcept;
-    void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame);
+    // Un polygone dans l'ordre du tracé, et ses lignes à l'écran.
+    struct Entry {
+        const geometry::Polygon* polygon;
+        int top;
+        int bottom;
+    };
+
+    void clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept;
+    void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame, unsigned row_begin, unsigned row_end);
     // `texel` : celui du point, ou nullptr sans texture.
     [[nodiscard]] static Shade shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha,
                                      const Frame& frame, const Texel* texel) noexcept;
@@ -97,6 +119,15 @@ private:
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
     std::vector<Fragment> fragments_;  // tampon du tracé, réutilisé ; hors état instantané
+    // Image en cours, hors état instantané : RAM de rendu, ce que lit le
+    // rendu, ordre du tracé (opaques dans l'ordre de la RAM, puis
+    // translucides triés), lignes tracées et finies.
+    const geometry::PolygonRam* ram_{};
+    std::optional<Frame> frame_;
+    std::vector<Entry> order_;
+    std::vector<std::pair<std::pair<int, int>, Entry>> translucents_;
+    unsigned drawn_{};
+    unsigned finished_{};
 };
 
 } // namespace ravenemu::nds

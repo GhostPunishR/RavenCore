@@ -21,6 +21,8 @@ namespace ravenemu::nds {
 
 // Densité (0 à 128) à la profondeur `depth` (24 bits).
 [[nodiscard]] unsigned fog_density(const RenderRegisters& registers, std::uint32_t display_control, std::uint32_t depth) noexcept;
-void apply_fog(RenderImage image, const RenderRegisters& registers, std::uint32_t display_control) noexcept;
+// Sur les lignes de [row_begin, row_end[ ; chaque point ne dépend que de lui.
+void apply_fog(RenderImage image, const RenderRegisters& registers, std::uint32_t display_control, unsigned row_begin = 0,
+               unsigned row_end = render_height) noexcept;
 
 } // namespace ravenemu::nds

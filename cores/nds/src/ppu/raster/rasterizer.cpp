@@ -99,11 +99,51 @@ private:
     std::array<std::int64_t, 5> slope_{};
 };
 
-// Bord gauche ou droit d'une ligne : x en 16 bits de fraction.
-struct Edge {
+// Croisement d'une ligne de balayage avec le bord qui part du sommet `edge` :
+// x en 16 bits de fraction, et t sur ce bord.
+struct Crossing {
     std::int64_t x16{};
-    Point point;
+    unsigned edge{};
+    std::int64_t t{};
 };
+
+// Une ligne du polygone : ses bords gauche et droit, et les points couverts,
+// de `first` à `last` (aucun si last < first).
+struct RowSpan {
+    Crossing left;
+    Crossing right;
+    int first{};
+    int last{-1};
+};
+
+// Petite taille : les centres compris ; pleine taille : les points que touche
+// [gauche, droite[.
+RowSpan row_span(std::span<const Point> points, int row, bool full_size) noexcept {
+    const auto center = std::int64_t{row} * 2 + 1;
+    std::array<Crossing, 10> crossings;
+    std::size_t count = 0;
+    for (unsigned index = 0; index < points.size(); ++index) {
+        const auto& a = points[index];
+        const auto& b = points[(index + 1) % points.size()];
+        if (std::min(a.y2, b.y2) > center || std::max(a.y2, b.y2) <= center || a.y2 == b.y2) continue;
+        crossings[count++] = {(a.x2 << 15) + (b.x2 - a.x2) * 32768 * (center - a.y2) / (b.y2 - a.y2), index,
+                              (center - a.y2) * unit / (b.y2 - a.y2)};
+    }
+    RowSpan span;
+    if (count < 2) return span;
+    const auto [left, right] = std::minmax_element(crossings.begin(), crossings.begin() + static_cast<std::ptrdiff_t>(count),
+                                                   [](const Crossing& a, const Crossing& b) { return a.x16 < b.x16; });
+    const auto margin = full_size ? 0 : 32768;
+    span.left = *left;
+    span.right = *right;
+    span.first = static_cast<int>(full_size ? left->x16 >> 16 : (left->x16 - margin + 65535) >> 16);
+    span.last = static_cast<int>((right->x16 - margin + 65535) >> 16) - 1;
+    return span;
+}
+
+constexpr bool covered(const RowSpan& span) noexcept { return span.first <= span.last; }
+// Au moins un point de la ligne à l'écran.
+constexpr bool on_screen(const RowSpan& span) noexcept { return std::max(span.first, 0) <= std::min(span.last, screen_width - 1); }
 
 Fragment fragment(int x, int y, const Point& point, unsigned shift, bool w_buffer) noexcept {
     Fragment result;
@@ -154,7 +194,7 @@ std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry:
 }
 
 void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
-               std::vector<Fragment>& fragments) {
+               std::vector<Fragment>& fragments, int row_begin, int row_end) {
     fragments.clear();
     if (polygon.count < 3) return;
     std::int64_t max_w = 1;
@@ -181,58 +221,52 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
         area += a.x2 * b.y2 - b.x2 * a.y2;
     }
     if (area == 0) {
-        fragments = line(points, shift, w_buffer);
+        for (const auto& point : line(points, shift, w_buffer))
+            if (point.y >= row_begin && point.y < row_end) fragments.push_back(point);
         return;
     }
     const auto [low, high] = std::minmax_element(points.begin(), points.end(), [](const Point& a, const Point& b) { return a.y2 < b.y2; });
     const auto top = static_cast<int>(std::max<std::int64_t>(0, low->y2 / 2));
     const auto bottom = static_cast<int>(std::min<std::int64_t>(screen_height - 1, high->y2 / 2));
-    int first_row = -1, last_row = -1;
-    std::array<Edge, 10> crossings_storage;
-    for (int row = top; row <= bottom; ++row) {
-        const auto center = std::int64_t{row} * 2 + 1;
-        std::size_t crossing_count = 0;
-        for (unsigned index = 0; index < polygon.count; ++index) {
-            const auto& a = points[index];
-            const auto& b = points[(index + 1) % polygon.count];
-            if (std::min(a.y2, b.y2) > center || std::max(a.y2, b.y2) <= center || a.y2 == b.y2) continue;
-            const auto t = (center - a.y2) * unit / (b.y2 - a.y2);
-            const auto point = between(a, b, t);
-            crossings_storage[crossing_count++] = {(a.x2 << 15) + (b.x2 - a.x2) * 32768 * (center - a.y2) / (b.y2 - a.y2), point};
-        }
-        if (crossing_count < 2) continue;
-        const std::span crossings{crossings_storage.data(), crossing_count};
-        const auto [left, right] =
-            std::minmax_element(crossings.begin(), crossings.end(), [](const Edge& a, const Edge& b) { return a.x16 < b.x16; });
-        // Petite taille : les centres compris ; pleine taille : les points que touche [gauche, droite[.
-        const auto margin = full_size ? 0 : 32768;
-        const auto first = static_cast<int>(full_size ? left->x16 >> 16 : (left->x16 - margin + 65535) >> 16);
-        const auto last = static_cast<int>((right->x16 - margin + 65535) >> 16) - 1;
-        if (last < first) continue;
-        if (first_row < 0) first_row = row;
-        last_row = row;
-        const SpanInterpolation interpolation{left->point, right->point};
-        const auto span = right->x16 - left->x16;
-        const auto span_inverse = span > 0 ? 1.0 / static_cast<double>(span) : 0.0;
-        for (int x = std::max(first, 0); x <= std::min(last, screen_width - 1); ++x) {
-            const auto offset = std::clamp<std::int64_t>((std::int64_t{x} << 16) + 32768 - left->x16, 0, std::max<std::int64_t>(span, 0));
-            const auto t = span > 0 ? divide(offset * unit, span, span_inverse) : 0;
-            auto result = fragment(x, row, interpolation.at(t), shift, w_buffer);
-            result.edge = x == first || x == last;
-            fragments.push_back(result);
-        }
-    }
-    if (fragments.empty()) {  // aucun centre couvert : un point, aux attributs du premier sommet
+    // Lignes du haut et du bas, des bords pour les contours, et un point au
+    // moins à l'écran, sur tout le polygone : une bande en reçoit les mêmes
+    // fragments que le polygone tracé d'un bloc.
+    auto first_row = top;
+    while (first_row <= bottom && !covered(row_span(points, first_row, full_size))) ++first_row;
+    auto visible = first_row;
+    while (visible <= bottom && !on_screen(row_span(points, visible, full_size))) ++visible;
+    if (visible > bottom) {  // aucun centre couvert : un point, aux attributs du premier sommet
         const auto& first = points.front();
         const auto x = static_cast<int>(std::clamp<std::int64_t>(first.x2 / 2, 0, screen_width - 1));
         const auto y = static_cast<int>(std::clamp<std::int64_t>(first.y2 / 2, 0, screen_height - 1));
+        if (y < row_begin || y >= row_end) return;
         auto result = fragment(x, y, first, shift, w_buffer);
         result.edge = true;
         fragments.push_back(result);
         return;
     }
-    for (auto& fragment : fragments)
-        if (fragment.y == first_row || fragment.y == last_row) fragment.edge = true;
+    auto last_row = bottom;
+    while (!covered(row_span(points, last_row, full_size))) --last_row;
+    for (int row = std::max(top, row_begin); row <= std::min(bottom, row_end - 1); ++row) {
+        const auto span = row_span(points, row, full_size);
+        if (!covered(span)) continue;
+        const auto point = [&](const Crossing& crossing) {
+            return between(points[crossing.edge], points[(crossing.edge + 1) % points.size()], crossing.t);
+        };
+        const auto left = point(span.left);
+        const auto right = point(span.right);
+        const SpanInterpolation interpolation{left, right};
+        const auto width = span.right.x16 - span.left.x16;
+        const auto width_inverse = width > 0 ? 1.0 / static_cast<double>(width) : 0.0;
+        const auto edge_row = row == first_row || row == last_row;
+        for (int x = std::max(span.first, 0); x <= std::min(span.last, screen_width - 1); ++x) {
+            const auto offset = std::clamp<std::int64_t>((std::int64_t{x} << 16) + 32768 - span.left.x16, 0, std::max<std::int64_t>(width, 0));
+            const auto t = width > 0 ? divide(offset * unit, width, width_inverse) : 0;
+            auto result = fragment(x, row, interpolation.at(t), shift, w_buffer);
+            result.edge = edge_row || x == span.first || x == span.last;
+            fragments.push_back(result);
+        }
+    }
 }
 
 } // namespace ravenemu::nds
