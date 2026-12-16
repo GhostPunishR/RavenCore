@@ -332,6 +332,26 @@ void geometry_machine_test() {
     check((bus.read32(0x0400'0060U) & 0x2000U) == 0, "écrire 1 au bit 13 l'acquitte");
 }
 
+// DMA de géométrie plus longue que les huit envois de 112 mots d'un départ :
+// le moteur, plus rapide qu'elle, a tout exécuté et se repose avant la fin
+// de la liste. La DMA reprend quand même, un cycle plus tard, et finit ; elle
+// restait auparavant en route pour toujours.
+void geometry_dma_resume_test() {
+    Machine machine{test_rom("####", {0xeafffffeU}, {0xeafffffeU})};
+    machine.run_frame();
+    constexpr std::uint32_t list = 0x0210'0000U;
+    constexpr std::uint32_t words = 333 * 3;  // VTX_16 et ses deux paramètres
+    for (std::uint32_t word = 0; word < words; ++word) store(machine.hw.memory.main(list + word * 4), word % 3 == 0 ? 0x23U : 0U, 4);
+    auto& bus = machine.bus9;
+    bus.write32(0x0400'0500U, 0);  // BEGIN_VTXS : triangles
+    bus.write32(0x0400'00b0U, list);
+    bus.write32(0x0400'00b4U, 0x0400'0400U);
+    bus.write32(0x0400'00b8U, words | (2U << 21U) | (1U << 26U) | (7U << 27U) | (1U << 31U));
+    machine.run_for(10 * LcdTiming::line_cycles);
+    check(!machine.hw.dma9[0].enabled() && machine.hw.dma9[0].remaining == 0, "DMA de géométrie de 999 mots : finie");
+    check((bus.read32(0x0400'0600U) & 0x0800'0000U) == 0, "le moteur au repos, la liste exécutée");
+}
+
 // La 3D jusqu'à l'écran : l'ARM9 envoie un triangle rouge et SWAP_BUFFERS ; le
 // rendu de la ligne 214 passe en BG0 du moteur A (écran du bas), décalé par
 // BG0HOFS.
@@ -907,6 +927,7 @@ int main() {
     main_memory_display_test();
     rtc_interrupt_test();
     geometry_machine_test();
+    geometry_dma_resume_test();
     render_3d_test();
     texture_3d_test();
     capture_test();

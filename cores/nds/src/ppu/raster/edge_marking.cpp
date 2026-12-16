@@ -4,10 +4,10 @@
 
 namespace ravenemu::nds {
 
-void mark_edges(RenderImage image, const RenderRegisters& registers) noexcept {
+void mark_edges(RenderImage image, const RenderRegisters& registers, unsigned row_begin, unsigned row_end) noexcept {
     const auto rear_id = (registers.clear_color() >> 24U) & 63U;
     const auto rear_depth = expand_depth(registers.clear_depth());
-    for (unsigned y = 0; y < render_height; ++y)
+    for (unsigned y = row_begin; y < row_end; ++y)
         for (unsigned x = 0; x < render_width; ++x) {
             auto& pixel = image[y * render_width + x];
             if (!pixel.edge) continue;

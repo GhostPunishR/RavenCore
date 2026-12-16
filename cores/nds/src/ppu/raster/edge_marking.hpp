@@ -12,6 +12,9 @@
 // GBATEK ne parlant que de l'identifiant).
 namespace ravenemu::nds {
 
-void mark_edges(RenderImage image, const RenderRegisters& registers) noexcept;
+// Sur les lignes de [row_begin, row_end[, une fois tracées celles-ci et leurs
+// voisines : les contours ne changent que la couleur, pas ce que lisent les
+// voisins.
+void mark_edges(RenderImage image, const RenderRegisters& registers, unsigned row_begin = 0, unsigned row_end = render_height) noexcept;
 
 } // namespace ravenemu::nds

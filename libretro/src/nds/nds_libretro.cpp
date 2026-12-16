@@ -97,10 +97,12 @@ nds::DateTime host_date_time() {
     return date;
 }
 
-// Une machine neuve sur la ROM, dans la langue choisie, la puce de sauvegarde
-// adossée à SAVE_RAM, l'horloge à l'heure de l'appareil.
+// Une machine neuve sur la ROM, dans la langue choisie, avec ou sans le fil du
+// rendu 3D, la puce de sauvegarde adossée à SAVE_RAM, l'horloge à l'heure de
+// l'appareil.
 std::unique_ptr<nds::Machine> new_machine(nds::SharedRom rom, const std::vector<std::uint8_t>& save_ram) {
     auto machine = std::make_unique<nds::Machine>(std::move(rom), nds_options::user_settings());
+    machine->hw.render_thread.set_threaded(nds_options::render_thread());
     machine->hw.card.save().set_backing(save_ram);
     machine->set_date_time(host_date_time());
     return machine;
@@ -185,9 +187,11 @@ retro_game_geometry geometry(const Screens& screens) {
     shape.aspect_ratio = static_cast<float>(screens.width()) / static_cast<float>(screens.height());
     return shape;
 }
-// La disposition change en jeu : la nouvelle géométrie au frontend.
-void update_layout() {
+// Options changées en jeu : le rendu 3D, et la disposition, dont la nouvelle
+// géométrie va au frontend.
+void update_options() {
     if (!nds_options::updated()) return;
+    game->machine->hw.render_thread.set_threaded(nds_options::render_thread());
     const auto layout = nds_options::screen_layout();
     if (layout == game->screens.layout()) return;
     game->screens.set_layout(layout);
@@ -387,7 +391,7 @@ void retro_run(void) {
     try {
         import_save_ram_once();
         if (poll_cb) poll_cb();
-        update_layout();
+        update_options();
         auto& machine = *game->machine;
         read_input(machine);
         machine.run_frame();

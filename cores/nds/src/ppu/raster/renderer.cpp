@@ -41,7 +41,7 @@ bool depth_passes(const Fragment& fragment, const Renderer::Pixel& pixel, bool e
 
 } // namespace
 
-void Renderer::clear(const Frame& frame) noexcept {
+void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept {
     const auto color = frame.registers.clear_color();
     Pixel pixel;
     pixel.color = expand_color(color);
@@ -49,12 +49,12 @@ void Renderer::clear(const Frame& frame) noexcept {
     pixel.polygon_id = static_cast<std::uint8_t>((color >> 24U) & 63U);
     pixel.depth = expand_depth(frame.registers.clear_depth());
     pixel.fog = (color & 0x8000U) != 0;
-    pixels_.fill(pixel);
-    stencil_.fill(0);
+    std::fill(pixels_.begin() + row_begin * width, pixels_.begin() + row_end * width, pixel);
+    std::fill(stencil_.begin() + row_begin * width, stencil_.begin() + row_end * width, std::uint8_t{0});
     if ((frame.display_control & 0x4000U) == 0) return;
     // Plan arrière en bitmap : couleur dans l'emplacement 2, profondeur dans le 3.
     const auto offset = frame.registers.word(0x354) >> 16U;  // CLRIMAGE_OFFSET
-    for (unsigned y = 0; y < height; ++y)
+    for (unsigned y = row_begin; y < row_end; ++y)
         for (unsigned x = 0; x < width; ++x) {
             const auto index = (((y + (offset >> 8U)) & 255U) << 8U) | ((x + offset) & 255U);
             const auto rear_color = frame.vram.read(Vram::texture, 0x4'0000U + index * 2, 2);
@@ -67,20 +67,42 @@ void Renderer::clear(const Frame& frame) noexcept {
         }
 }
 
-void Renderer::render(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram) {
-    const Frame frame{vram, registers, display_control};
-    clear(frame);
+void Renderer::begin(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram) {
+    ram_ = &ram;
+    frame_.emplace(Frame{vram, registers, display_control});
+    drawn_ = 0;
+    finished_ = 0;
     const auto textures = (display_control & 1U) != 0;
-    std::vector<std::pair<std::pair<int, int>, const geometry::Polygon*>> translucents;
+    order_.clear();
+    translucents_.clear();
     for (const auto& polygon : ram.polygons) {
-        if (translucent(polygon, textures)) translucents.push_back({rows(ram, polygon), &polygon});
-        else draw(ram, polygon, frame);
+        const auto [top, bottom] = rows(ram, polygon);
+        const Entry entry{&polygon, std::clamp(top, 0, static_cast<int>(height) - 1), std::clamp(bottom, 0, static_cast<int>(height) - 1)};
+        if (translucent(polygon, textures)) translucents_.push_back({{top, bottom}, entry});
+        else order_.push_back(entry);
     }
     if ((ram.swap_parameters & 1U) == 0)
-        std::stable_sort(translucents.begin(), translucents.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (const auto& entry : translucents) draw(ram, *entry.second, frame);
-    if ((display_control & 0x20U) != 0) mark_edges(pixels_, registers);
-    if ((display_control & 0x80U) != 0) apply_fog(pixels_, registers, display_control);
+        std::stable_sort(translucents_.begin(), translucents_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& translucent_entry : translucents_) order_.push_back(translucent_entry.second);
+}
+
+unsigned Renderer::advance(unsigned end) {
+    const auto& frame = *frame_;
+    end = std::min(end, height);
+    if (end > drawn_) {
+        clear(frame, drawn_, end);
+        for (const auto& entry : order_)
+            if (entry.bottom >= static_cast<int>(drawn_) && entry.top < static_cast<int>(end)) draw(*ram_, *entry.polygon, frame, drawn_, end);
+        drawn_ = end;
+    }
+    // Les contours d'une ligne lisent la suivante : elle attend que celle-ci soit tracée.
+    const auto ready = drawn_ == height ? height : std::max(drawn_, 1U) - 1U;
+    if (ready > finished_) {
+        if ((frame.display_control & 0x20U) != 0) mark_edges(pixels_, frame.registers, finished_, ready);
+        if ((frame.display_control & 0x80U) != 0) apply_fog(pixels_, frame.registers, frame.display_control, finished_, ready);
+        finished_ = ready;
+    }
+    return finished_;
 }
 
 // Couleur et alpha d'un point : texel et couleur du sommet mêlés selon le
@@ -98,7 +120,8 @@ Shade Renderer::shade(const geometry::Polygon& polygon, const Fragment& fragment
     return modulation(texel, fragment.color, alpha);
 }
 
-void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame) {
+void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame, unsigned row_begin,
+                    unsigned row_end) {
     const auto id = static_cast<std::uint8_t>((polygon.attributes >> 24U) & 63U);
     const auto shadow = ((polygon.attributes >> 4U) & 3U) == 3;
     const auto mask = shadow && id == 0;  // masque d'ombre : le pochoir seul
@@ -122,7 +145,7 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     Texel texel{};
     std::array<std::int32_t, 2> texel_at{};
     auto texel_known = false;
-    rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size, fragments_);
+    rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size, fragments_, static_cast<int>(row_begin), static_cast<int>(row_end));
     for (const auto& fragment : fragments_) {
         if (wireframe && !fragment.edge) continue;
         const auto index = static_cast<std::size_t>(fragment.y) * width + static_cast<std::size_t>(fragment.x);

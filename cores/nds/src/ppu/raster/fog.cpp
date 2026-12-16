@@ -23,12 +23,13 @@ unsigned fog_density(const RenderRegisters& registers, std::uint32_t display_con
     return density == 127 ? 128 : density;
 }
 
-void apply_fog(RenderImage image, const RenderRegisters& registers, std::uint32_t display_control) noexcept {
+void apply_fog(RenderImage image, const RenderRegisters& registers, std::uint32_t display_control, unsigned row_begin,
+               unsigned row_end) noexcept {
     const auto fog = registers.fog_color();
     const auto color = expand_color(fog & 0x7fffU);
     const auto alpha_only = (display_control & 0x40U) != 0;
     const auto first_boundary = registers.fog_offset() + (0x400U >> ((display_control >> 8U) & 15U));
-    for (auto& pixel : image) {
+    for (auto& pixel : image.subspan(row_begin * render_width, (row_end - row_begin) * render_width)) {
         if (!pixel.fog) continue;
         const auto density = fog_density(registers, display_control, pixel.depth);
         const auto mix = [&](unsigned target, unsigned value) { return static_cast<std::uint8_t>((target * density + value * (128 - density)) / 128); };

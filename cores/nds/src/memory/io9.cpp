@@ -163,7 +163,10 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
             const auto index = offset - 0x240 + byte;
             const auto data = static_cast<std::uint8_t>(value >> (8U * byte));
             if (index == 7) hw.memory.wram_control = data & 3U;
-            else if (index < 10) hw.vram.set_control(vram_bank(index), data);
+            else if (index < 10) {
+                hw.render_thread.finish();  // les textures du rendu en cours
+                hw.vram.set_control(vram_bank(index), data);
+            }
         }
         break;
     case 0x300: hw.post_boot[0] = merge(hw.post_boot[0], value, mask & 3U); break;

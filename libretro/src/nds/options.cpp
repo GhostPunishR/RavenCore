@@ -43,7 +43,7 @@ unsigned frontend_language() {
 } // namespace
 
 void declare() {
-    static const std::array<OptionSpec, 2> specs{{
+    static const std::array<OptionSpec, 3> specs{{
         {"ravenemu_nds_screen_layout", "Disposition des écrans",
          "Où placer les deux écrans dans l'image. Le crayon suit l'écran du bas où qu'il soit ; quand il n'est pas "
          "affiché, l'écran tactile ne répond pas.",
@@ -57,9 +57,14 @@ void declare() {
          "system",
          {{"auto", "Automatique"}, {"fr", "Français"}, {"en", "Anglais"}, {"de", "Allemand"}, {"it", "Italien"},
           {"es", "Espagnol"}, {"ja", "Japonais"}}},
+        {"ravenemu_nds_render_thread", "Rendu 3D sur un second fil",
+         "Trace l'image 3D sur un autre cœur du processeur pendant que la console avance : plus rapide, et la même "
+         "image. Désactivé : tout sur un seul fil. Appliqué en jeu.",
+         "video",
+         {{"enabled", "Activé"}, {"disabled", "Désactivé"}}},
     }};
     static const std::array<retro_core_option_v2_category, 3> categories{{
-        {"video", "Image", "Disposition des deux écrans."},
+        {"video", "Image", "Disposition des deux écrans et rendu 3D."},
         {"system", "Système", "Réglages de la console, appliqués au chargement du jeu et au redémarrage."},
         {nullptr, nullptr, nullptr},
     }};
@@ -81,6 +86,8 @@ ScreenLayout screen_layout() {
             if (choice.value == value) return choice.layout;
     return ScreenLayout::top_bottom;
 }
+
+bool render_thread() { return !option_is("ravenemu_nds_render_thread", "disabled"); }
 
 bool updated() {
     bool changed = false;

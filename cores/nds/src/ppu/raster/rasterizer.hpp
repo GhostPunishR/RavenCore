@@ -40,8 +40,9 @@ struct Fragment {
 std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer,
                                 bool full_size = false);
 // La même chose dans `fragments`, vidé d'abord : le rendu garde ainsi un seul
-// tampon d'une image à l'autre.
+// tampon d'une image à l'autre. Seulement les lignes de [row_begin, row_end[ :
+// celles-là mêmes que donne le polygone entier, pour un rendu par bandes.
 void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
-               std::vector<Fragment>& fragments);
+               std::vector<Fragment>& fragments, int row_begin = 0, int row_end = 192);
 
 } // namespace ravenemu::nds

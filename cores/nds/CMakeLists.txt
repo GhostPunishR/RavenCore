@@ -19,6 +19,7 @@ add_library(nds_raven_core STATIC
     src/ppu/raster/fog.cpp
     src/ppu/raster/rasterizer.cpp
     src/ppu/raster/renderer.cpp
+    src/ppu/raster/render_thread.cpp
     src/ppu/raster/texture_sampler.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
@@ -61,6 +62,12 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_sleep_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_sleep_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_sleep COMMAND nds_raven_sleep_tests)
+
+    # Rendu 3D sur un fil : images et états identiques avec ou sans le fil.
+    add_executable(nds_raven_render_thread_tests tests/nds_render_thread_test.cpp)
+    target_include_directories(nds_raven_render_thread_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_render_thread_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_render_thread COMMAND nds_raven_render_thread_tests)
 
     # Horloge temps réel, pilotée bit par bit.
     add_executable(nds_raven_rtc_tests tests/nds_rtc_test.cpp)
