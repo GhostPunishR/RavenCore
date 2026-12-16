@@ -448,7 +448,8 @@ void metadata_test() {
               av.geometry.max_height == height && std::abs(av.geometry.aspect_ratio - 2.0f / 3.0f) < 1e-6f,
           "les deux écrans l'un sous l'autre : 256 × 384, jusqu'à 512 de large côte à côte");
     const auto declared = [](const char* key) { return std::find(declared_options.begin(), declared_options.end(), key) != declared_options.end(); };
-    check(declared("ravenemu_nds_screen_layout") && declared("ravenemu_nds_language"), "options déclarées : écrans et langue");
+    check(declared("ravenemu_nds_screen_layout") && declared("ravenemu_nds_language") && declared("ravenemu_nds_render_thread"),
+          "options déclarées : écrans, langue et rendu 3D sur un fil");
     check(std::abs(av.timing.fps - 33'513'982.0 / (355.0 * 6.0 * 263.0)) < 1e-9 &&
               std::abs(av.timing.sample_rate - 33'513'982.0 / 1024.0) < 1e-9,
           "59,83 images par seconde, son à 32 728,5 Hz");
@@ -652,6 +653,20 @@ void state_test() {
     check(bottom_value(3) == 11U * 16U && bottom_value(2) == 21U * 16U, "après les refus, le jeu continue");
 }
 
+// Rendu 3D sans fil, puis de nouveau sur un fil, changé en jeu : mêmes images,
+// même son, même état.
+void render_thread_test() {
+    const auto state = serialize();
+    const auto threaded = play();
+    const auto threaded_state = serialize();
+    set_option("ravenemu_nds_render_thread", "disabled");
+    check(retro_unserialize(state.data(), state.size()) && play() == threaded, "sans le fil du rendu 3D : même image et même son");
+    check(serialize() == threaded_state, "sans le fil du rendu 3D : même état");
+    set_option("ravenemu_nds_render_thread", "enabled");
+    check(retro_unserialize(state.data(), state.size()) && play() == threaded && serialize() == threaded_state,
+          "le fil rendu : même image, même son, même état");
+}
+
 // Redémarrage : le compte passe à 43 ; un état d'avant le ramène à 42, la puce
 // de l'état devenant la sauvegarde.
 void reset_test() {
@@ -851,6 +866,7 @@ int main() {
         touch_test();
         layout_test();
         state_test();
+        render_thread_test();
         reset_test();
         state_before_detection_test(rom);
         provisional_flash_test();
