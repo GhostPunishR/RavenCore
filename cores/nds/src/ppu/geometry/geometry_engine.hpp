@@ -55,6 +55,9 @@ public:
     void on_vblank(Cycles now);
     // Fin de la commande en cours, sinon jamais.
     [[nodiscard]] Cycles next_event() const noexcept { return busy_until_ > time_ ? busy_until_ : Scheduler::never; }
+    // Temps du moteur : celui de la machine, ou plus tard après une écriture
+    // que le FIFO plein a fait attendre.
+    [[nodiscard]] Cycles time() const noexcept { return time_; }
     // IRQ 21 (niveau) et départ de la DMA de géométrie (moins de la moitié).
     [[nodiscard]] bool irq_condition() const noexcept;
     [[nodiscard]] bool wants_dma() const noexcept { return fifo_.fifo_count() < CommandFifo::fifo_capacity / 2; }

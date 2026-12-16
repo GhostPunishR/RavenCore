@@ -93,9 +93,20 @@ struct Hardware {
     }
     void geometry_changed() noexcept {
         if (geometry.irq_condition()) irq9.request(irq::geometry_fifo);
-        const auto next = geometry.next_event();
+        auto next = geometry.next_event();
+        // Moteur au repos, FIFO à moins de la moitié, et une DMA de géométrie
+        // que feed_geometry (bus9.hpp) a laissée en route après ses huit envois
+        // de 112 mots : aucune commande en cours ne la relancerait. Elle
+        // reprend un cycle après le temps du moteur.
+        if (next == Scheduler::never && geometry.wants_dma() && geometry_dma_waiting()) next = geometry.time() + 1;
         if (next == Scheduler::never) scheduler.cancel(Event::geometry);
         else scheduler.schedule(Event::geometry, next);
+    }
+    // Un canal de l'ARM9 actif, au départ par le FIFO de géométrie (mode 7).
+    [[nodiscard]] bool geometry_dma_waiting() const noexcept {
+        for (unsigned index = 0; index < 4; ++index)
+            if (dma9[index].enabled() && dma_timing(dma9[index].control, true, index) == DmaTiming::geometry_fifo) return true;
+        return false;
     }
     // Les deux écrans en ARGB8888, 256 × 192 chacun : celui du haut, puis
     // celui du bas. POWCNT1 bit 15 met le moteur A en haut.
