@@ -163,11 +163,12 @@ void Machine::on_lcd_event(LcdTiming::Phase phase, Cycles now) {
         // Le rendu 3D commence à la ligne 214 (GBATEK, RDLINES_COUNT), pour
         // l'image suivante : la RAM de rendu, échangée au V-Blank.
         if (line == render_3d_line)
-            hw.renderer.render(hw.geometry.polygons().rendering(), hw.engine_a.read(0x60) & 0xffffU, hw.render_registers, hw.vram);
+            hw.render_thread.start(hw.geometry.polygons().rendering(), hw.engine_a.read(0x60) & 0xffffU, hw.render_registers, hw.vram);
         if (line == LcdTiming::visible_lines) {
             hw.display_capture.end_frame();
             bus9.trigger_dma(DmaTiming::vblank);
             bus7.trigger_dma(DmaTiming::vblank);
+            hw.render_thread.finish();  // avant de remplacer la RAM de rendu
             hw.geometry.on_vblank(now);  // SWAP_BUFFERS libéré
             hw.geometry_changed();
         }
@@ -223,6 +224,7 @@ void Machine::render_line(unsigned line) {
     std::array<std::uint16_t, Engine2d::width> b{};
     std::array<std::uint16_t, Engine2d::width> layer3d{};
     std::array<std::uint8_t, Engine2d::width> alpha3d{};
+    hw.render_thread.wait_line(line);
     hw.renderer.line(line, layer3d, alpha3d);
     hw.engine_a.render_line(line, hw.vram, hw.memory, a, layer3d.data(), alpha3d.data());
     hw.engine_b.render_line(line, hw.vram, hw.memory, b);

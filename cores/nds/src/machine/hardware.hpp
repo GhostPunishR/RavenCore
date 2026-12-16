@@ -7,6 +7,7 @@
 #include "ppu/geometry/geometry_engine.hpp"
 #include "ppu/raster/render_registers.hpp"
 #include "ppu/raster/renderer.hpp"
+#include "ppu/raster/render_thread.hpp"
 #include "ppu/display_capture.hpp"
 #include "input/keypad.hpp"
 #include "ppu/main_memory_display.hpp"
@@ -82,6 +83,8 @@ struct Hardware {
     geometry::GeometryEngine geometry;
     RenderRegisters render_registers;  // 0x04000320 à 0x040003BF
     Renderer renderer;
+    // Après le rendu et ce qu'il lit, pour être détruit avant eux ; hors état.
+    RenderThread render_thread{renderer};
 
     // Après un changement du moteur de géométrie : IRQ 21 (un niveau, que
     // l'acquittement n'efface pas) et prochain rendez-vous.
