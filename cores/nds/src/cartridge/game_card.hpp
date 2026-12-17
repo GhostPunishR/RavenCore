@@ -2,6 +2,7 @@
 
 #include "cartridge/header.hpp"
 #include "cartridge/save_memory.hpp"
+#include "infrared/cartridge_infrared_port.hpp"
 #include "interrupts/interrupt_controller.hpp"
 #include "machine/scheduler.hpp"
 
@@ -36,7 +37,9 @@
 // Sauvegarde : en mode SPI (AUXSPICNT bits 13 et 15), chaque écriture
 // d'AUXSPIDATA échange un octet avec la puce (save_memory.hpp) et la laisse
 // sélectionnée si AUXSPICNT bit 6 est levé ; le transfert occupe le bus
-// (bit 7) 8 bits à 4 MHz >> débit (bits 0-1), soit 64 << débit cycles.
+// (bit 7) 8 bits à 4 MHz >> débit (bits 0-1), soit 64 << débit cycles. Sur
+// une cartouche à infrarouge, la puce infrarouge reçoit les octets et garde la
+// sauvegarde derrière elle (infrared/cartridge_infrared_port.hpp).
 // Pas encore : protocole avant le mode principal (KEY1, zone sécurisée),
 // écriture des cartouches NAND.
 namespace ravenemu::nds {
@@ -46,7 +49,11 @@ namespace ravenemu::nds {
 using SharedRom = std::shared_ptr<const std::vector<std::uint8_t>>;
 
 // Identifiant de puce annoncé pour une ROM : fabricant C2h (Macronix), puis
-// taille en Mio - 1, d'après la capacité de l'en-tête.
+// taille en Mio - 1, d'après la capacité de l'en-tête. Le bit 0 du 3e octet
+// marque une cartouche à infrarouge, au code de jeu commençant par « I »
+// (GBATEK, « DS Cartridge Protocol », « DS Cart Infrared Cartridge SPI
+// Commands »).
+constexpr std::uint32_t chip_id_infrared = 0x0001'0000U;
 std::uint32_t cartridge_chip_id(const CartridgeHeader& header) noexcept;
 
 class GameCard {
@@ -66,6 +73,10 @@ public:
     [[nodiscard]] std::uint32_t chip_id() const noexcept { return chip_id_; }
     [[nodiscard]] SaveMemory& save() noexcept { return save_; }
     [[nodiscard]] const SaveMemory& save() const noexcept { return save_; }
+    // Puce infrarouge, présente selon l'identifiant de la puce. Son état
+    // n'entre que dans la version 4 des états instantanés (machine_state.cpp).
+    [[nodiscard]] bool has_infrared() const noexcept { return (chip_id_ & chip_id_infrared) != 0; }
+    [[nodiscard]] CartridgeInfraredPort& infrared() noexcept { return infrared_; }
 
     // Mots d'E/S de 0x040001A0 à 0x040001BF, `offset` depuis 0x040001A0.
     [[nodiscard]] std::uint32_t read(std::uint32_t offset, Cycles now) const noexcept;
@@ -87,6 +98,7 @@ private:
     void finish(InterruptController& irq) noexcept;
     void write_spi_control(std::uint32_t value, std::uint32_t mask);
     void spi_transfer(std::uint8_t value, Cycles now, std::uint32_t instruction);
+    void release_spi() noexcept;
 
     SharedRom rom_;
     std::span<const std::uint8_t> bytes_;  // *rom_
@@ -99,6 +111,7 @@ private:
     std::uint32_t position_{};  // octets du transfert déjà lus (la lecture de la ROM est bornée)
     std::uint32_t data_{};      // dernier mot reçu
     SaveMemory save_;
+    CartridgeInfraredPort infrared_;
     std::uint8_t spi_data_{};   // AUXSPIDATA : dernier octet reçu de la puce
     Cycles spi_busy_until_{};
 };

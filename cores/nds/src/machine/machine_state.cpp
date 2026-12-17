@@ -22,6 +22,13 @@ constexpr std::uint16_t asleep_version = 2;
 // est servi (Wifi::used) ; un état de version 1 ou 2 se relit avec la Wi-Fi à
 // la mise sous tension.
 constexpr std::uint16_t wifi_version = 3;
+// Version 4 : la version 3, puis la puce infrarouge de la cartouche. Écrite
+// pour les seules cartouches qui en ont une (GameCard::has_infrared) : les
+// états des autres jeux ne changent pas. Un état plus ancien garde
+// l'identifiant de puce de son démarrage, sans le drapeau infrarouge : la
+// cartouche y reste sans puce infrarouge jusqu'au redémarrage du jeu. Une
+// version 1 à 3 qui porte ce drapeau est incohérente.
+constexpr std::uint16_t infrared_version = 4;
 constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
 
 } // namespace
@@ -32,6 +39,7 @@ void Machine::serialize(Archive& archive, std::uint16_t format) {
     archive(hw, bus9, bus7, arm9, arm7, bios9, bios7);
     if (format >= asleep_version) archive(hw.asleep);
     if (format >= wifi_version) archive(hw.wifi);
+    if (format >= infrared_version) archive(hw.card.infrared());
 }
 
 const std::array<std::uint8_t, 32>& Machine::rom_hash() const {
@@ -49,7 +57,10 @@ std::vector<std::uint8_t> Machine::save_state() const { return save_state(state:
 
 std::vector<std::uint8_t> Machine::save_state(unsigned index_bytes) const {
     ravenemu::detail::BinaryWriter out(6U << 20U);
-    const auto format = hw.wifi.used() ? wifi_version : hw.asleep ? asleep_version : version;
+    auto format = version;
+    if (hw.asleep) format = asleep_version;
+    if (hw.wifi.used()) format = wifi_version;
+    if (hw.card.has_infrared()) format = infrared_version;
     out.u32(magic);
     out.u16(format);
     out.u8(console);
@@ -75,7 +86,7 @@ void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_byt
     ravenemu::detail::BinaryReader in{bytes};
     if (in.u32() != magic) throw SaveStateError("Ce fichier n'est pas un état RavenEmu");
     const auto format = in.u16();
-    if (format < version || format > wifi_version) throw SaveStateError("Version d'état NDS non prise en charge");
+    if (format < version || format > infrared_version) throw SaveStateError("Version d'état NDS non prise en charge");
     if (in.u8() != console) throw SaveStateError("État issu d'une autre console");
     std::array<std::uint8_t, 32> hash{};
     in.raw(hash);
@@ -85,6 +96,7 @@ void Machine::read_state(std::span<const std::uint8_t> bytes, unsigned index_byt
     hw.wifi.reset();
     serialize(reader, format);
     if (!in.exhausted()) throw SaveStateError("État NDS corrompu");
+    if (format < infrared_version && hw.card.has_infrared()) throw SaveStateError("État NDS corrompu");
     check_times();
     hw.sound.output().clear();
 }

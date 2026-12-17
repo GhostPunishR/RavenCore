@@ -38,6 +38,7 @@ using ravenemu::testing::check;
 
 constexpr unsigned width = 256, height = 384, screen_pixels = 256 * 192;
 constexpr std::size_t save_capacity = std::size_t{1} << 20U;
+constexpr unsigned max_cheats = 1024;  // codes du menu, au plus
 
 const std::initializer_list<std::uint32_t> arm9_program{
     0xe3a00301U,  // mov r0, #0x04000000
@@ -837,6 +838,49 @@ void lid_test() {
     retro_unload_game();
 }
 
+// Codes Action Replay DS du menu : appliqués à chaque image, gardés après un
+// redémarrage ; un code refusé le dit à l'écran et laisse sa place vide.
+void cheats_test() {
+    auto rom = test_rom();
+    check(load(rom), "jeu des codes chargé");
+    auto* ram = static_cast<std::uint8_t*>(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+    const auto word = [&](std::size_t at) {
+        std::uint32_t value = 0;
+        std::memcpy(&value, ram + at, sizeof value);
+        return value;
+    };
+    retro_cheat_set(0, true, "02300000 12345678+12300004 0000ABCD");
+    run(1);
+    check(word(0x30'0000) == 0x1234'5678U && word(0x30'0004) == 0xabcdU, "code appliqué à l'image");
+    std::fill_n(ram + 0x30'0000, 8, std::uint8_t{0});
+    run(1);
+    check(word(0x30'0000) == 0x1234'5678U, "et à chaque image");
+    std::fill_n(ram + 0x30'0000, 8, std::uint8_t{0});
+    retro_reset();
+    run(1);
+    check(word(0x30'0000) == 0x1234'5678U, "redémarrage : le code reste");
+
+    last_message.clear();
+    retro_cheat_set(1, true, "C4000000 00000000");
+    check(last_message.rfind("RavenNDS : code de triche 2 refusé (", 0) == 0, "code refusé : message à l'écran");
+    last_message.clear();
+    retro_cheat_set(max_cheats, true, "02300000 00000001");
+    check(!last_message.empty(), "trop de codes : message à l'écran");
+
+    retro_cheat_set(0, false, "02300000 12345678");
+    retro_cheat_set(2, true, "02300008 00000009");
+    std::fill_n(ram + 0x30'0000, 12, std::uint8_t{0});
+    run(1);
+    check(word(0x30'0000) == 0 && word(0x30'0008) == 9, "code désactivé ; le suivant s'applique");
+    retro_cheat_reset();
+    std::fill_n(ram + 0x30'0000, 12, std::uint8_t{0});
+    run(1);
+    check(word(0x30'0008) == 0, "codes retirés");
+    retro_unload_game();
+    retro_cheat_set(0, true, "02300000 00000001");
+    retro_cheat_reset();
+}
+
 } // namespace
 
 int main() {
@@ -873,6 +917,7 @@ int main() {
         language_test();
         achievements_test();
         lid_test();
+        cheats_test();
         retro_deinit();
     } catch (const std::exception& error) {
         std::cerr << "RavenNDS : " << error.what() << '\n';

@@ -124,12 +124,13 @@ Ils ne s'allument que pour un jeu qui en a besoin. L'option **Capteurs de l'appa
 
 ### Codes de triche
 
-Le menu **Codes de triche** de RetroArch fonctionne avec RavenGBC et RavenGBA. Une entrée peut compter plusieurs lignes, séparées par des « + », des espaces ou des retours à la ligne :
+Le menu **Codes de triche** de RetroArch fonctionne avec RavenGBC, RavenGBA et RavenNDS. Une entrée peut compter plusieurs lignes, séparées par des « + », des espaces ou des retours à la ligne :
 
 | Cœurs | Formats |
 | --- | --- |
 | RavenGBC | Game Genie (`ABC-DEF-GHI` ou `ABC-DEF`, aussi par groupes `ABC+DEF+GHI`) et GameShark (8 chiffres, comme `010238CD`), mélangeables |
 | RavenGBA | Codebreaker non chiffré (`XAAAAAAA YYYY`), GameShark v1/v2 et Action Replay v3 (`XXXXXXXX YYYYYYYY`), chiffrés tels que l'appareil les affiche ou déjà déchiffrés (« RAW »), reconnus automatiquement |
+| RavenNDS | Action Replay DS (`XXXXXXXX YYYYYYYY`), tels que l'appareil les affiche ; l'identifiant du jeu (`ABCD-NNNNNNNN`) qui ouvre une liste est ignoré |
 
 Les codes se lisent comme l'appareil les exécute, ce qui fait passer les listes de triches de RetroArch :
 - un code Codebreaker vers un miroir de l'EWRAM ou de l'IWRAM écrit la mémoire qu'il répète ;
@@ -138,6 +139,14 @@ Les codes se lisent comme l'appareil les exécute, ce qui fait passer les listes
 - les lignes d'identification et d'accroche ne sont pas vérifiées.
 
 Un code refusé affiche sa raison. Les patchs de ROM GBA, le changement de chiffrement `DEADFACE` et les codes Codebreaker chiffrés (type 9) ne sont pas pris en charge. Les codes d'activation (« Must Be On ») sont acceptés, mais sans effet : ils ne servent qu'à l'appareil.
+
+Sur RavenNDS, les codes s'exécutent au début de chaque V-Blank, comme ceux d'un Action Replay DS accroché au programme de l'ARM7 : ils lisent et écrivent la RAM principale et la WRAM, sans la VRAM, les TCM ni les E/S, et rien ne s'exécute pendant la veille. GBATEK ne dit pas tout ; RavenCore choisit :
+- chaque code s'exécute avec ses propres registres, qui repartent de zéro à chaque image ; seul le compteur du code C5 continue ;
+- un IF sauté sous une condition fausse compte comme un niveau, que son ENDIF referme ;
+- une adresse de 16 ou 32 bits non alignée est alignée en dessous ;
+- un code s'arrête après 2²⁰ étapes par image, de quoi remplir la RAM principale mot par mot.
+
+Le code C4, qui donne l'adresse de la liste dans la mémoire de l'appareil, et les codes Codebreaker DS ne sont pas pris en charge.
 
 ### RetroAchievements
 
@@ -170,8 +179,9 @@ RavenNDS, le cœur Libretro du Nintendo DS, est en cours d'écriture : il n'entr
 | Commandes | La croix, A, B, X, Y, L, R, Start et Select ; l'écran tactile par le pointeur de RetroArch (écran du téléphone ou souris), sur l'écran du bas |
 | Couvercle | L2 le ferme ou l'ouvre, à chaque appui, avec un message à l'écran. Fermé, les écrans sont noirs et le crayon ignoré. Le jeu qui se met alors en veille, comme Pokémon Perle, s'arrête et se tait ; l'horloge continue, et il se réveille à l'ouverture. Un état instantané garde le couvercle et la veille |
 | Horloge | La date et l'heure de l'appareil au lancement du jeu |
-| Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle |
+| Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle. Sur les cartouches à infrarouge (Pokémon HeartGold et SoulSilver, Noir et Blanc, Noir 2 et Blanc 2), la sauvegarde passe par leur puce infrarouge, comme sur la console |
 | États instantanés | Oui ; un état se relit d'une construction 32 bits à une 64 bits, et inversement |
+| Codes de triche | Action Replay DS, depuis le menu de RetroArch ([détails](#codes-de-triche)) |
 | Options | Disposition des écrans et langue de la console, ci-dessous |
 | RetroAchievements | La RAM principale et la DTCM, aux adresses de la table DS de rcheevos ; la RAM principale est aussi la mémoire système (`SYSTEM_RAM`) |
 
@@ -183,7 +193,7 @@ Les options de RavenNDS s'affichent en français, dans les catégories **Image**
 | Langue de la console | `ravenemu_nds_language` | `auto` (par défaut) : celle du frontend, l'anglais si le DS ne la connaît pas, le français si le frontend ne la donne pas. Ou `fr`, `en`, `de`, `it`, `es`, `ja`. Les jeux en plusieurs langues la suivent ; appliquée au chargement du jeu et au redémarrage |
 | Rendu 3D sur un second fil | `ravenemu_nds_render_thread` | `enabled` (par défaut) : l'image 3D se trace sur un autre cœur du processeur pendant que la console avance ; `disabled` : tout sur un seul fil. La même image dans les deux cas ; appliqué en jeu |
 
-Pas encore : les codes de triche, le micro et la communication sans fil. Le contrôleur Wi-Fi répond aux jeux qui le vérifient au démarrage, comme Pokémon Perle avant de proposer « Continuer », mais n'émet ni ne reçoit rien. Sur la machine de développement, Pokémon Perle approche le temps réel (59,8 images/s) dans une ville en 3D comme Féli-Cité, à 59 images/s environ, mesuré avant le rendu 3D sur un second fil ; sur téléphone, la vitesse reste à mesurer.
+Pas encore : le micro, la communication sans fil et l'infrarouge des cartouches, qui ne reçoit ni n'émet rien (podomètre Pokéwalker, échanges entre consoles). Le contrôleur Wi-Fi répond aux jeux qui le vérifient au démarrage, comme Pokémon Perle avant de proposer « Continuer », mais n'émet ni ne reçoit rien. Sur la machine de développement, Pokémon Perle approche le temps réel (59,8 images/s) dans une ville en 3D comme Féli-Cité, à 59 images/s environ, mesuré avant le rendu 3D sur un second fil ; sur téléphone, la vitesse reste à mesurer.
 
 ## Intégrer dans un projet
 
@@ -246,7 +256,7 @@ ctest --test-dir build --output-on-failure
   - l'exception d'instruction indéfinie.
 - **Capteurs** : ceux des cartouches GBA suivent les mesures publiées par GBATEK, mais n'ont pas encore été essayés en jeu. Le sens des axes d'inclinaison (GBA et MBC7) et l'échelle du gyroscope restent à confirmer.
 - **RetroAchievements** : RavenGBC et RavenGBA exposent une copie de la mémoire du jeu, rafraîchie à chaque image ; RavenNDS, la RAM principale et la DTCM elles-mêmes. Cette mémoire est vérifiée avec le code de rcheevos qu'utilise RetroArch, mais pas encore en jeu dans RetroArch. Sur Game Boy, les deux fenêtres de ROM suivent la banque choisie par le jeu et les registres d'E/S sont exposés ; restent hors carte la RAM du MBC7 et, pour le MBC2, les bits hauts que relit le CPU. Le détail est dans [docs/retroachievements.md](docs/retroachievements.md). L'intégration de [RavenEmu Android](https://github.com/GhostPunishR/RavenEmu) est distincte.
-- **Codes de triche** : décodés d'après Pan Docs et GBATEK, vérifiés avec des codes fabriqués pour les tests, pas encore avec des codes publiés essayés en jeu. Un code GBA de 16 chiffres est reconnu à son déchiffrement : sur des codes Action Replay fabriqués, environ un sur 40 000 est lu à tort comme un code GameShark.
+- **Codes de triche** : décodés d'après Pan Docs et GBATEK, vérifiés avec des codes fabriqués pour les tests, pas encore avec des codes publiés essayés en jeu, Action Replay DS compris. Un code GBA de 16 chiffres est reconnu à son déchiffrement : sur des codes Action Replay fabriqués, environ un sur 40 000 est lu à tort comme un code GameShark.
 - **Câble link distant** : deux consoles seulement, prévu pour un réseau local. La console qui cadence un transfert attend un aller-retour réseau : un jeu GBA qui enchaîne les transferts peut ralentir. Essayé entre un téléphone et un PC : un échange Pokémon Émeraude ↔ Saphir va au bout, mais lentement. Détails dans [docs/remote_link.md](docs/remote_link.md).
 - **Nintendo DS** : cœur en aperçu, vérifié par ses propres tests et, en local, sur Pokémon Perle et cinq suites publiques. armwrestler, rockwrestler et gbe-plus-nds-tests passent ; arm7wrestler passe, sauf sa page « ARM V5TE » ; polyrastertest échoue encore sur des règles de remplissage absentes de GBATEK ([détails](docs/nds_test_roms.md)). L'anticrénelage de la 3D n'est pas émulé, faute de détail dans GBATEK. Ce qui manque encore à RavenNDS est listé dans [Nintendo DS](#nintendo-ds-aperçu).
 - **États instantanés** : un état ne se recharge pas dans une version plus ancienne que celle qui l'a créé. Les changements de format sont listés dans le [journal des modifications](CHANGELOG.md).

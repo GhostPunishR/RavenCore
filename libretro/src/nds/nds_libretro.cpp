@@ -9,6 +9,8 @@
 //   sur l'écran du bas.
 // - Couvercle : L2 le ferme ou l'ouvre, à chaque appui (read_lid).
 // - Horloge : la date et l'heure de l'appareil au chargement du jeu.
+// - Codes de triche : Action Replay DS, exécutés au début de chaque V-Blank
+//   (cheats/action_replay.hpp).
 // - RetroAchievements : la RAM principale et la DTCM, aux adresses de la
 //   carte DS de rcheevos (declare_memory_map).
 #include "common/frontend.hpp"
@@ -16,6 +18,7 @@
 
 #include <libretro.h>
 
+#include "cheats/action_replay.hpp"
 #include "machine/machine.hpp"
 #include "nds/options.hpp"
 #include "nds/screens.hpp"
@@ -75,6 +78,9 @@ struct Game {
     bool run_error_logged = false;
     Screens screens;
     bool lid_button = false;  // L2 tenu à l'image précédente
+    // Les codes du menu du frontend : ils restent après un redémarrage ou un
+    // état relu, qui remplacent la machine.
+    nds::ActionReplay cheats;
 };
 std::unique_ptr<Game> game;
 
@@ -395,6 +401,7 @@ void retro_run(void) {
         auto& machine = *game->machine;
         read_input(machine);
         machine.run_frame();
+        game->cheats.run(machine);
         update_save_ram();
         const int av = wanted_av();
         if (video_cb) {
@@ -445,8 +452,27 @@ bool retro_unserialize(const void* data, std::size_t size) {
         return false;
     }
 }
-void retro_cheat_reset(void) {}
-void retro_cheat_set(unsigned, bool, const char*) {}
+void retro_cheat_reset(void) {
+    if (game) game->cheats.clear();
+}
+// Une entrée du menu : un code Action Replay DS, ses lignes séparées par '+',
+// des espaces ou des retours à la ligne. Un code refusé dit pourquoi, à
+// l'écran et dans le journal ; sa place reste vide.
+void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+    if (!game) return;
+    try {
+        game->cheats.set(index, enabled && code && *code, code ? code : "");
+    } catch (const nds::ActionReplayError& error) {
+        try {
+            const auto number = std::to_string(index + 1);
+            log_line(RETRO_LOG_WARN, "code de triche " + number + " refusé : " + error.what());
+            show_message(std::string(name) + " : code de triche " + number + " refusé (" + error.what() + ")");
+        } catch (const std::exception&) {
+        }
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "codes de triche non appliqués", error.what());
+    }
+}
 unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 void* retro_get_memory_data(unsigned id) { return memory(id).data(); }

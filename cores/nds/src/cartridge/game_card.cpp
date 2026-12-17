@@ -24,7 +24,8 @@ constexpr std::uint32_t merge(std::uint32_t old, std::uint32_t value, std::uint3
 
 std::uint32_t cartridge_chip_id(const CartridgeHeader& header) noexcept {
     const auto megabytes = header.capacity >= 3 && header.capacity < 13 ? 1U << (header.capacity - 3U) : 1U;
-    return 0xc2U | ((megabytes - 1U) << 8U);
+    const auto infrared = header.game_code.starts_with('I') ? chip_id_infrared : 0U;
+    return 0xc2U | ((megabytes - 1U) << 8U) | infrared;
 }
 
 void GameCard::insert(SharedRom rom, std::uint32_t chip_id) {
@@ -32,6 +33,7 @@ void GameCard::insert(SharedRom rom, std::uint32_t chip_id) {
     bytes_ = *rom_;
     chip_id_ = chip_id;
     save_.set_type(SaveType::automatic);
+    infrared_.reset();
     const auto megabytes = ((chip_id >> 8U) & 0x7fU) + 1U;
     chip_mask_ = std::bit_ceil(megabytes << 20U) - 1U;
     // État laissé par le BIOS : ROMCTRL des commandes normales (en-tête,
@@ -78,16 +80,24 @@ void GameCard::write(std::uint32_t offset, std::uint32_t value, std::uint32_t ma
 // couper le slot, relâche la puce.
 void GameCard::write_spi_control(std::uint32_t value, std::uint32_t mask) {
     spi_control_ = merge(spi_control_, value, mask & 0xe043U);
-    if ((spi_control_ & (slot_enabled | spi_mode)) != (slot_enabled | spi_mode)) save_.deselect();
+    if ((spi_control_ & (slot_enabled | spi_mode)) != (slot_enabled | spi_mode)) release_spi();
 }
 
 // AUXSPIDATA : un octet échangé avec la puce, en mode SPI seulement. Sans
 // AUXSPICNT bit 6, la puce est relâchée après l'octet.
 void GameCard::spi_transfer(std::uint8_t value, Cycles now, std::uint32_t instruction) {
     if ((spi_control_ & (slot_enabled | spi_mode)) != (slot_enabled | spi_mode)) return;
-    spi_data_ = save_.transfer(value, instruction);
-    if ((spi_control_ & spi_hold) == 0) save_.deselect();
+    spi_data_ = has_infrared() ? infrared_.transfer(value, save_, instruction) : save_.transfer(value, instruction);
+    if ((spi_control_ & spi_hold) == 0) release_spi();
     spi_busy_until_ = now + (Cycles{64} << (spi_control_ & 3U));
+}
+
+void GameCard::release_spi() noexcept {
+    if (has_infrared()) {
+        infrared_.deselect(save_);
+    } else {
+        save_.deselect();
+    }
 }
 
 void GameCard::start(Cycles now, Scheduler& scheduler) {
