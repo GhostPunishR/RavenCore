@@ -464,6 +464,15 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - Tests :
   - `nds_raven_cheats` (nouveau) : lecture des codes et refus ; chaque type de code sur une mémoire de test, IF imbriqués sous une condition fausse, boucles, compteur, copies et limite d'étapes ; sur une machine, la RAM principale et ses miroirs, la WRAM de l'ARM7, les E/S laissées intactes, les registres propres à chaque code et la veille ;
   - `libretro_smoke_nds` : un code appliqué à chaque image et après un redémarrage, un code refusé et son message, un code désactivé, la liste vidée.
+- **RavenNDS : cartouches à infrarouge** (`infrared/cartridge_infrared_port.hpp`, d'après GBATEK, « DS Cart Infrared Cartridge SPI Commands »). Les jeux dont le code commence par « I » (Pokémon HeartGold et SoulSilver, Noir et Blanc, Noir 2 et Blanc 2) gardent leur sauvegarde derrière une puce infrarouge, qu'ils atteignent par un préfixe 00h. RavenNDS prenait ce préfixe pour une commande de la sauvegarde : ces jeux ne pouvaient sans doute pas sauvegarder.
+  - **La puce** transmet à la sauvegarde tout ce qui suit le préfixe 00h, rend sa version (AAh) à la commande 08h, et ne reçoit ni n'émet rien par infrarouge : aucun podomètre ni autre console n'est en face.
+  - **L'identifiant de puce** de ces cartouches porte le drapeau infrarouge (bit 0 du 3e octet), comme celui des vraies cartouches.
+  - **Ce que GBATEK ne dit pas, RavenCore le choisit** : la puce rend 00h pendant l'octet de commande et hors de ses réponses ; sa mémoire (commandes 03h à 07h) n'est pas modélisée.
+
+  Pas encore essayé en jeu.
+- Tests :
+  - `nds_raven_cartridge_infrared_port` (nouveau) : chaque commande de la puce, la sauvegarde atteinte par le préfixe et sourde sans lui ; derrière le SPI de la cartouche, la détection du type de sauvegarde malgré le préfixe et la puce relâchée en quittant le mode SPI ; l'identifiant de puce, en RAM après le démarrage direct ; l'état de version 4 pris au milieu d'une lecture, relu dans ses deux dispositions ; un état d'avant la puce, relu sans elle, et une version 3 à drapeau infrarouge, refusée ;
+  - `nds_raven_wifi` : la version 5 de l'état, et non plus la 4, est refusée.
 
 ### Modifié
 
@@ -577,6 +586,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - Premier format des états NDS (version 1). Le format GBA ne change pas.
 - **NDS, version 2**, seulement pour un état pris pendant la veille : la version 1, suivie d'un octet de veille. Tout autre état garde la version 1, que les versions précédentes relisent. Les deux versions se relisent, dans leurs deux dispositions.
 - **NDS, version 3**, seulement pour un état pris après que le jeu s'est servi de la Wi-Fi : la version 2, suivie de l'état du contrôleur Wi-Fi (12,3 Kio). Tout autre état garde la version 1 ou 2. Les trois versions se relisent ; une version 1 ou 2 remet la Wi-Fi à la mise sous tension. Un état de version 3 dont le compteur de microsecondes est daté après l'horloge de l'ARM7 est refusé : ce compteur resterait figé.
+- **NDS, version 4**, seulement pour les cartouches à infrarouge : la version 3, suivie de l'état de la puce infrarouge (3 octets). Les états des autres jeux ne changent pas. Les quatre versions se relisent. Un état écrit avant ce changement garde l'identifiant de puce de son démarrage, sans le drapeau infrarouge : la cartouche y reste sans puce infrarouge, comme avant, jusqu'au redémarrage du jeu. Une version 1 à 3 qui porte ce drapeau est refusée.
 - **GB/GBC, format 13**, seulement pour un état pris pendant que le câble distant joue d'avance l'image suivante. Le format ajoute cette avance, en cycles. Tout autre état garde le format 12, que les versions précédentes lisent. Les formats 10 à 13 se relisent tous.
 - **Les deux dispositions de la version 1 sont gardées.** Les six index des files (FIFO de l'IPC, affichage depuis la RAM principale) prennent la taille de `size_t` : 8 octets sur une construction 64 bits, 4 sur une construction 32 bits (`armeabi-v7a`), soit 24 octets de moins. Chaque construction écrit sa disposition et relit les deux : la sienne d'abord, puis l'autre. Les états déjà écrits restent lisibles.
 - Un état NDS incohérent (voir « Corrigé ») est désormais refusé. Les états réels de Pokémon Perle, rechargés 109 fois en 4 000 images à des instants décalés, ne le sont jamais.

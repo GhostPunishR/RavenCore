@@ -179,7 +179,7 @@ RavenNDS, le cœur Libretro du Nintendo DS, est en cours d'écriture : il n'entr
 | Commandes | La croix, A, B, X, Y, L, R, Start et Select ; l'écran tactile par le pointeur de RetroArch (écran du téléphone ou souris), sur l'écran du bas |
 | Couvercle | L2 le ferme ou l'ouvre, à chaque appui, avec un message à l'écran. Fermé, les écrans sont noirs et le crayon ignoré. Le jeu qui se met alors en veille, comme Pokémon Perle, s'arrête et se tait ; l'horloge continue, et il se réveille à l'ouverture. Un état instantané garde le couvercle et la veille |
 | Horloge | La date et l'heure de l'appareil au lancement du jeu |
-| Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle |
+| Sauvegarde | Fichier `.srm` de 1 Mio : la puce de la cartouche en occupe le début. Son type (EEPROM, FRAM, Flash) se reconnaît pendant le jeu, et une sauvegarde de cartouche plus courte, placée dans le `.srm`, est reprise telle quelle. Sur les cartouches à infrarouge (Pokémon HeartGold et SoulSilver, Noir et Blanc, Noir 2 et Blanc 2), la sauvegarde passe par leur puce infrarouge, comme sur la console |
 | États instantanés | Oui ; un état se relit d'une construction 32 bits à une 64 bits, et inversement |
 | Codes de triche | Action Replay DS, depuis le menu de RetroArch ([détails](#codes-de-triche)) |
 | Options | Disposition des écrans et langue de la console, ci-dessous |
@@ -193,7 +193,7 @@ Les options de RavenNDS s'affichent en français, dans les catégories **Image**
 | Langue de la console | `ravenemu_nds_language` | `auto` (par défaut) : celle du frontend, l'anglais si le DS ne la connaît pas, le français si le frontend ne la donne pas. Ou `fr`, `en`, `de`, `it`, `es`, `ja`. Les jeux en plusieurs langues la suivent ; appliquée au chargement du jeu et au redémarrage |
 | Rendu 3D sur un second fil | `ravenemu_nds_render_thread` | `enabled` (par défaut) : l'image 3D se trace sur un autre cœur du processeur pendant que la console avance ; `disabled` : tout sur un seul fil. La même image dans les deux cas ; appliqué en jeu |
 
-Pas encore : le micro et la communication sans fil. Le contrôleur Wi-Fi répond aux jeux qui le vérifient au démarrage, comme Pokémon Perle avant de proposer « Continuer », mais n'émet ni ne reçoit rien. Sur la machine de développement, Pokémon Perle approche le temps réel (59,8 images/s) dans une ville en 3D comme Féli-Cité, à 59 images/s environ, mesuré avant le rendu 3D sur un second fil ; sur téléphone, la vitesse reste à mesurer.
+Pas encore : le micro, la communication sans fil et l'infrarouge des cartouches, qui ne reçoit ni n'émet rien (podomètre Pokéwalker, échanges entre consoles). Le contrôleur Wi-Fi répond aux jeux qui le vérifient au démarrage, comme Pokémon Perle avant de proposer « Continuer », mais n'émet ni ne reçoit rien. Sur la machine de développement, Pokémon Perle approche le temps réel (59,8 images/s) dans une ville en 3D comme Féli-Cité, à 59 images/s environ, mesuré avant le rendu 3D sur un second fil ; sur téléphone, la vitesse reste à mesurer.
 
 ## Intégrer dans un projet
 
