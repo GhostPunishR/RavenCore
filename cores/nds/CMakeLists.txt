@@ -3,6 +3,7 @@
 # inclut ses en-têtes internes. Ses deux processeurs viennent du CPU ARM commun.
 add_library(nds_raven_core STATIC
     src/cartridge/game_card.cpp
+    src/cheats/action_replay.cpp
     src/cartridge/header.cpp
     src/cartridge/save_memory.cpp
     src/ppu/affine_background.cpp
@@ -56,6 +57,12 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_machine_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_machine_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_machine COMMAND nds_raven_machine_tests)
+
+    # Codes Action Replay DS : lecture, chaque type de code, mémoire de l'ARM7.
+    add_executable(nds_raven_cheats_tests tests/nds_cheats_test.cpp)
+    target_include_directories(nds_raven_cheats_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_cheats_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_cheats COMMAND nds_raven_cheats_tests)
 
     # Veille : HALTCNT, Sleep et CustomHalt, réveil, horloge, état.
     add_executable(nds_raven_sleep_tests tests/nds_sleep_test.cpp)
