@@ -405,8 +405,8 @@ void corrupt_state_test() {
     truncated.pop_back();
     expect_failure<ravenemu::SaveStateError>([&] { Machine broken{rom}; broken.load_state(truncated); }, "version 3 tronquée acceptée");
     auto future = state;
-    future[5] = 4;
-    expect_failure<ravenemu::SaveStateError>([&] { Machine broken{rom}; broken.load_state(future); }, "version 4 acceptée");
+    future[5] = 5;
+    expect_failure<ravenemu::SaveStateError>([&] { Machine broken{rom}; broken.load_state(future); }, "version 5 acceptée");
     // La date du compteur de microsecondes, gros-boutiste, précède running_,
     // read_latch_, waitstates_ et used_ : les octets 14 à 7 avant la fin.
     const auto dated = [&](Cycles time) {

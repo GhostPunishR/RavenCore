@@ -52,6 +52,12 @@ if(BUILD_TESTING)
     target_link_libraries(nds_raven_save_memory_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_save_memory COMMAND nds_raven_save_memory_tests)
 
+    # Puce infrarouge des cartouches en « I » : commandes, sauvegarde derrière elle, états.
+    add_executable(nds_raven_cartridge_infrared_port_tests tests/nds_cartridge_infrared_port_test.cpp)
+    target_include_directories(nds_raven_cartridge_infrared_port_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_cartridge_infrared_port_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_cartridge_infrared_port COMMAND nds_raven_cartridge_infrared_port_tests)
+
     # Machine complète : une ROM écrite pour le test, démarrée directement.
     add_executable(nds_raven_machine_tests tests/nds_machine_test.cpp)
     target_include_directories(nds_raven_machine_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
