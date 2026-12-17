@@ -454,6 +454,16 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - Tests :
   - `nds_raven_render_thread` (nouveau) : deux machines jouent la même scène (DMA de géométrie, textures, translucides, contours, brouillard), l'une avec le fil, l'autre sans. Images et états restent identiques, avec CLEAR_COLOR et VRAMCNT écrits pendant le rendu, un état pris pendant le rendu, puis relu dans une machine dont le rendu est en cours, et le fil coupé puis rendu en jeu. Des registres changés juste après le lancement ne changent pas l'image. Chaque attente retirée ou décalée d'une ligne fait échouer le test, et ThreadSanitizer n'y trouve aucune course ;
   - `libretro_smoke_nds` : l'option déclarée ; sans le fil puis avec, mêmes images, même son, même état.
+- **RavenNDS : codes de triche Action Replay DS** (`cheats/action_replay.hpp`, d'après GBATEK, « DS Cart Cheat Action Replay DS »), depuis le menu **Codes de triche** de RetroArch. Une entrée compte une ou plusieurs lignes `XXXXXXXX YYYYYYYY`, séparées par des « + », des espaces ou des retours à la ligne ; l'identifiant du jeu qui ouvre une liste est ignoré.
+  - **Les codes de GBATEK, sauf C4** : écritures (0, 1, 2) ; conditions sur un mot ou sur un demi-mot masqué (3 à A), sur l'offset quand l'adresse est nulle, comme la version 1.54 ; ENDIF (D0), sur 32 niveaux ; pointeur (B) ; boucles FOR et NEXT, avec ou sans remise à zéro (C0, D1, D2) ; compteur (C5) ; registres offset et datareg (C6, D3 à DC) ; copies depuis le code (E) et depuis l'offset (F).
+  - **Au début de chaque V-Blank**, comme par un Action Replay DS accroché au programme de l'ARM7 : les codes voient la RAM principale et la WRAM, ni la VRAM, ni les TCM, ni les E/S. Rien ne s'exécute pendant la veille.
+  - **Ce que GBATEK ne dit pas, RavenCore le choisit** : chaque code a ses propres registres, remis à zéro à chaque image, et seul le compteur de C5 continue ; un IF sauté sous une condition fausse compte comme un niveau, que son ENDIF referme ; une adresse de 16 ou 32 bits non alignée est alignée en dessous ; un code s'arrête après 2²⁰ étapes par image.
+  - **Refusés, avec leur raison à l'écran** : un mot qui n'a pas 8 chiffres hexadécimaux, une ligne incomplète, un type inconnu, le code C4 (l'adresse de la liste dans l'appareil, qui n'existe pas ici) et un code E sans tous ses octets. Les codes Codebreaker DS ne sont pas reconnus.
+
+  Les codes restent après un redémarrage et un état relu, mais ne font pas partie des états. Ils n'ont pas encore été essayés en jeu. Le fichier d'information de RavenNDS annonce désormais les codes de triche.
+- Tests :
+  - `nds_raven_cheats` (nouveau) : lecture des codes et refus ; chaque type de code sur une mémoire de test, IF imbriqués sous une condition fausse, boucles, compteur, copies et limite d'étapes ; sur une machine, la RAM principale et ses miroirs, la WRAM de l'ARM7, les E/S laissées intactes, les registres propres à chaque code et la veille ;
+  - `libretro_smoke_nds` : un code appliqué à chaque image et après un redémarrage, un code refusé et son message, un code désactivé, la liste vidée.
 
 ### Modifié
 
