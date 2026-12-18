@@ -2,7 +2,9 @@
 
 Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet applique le [versionnage sémantique](https://semver.org/lang/fr/). Avant la version 1.0, une version mineure peut changer l'API ou le format des états instantanés : chaque changement de ce type est signalé ici.
 
-## Non publié
+## 0.18.0 - 2026-12-18
+
+Cette version ajoute **RavenNDS**, le cœur Nintendo DS de RavenCore, écrit d'après GBATEK, en aperçu, et le CPU ARM commun sur lequel il tourne. RavenNDS n'entre pas encore dans les archives de la release : ses cœurs Libretro restent les artefacts `ravenemu-nds-preview-*` de la CI, et RavenEmu 1.2.0 l'embarque. L'API C et C++ ne change pas. Les états GB/GBC passent au format 13, seulement pendant le câble distant, et le format GBA ne change pas : voir « Compatibilité des états instantanés ».
 
 ### Ajouté
 
