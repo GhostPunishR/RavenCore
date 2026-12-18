@@ -141,6 +141,48 @@ RowSpan row_span(std::span<const Point> points, int row, bool full_size) noexcep
     return span;
 }
 
+// Couverture (0 à 31) des points d'une ligne (anti_aliasing.hpp) : partielle
+// seulement au point où un bord croise le milieu de la ligne, s'il n'y passe
+// pas juste entre deux points, car le polygone voisin de l'autre côté du bord
+// le trace aussi, en pleine taille ; ailleurs, pleine. Par bord,
+// 31 × (1/2 + h × |dy| / (|dx| + |dy|)), h étant la distance du centre du
+// point au bord, sur la ligne, vers l'intérieur ; les deux voisins se
+// partagent ainsi le point. Par les deux bords, la somme moins 31.
+class RowCoverage {
+public:
+    RowCoverage(std::span<const Point> points, const RowSpan& span) noexcept
+        : left_(side(points, span.left)), right_(side(points, span.right)), left_x_(span.left.x16), right_x_(span.right.x16) {}
+    [[nodiscard]] std::uint8_t at(int x) const noexcept {
+        const auto center = (std::int64_t{x} << 16) + 32768;
+        const auto left = crosses(left_x_, x) ? by(left_, center - left_x_) : full_coverage;
+        const auto right = crosses(right_x_, x) ? by(right_, right_x_ - center) : full_coverage;
+        return static_cast<std::uint8_t>(std::max<std::int64_t>(0, left + right - full_coverage));
+    }
+
+private:
+    struct Side {
+        std::int64_t dx;
+        std::int64_t dy;  // non nul : le bord croise la ligne
+    };
+    static Side side(std::span<const Point> points, const Crossing& crossing) noexcept {
+        const auto& a = points[crossing.edge];
+        const auto& b = points[(crossing.edge + 1) % points.size()];
+        return {std::abs(b.x2 - a.x2), std::abs(b.y2 - a.y2)};
+    }
+    // Le bord croise le milieu de la ligne dans le point x, pas sur sa limite.
+    static bool crosses(std::int64_t x16, int x) noexcept { return (x16 & 0xffff) != 0 && (x16 >> 16) == x; }
+    // `inside` : distance au bord, en 16 bits de fraction (moins d'un demi-point).
+    static std::int64_t by(const Side& side, std::int64_t inside) noexcept {
+        const auto half = 32768 * (side.dx + side.dy);
+        return std::clamp<std::int64_t>((full_coverage * (half + inside * side.dy) + half) / (2 * half), 0, full_coverage);
+    }
+
+    Side left_;
+    Side right_;
+    std::int64_t left_x_;
+    std::int64_t right_x_;
+};
+
 constexpr bool covered(const RowSpan& span) noexcept { return span.first <= span.last; }
 // Au moins un point de la ligne à l'écran.
 constexpr bool on_screen(const RowSpan& span) noexcept { return std::max(span.first, 0) <= std::min(span.last, screen_width - 1); }
@@ -159,9 +201,11 @@ Fragment fragment(int x, int y, const Point& point, unsigned shift, bool w_buffe
 }
 
 // Polygone d'aire nulle : une ligne de sommet en sommet, un point par pas,
-// extrémités comprises.
-std::vector<Fragment> line(std::span<const Point> points, unsigned shift, bool w_buffer) {
+// extrémités comprises ; couverture nulle pour un polygone d'un point.
+std::vector<Fragment> line(std::span<const Point> points, unsigned shift, bool w_buffer, bool with_coverage) {
     std::vector<Fragment> fragments;
+    const auto dot = std::all_of(points.begin(), points.end(),
+                                 [&](const Point& point) { return point.x2 == points.front().x2 && point.y2 == points.front().y2; });
     const auto pixel = [](const Point& point) {
         return std::pair{static_cast<int>(std::clamp<std::int64_t>(point.x2 / 2, 0, screen_width - 1)),
                          static_cast<int>(std::clamp<std::int64_t>(point.y2 / 2, 0, screen_height - 1))};
@@ -177,6 +221,7 @@ std::vector<Fragment> line(std::span<const Point> points, unsigned shift, bool w
             auto result = fragment(x0 + (x1 - x0) * step / std::max(steps, 1), y0 + (y1 - y0) * step / std::max(steps, 1),
                                    between(a, b, t), shift, w_buffer);
             result.edge = true;
+            result.coverage = with_coverage && dot ? 0 : full_coverage;
             const auto duplicate = std::any_of(fragments.begin(), fragments.end(),
                                                [&](const Fragment& other) { return other.x == result.x && other.y == result.y; });
             if (!duplicate) fragments.push_back(result);
@@ -187,14 +232,15 @@ std::vector<Fragment> line(std::span<const Point> points, unsigned shift, bool w
 
 } // namespace
 
-std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size) {
+std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
+                                bool with_coverage) {
     std::vector<Fragment> fragments;
-    rasterize(ram, polygon, w_buffer, full_size, fragments);
+    rasterize(ram, polygon, w_buffer, full_size, fragments, 0, screen_height, with_coverage);
     return fragments;
 }
 
 void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
-               std::vector<Fragment>& fragments, int row_begin, int row_end) {
+               std::vector<Fragment>& fragments, int row_begin, int row_end, bool with_coverage) {
     fragments.clear();
     if (polygon.count < 3) return;
     std::int64_t max_w = 1;
@@ -221,7 +267,7 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
         area += a.x2 * b.y2 - b.x2 * a.y2;
     }
     if (area == 0) {
-        for (const auto& point : line(points, shift, w_buffer))
+        for (const auto& point : line(points, shift, w_buffer, with_coverage))
             if (point.y >= row_begin && point.y < row_end) fragments.push_back(point);
         return;
     }
@@ -242,6 +288,7 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
         if (y < row_begin || y >= row_end) return;
         auto result = fragment(x, y, first, shift, w_buffer);
         result.edge = true;
+        result.coverage = with_coverage ? 0 : full_coverage;  // un polygone d'un point
         fragments.push_back(result);
         return;
     }
@@ -259,11 +306,13 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
         const auto width = span.right.x16 - span.left.x16;
         const auto width_inverse = width > 0 ? 1.0 / static_cast<double>(width) : 0.0;
         const auto edge_row = row == first_row || row == last_row;
+        const RowCoverage coverage{points, span};
         for (int x = std::max(span.first, 0); x <= std::min(span.last, screen_width - 1); ++x) {
             const auto offset = std::clamp<std::int64_t>((std::int64_t{x} << 16) + 32768 - span.left.x16, 0, std::max<std::int64_t>(width, 0));
             const auto t = width > 0 ? divide(offset * unit, width, width_inverse) : 0;
             auto result = fragment(x, row, interpolation.at(t), shift, w_buffer);
             result.edge = edge_row || x == span.first || x == span.last;
+            if (with_coverage) result.coverage = coverage.at(x);
             fragments.push_back(result);
         }
     }

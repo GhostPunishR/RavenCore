@@ -24,6 +24,9 @@ struct RenderPixel {
     bool fog{};
 };
 
+// Couverture pleine d'un point par son polygone (anticrénelage, 0 à 31).
+inline constexpr std::uint8_t full_coverage = 31;
+
 inline constexpr unsigned render_width = 256;
 inline constexpr unsigned render_height = 192;
 using RenderImage = std::span<RenderPixel, render_width * render_height>;

@@ -4,6 +4,16 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ## Non publié
 
+### Ajouté
+
+- **3D NDS : anticrénelage** (DISP3DCNT bit 4, `ppu/raster/anti_aliasing.cpp`). GBATEK en donne le comportement : seuls les bords des polygones opaques sont adoucis, jamais les translucides ni l'intérieur ; les polygones d'un point disparaissent, les segments et fils de fer restent ; un bord marqué par le marquage des bords devient translucide (« alpha=16 or so »). GBATEK ne donne ni la couverture des bords ni le mélange : RavenCore applique donc son propre modèle, à comparer à une console.
+  - La couverture (0 à 31) est calculée par le rasteriseur, seulement au point où un bord croise le milieu de la ligne hors d'une limite de point. Le polygone voisin dessine ce point en entier, ce qui évite les coutures dans un maillage.
+  - Chaque point garde la surface opaque la plus proche sous lui, même tracée après lui et cachée par le test de profondeur. En fin d'image, le bord est mêlé à cette surface en proportion de sa couverture. Sur le plan d'effacement, seul son alpha baisse. Une ombre d'alpha 31 n'y entre pas : son pochoir ne suit que le test de profondeur.
+  - Un point marqué par le marquage des bords prend une couverture de 16. L'ordre des passes de fin d'image devient : marquage des bords, anticrénelage, brouillard.
+  - Ces tampons restent hors de l'état instantané, comme le pochoir : le format des états ne change pas. Ils ne sont alloués qu'au premier rendu avec anticrénelage.
+  - En local, sur Pokémon Argent SoulSilver (le jeu active l'anticrénelage), 120 images depuis cinq états : de 700 à 1 800 points changent par image, le long des silhouettes du décor, des personnages et de la Poké Ball. Vitesse inchangée au village de Bourg Geon (120 images/s avec ou sans) ; `valgrind --tool=lackey` y compte 1,8 % d'instructions de plus sur 30 images.
+  - Test : `nds_raven_anti_aliasing`, couverture des bords (diagonale, quart de point, bord entre deux points, carré, point, segment), mélange sur le plan d'effacement et sur une surface cachée tracée avant ou après, translucides, maillage sans couture, marquage des bords, ombre d'alpha 31 et rendu par bandes.
+
 ### Corrigé
 
 - **3D NDS : deux translucides du même identifiant ne se mêlent plus deux fois.** GBATEK (« Anti-Aliasing ») rappelle que le même identifiant de polygone (POLYGON_ATTR bits 24-29) empêche normalement de mêler deux fois un point translucide. RavenCore les mêlait l'un sur l'autre. Chaque point garde désormais l'identifiant du dernier point translucide dessiné : un point translucide du même identifiant n'y est plus dessiné, avec ou sans mélange, et un point opaque l'efface. Les ombres gardent leur propre règle. Ce tampon reste hors de l'état instantané, comme le pochoir : le format des états ne change pas.
