@@ -39,6 +39,19 @@ bool depth_passes(const Fragment& fragment, const Renderer::Pixel& pixel, bool e
     return equal_test ? (fragment.depth + 0x200U >= pixel.depth && fragment.depth <= pixel.depth + 0x200U) : fragment.depth < pixel.depth;
 }
 
+// Point posé sur le tampon : remplacé, ou mêlé (DISP3DCNT bit 3) s'il est
+// translucide et le point du dessous visible.
+void blend(Renderer::Pixel& pixel, const Shade& point, bool blending) noexcept {
+    if (point.alpha == 31 || !blending || pixel.alpha == 0) {
+        pixel.color = point.color;
+        pixel.alpha = point.alpha;
+        return;
+    }
+    for (unsigned index = 0; index < 3; ++index)
+        pixel.color[index] = static_cast<std::uint8_t>((point.color[index] * (point.alpha + 1U) + pixel.color[index] * (31U - point.alpha)) / 32U);
+    pixel.alpha = std::max(point.alpha, pixel.alpha);
+}
+
 } // namespace
 
 void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept {
@@ -173,15 +186,7 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
             if (translucent_ids_[index] == id) continue;
             translucent_ids_[index] = id;
         }
-        if (point.alpha == 31 || !blending || pixel.alpha == 0) {
-            pixel.color = point.color;
-            pixel.alpha = point.alpha;
-        } else {
-            for (unsigned index = 0; index < 3; ++index)
-                pixel.color[index] =
-                    static_cast<std::uint8_t>((point.color[index] * (point.alpha + 1U) + pixel.color[index] * (31U - point.alpha)) / 32U);
-            pixel.alpha = std::max(point.alpha, pixel.alpha);
-        }
+        blend(pixel, point, blending);
         if (point.alpha == 31 || translucent_depth) pixel.depth = fragment.depth;
         pixel.fog = point.alpha == 31 ? fog : pixel.fog && fog;
         if (opaque) pixel.edge = fragment.edge;
