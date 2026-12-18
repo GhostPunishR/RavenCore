@@ -16,6 +16,7 @@ add_library(nds_raven_core STATIC
     src/ppu/engine2d.cpp
     src/ppu/object_renderer.cpp
     src/ppu/display_capture.cpp
+    src/ppu/raster/anti_aliasing.cpp
     src/ppu/raster/edge_marking.cpp
     src/ppu/raster/fog.cpp
     src/ppu/raster/rasterizer.cpp
@@ -129,6 +130,10 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_edge_marking_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_edge_marking_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_edge_marking COMMAND nds_raven_edge_marking_tests)
+    add_executable(nds_raven_anti_aliasing_tests tests/nds_anti_aliasing_test.cpp)
+    target_include_directories(nds_raven_anti_aliasing_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_anti_aliasing_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_anti_aliasing COMMAND nds_raven_anti_aliasing_tests)
     add_executable(nds_raven_fog_tests tests/nds_fog_test.cpp)
     target_include_directories(nds_raven_fog_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_fog_tests PRIVATE nds_raven_core)

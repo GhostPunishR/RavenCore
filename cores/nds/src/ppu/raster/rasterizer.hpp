@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ppu/geometry/polygon_ram.hpp"
+#include "ppu/raster/render_pixel.hpp"
 
 #include <array>
 #include <cstdint>
@@ -21,7 +22,9 @@
 // - un polygone d'aire nulle (segment, point : GBATEK les rend toujours) est
 //   tracé comme une ligne entre ses sommets, un point par pas ;
 // - profondeur en Z : (z / w + 1) × 800000h, interpolée à l'écran ; en W :
-//   w, et couleur et texture, interpolés en perspective (par 1 / w).
+//   w, et couleur et texture, interpolés en perspective (par 1 / w) ;
+// - pour l'anticrénelage, la couverture de chaque point par le polygone
+//   (anti_aliasing.hpp).
 namespace ravenemu::nds {
 
 struct Fragment {
@@ -32,17 +35,18 @@ struct Fragment {
     std::int32_t s{};                     // texture, 4 bits de fraction
     std::int32_t t{};
     bool edge{};  // premier ou dernier point de sa ligne, ou ligne du haut ou du bas
+    std::uint8_t coverage{full_coverage};  // 0 à 31, seulement si demandée
 };
 
 // Les fragments du polygone, dans l'ordre des lignes puis des points.
 // `w_buffer` : profondeur en W (SWAP_BUFFERS bit 1) ; `full_size` : pleine
-// taille.
+// taille ; `with_coverage` : la couverture de chaque point.
 std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer,
-                                bool full_size = false);
+                                bool full_size = false, bool with_coverage = false);
 // La même chose dans `fragments`, vidé d'abord : le rendu garde ainsi un seul
 // tampon d'une image à l'autre. Seulement les lignes de [row_begin, row_end[ :
 // celles-là mêmes que donne le polygone entier, pour un rendu par bandes.
 void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
-               std::vector<Fragment>& fragments, int row_begin = 0, int row_end = 192);
+               std::vector<Fragment>& fragments, int row_begin = 0, int row_end = 192, bool with_coverage = false);
 
 } // namespace ravenemu::nds
