@@ -32,6 +32,10 @@
 // - test alpha (DISP3DCNT bit 2, ALPHA_TEST_REF) ;
 // - mélange des translucides (DISP3DCNT bit 3) : (P × (A + 1) + F × (31 - A))
 //   / 32, alpha max(P, F) ; sans mélange si le point du dessous a l'alpha 0 ;
+// - un point translucide ne se dessine pas sur un point où le dernier point
+//   translucide dessiné a le même identifiant (POLYGON_ATTR bits 24-29 ;
+//   GBATEK, « Anti-Aliasing » : le même identifiant empêche normalement de
+//   mêler deux fois) ; un point opaque efface cet identifiant ;
 // - textures (DISP3DCNT bit 0, texture_sampler.hpp) et couleurs des sommets
 //   interpolées (rasterizer.hpp), mêlées selon le mode du polygone
 //   (texture_blend.hpp) : l'alpha devient propre à chaque point. Un point
@@ -50,7 +54,9 @@
 //   le test de profondeur ; l'ombre prend la couleur du mode modulation ;
 // - les points opaques et ceux des ombres écrivent leur identifiant, les
 //   autres points translucides non (GBATEK : seuls les translucides qui
-//   écrivent la profondeur dérangent les contours).
+//   écrivent la profondeur dérangent les contours) ; ces derniers le gardent
+//   à part, pour la règle du même identifiant, que les ombres ne suivent pas
+//   (elles ont la leur) ; elle vaut aussi sans mélange.
 // Taille des polygones (GBATEK, « Polygon Size », rasterizer.hpp) : pleine
 // taille pour les fils de fer, les opaques avec contours ou anticrénelage
 // (DISP3DCNT bits 5 et 4), les translucides avec mélange (bit 3) ; petite
@@ -118,6 +124,11 @@ private:
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
+    // Identifiant du dernier point translucide de chaque point, ou
+    // `no_translucent_id` ; hors état instantané, comme le pochoir : l'état
+    // attend la fin du rendu (render_thread.hpp).
+    static constexpr std::uint8_t no_translucent_id = 0xff;
+    std::array<std::uint8_t, width * height> translucent_ids_{};
     std::vector<Fragment> fragments_;  // tampon du tracé, réutilisé ; hors état instantané
     // Image en cours, hors état instantané : RAM de rendu, ce que lit le
     // rendu, ordre du tracé (opaques dans l'ordre de la RAM, puis

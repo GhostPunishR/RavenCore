@@ -145,12 +145,12 @@ void translucency_test() {
 
     Scene depth;
     depth.rectangle(0, 0, 40, 40, {0, 0, 63}, 0xc0U | (15U << 16U), -one / 2);  // n'écrit pas sa profondeur
-    depth.rectangle(0, 0, 40, 40, {0, 63, 0}, 0xc0U | (15U << 16U), 0);
+    depth.rectangle(0, 0, 40, 40, {0, 63, 0}, 0xc0U | (15U << 16U) | (1U << 24U), 0);  // autre identifiant
     depth.render(8);
     check(depth.at(5, 180).color[1] != 0, "translucide sans bit 11 : la profondeur reste, le suivant passe");
     Scene keep;
     keep.rectangle(0, 0, 40, 40, {0, 0, 63}, 0xc0U | 0x800U | (15U << 16U), -one / 2);
-    keep.rectangle(0, 0, 40, 40, {0, 63, 0}, 0xc0U | (15U << 16U), 0);
+    keep.rectangle(0, 0, 40, 40, {0, 63, 0}, 0xc0U | (15U << 16U) | (1U << 24U), 0);
     keep.render(8);
     check(keep.at(5, 180).color[1] == 0, "bit 11 : la profondeur est écrite, le suivant, derrière, échoue");
 }
@@ -291,11 +291,11 @@ void rear_plane_test() {
 }
 
 void sort_test() {
-    // Deux translucides qui se chevauchent : A (plus bas) avant B dans la RAM.
+    // Deux translucides qui se chevauchent, d'identifiants différents : A (plus bas) avant B dans la RAM.
     Scene scene;
     scene.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);  // plan arrière noir, alpha 31
     scene.rectangle(0, 72, 20, 92, {63, 0, 0}, 0xc0U | (15U << 16U));   // lignes 100 à 119
-    scene.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U));  // lignes 90 à 109
+    scene.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U) | (1U << 24U));  // lignes 90 à 109
     scene.render(8);
     check(scene.at(5, 105).color == std::array<std::uint8_t, 3>{31, 0, 15}, "tri par Y : B, plus haut, dessiné le premier");
     scene.ram.swap_parameters = 1;
@@ -304,20 +304,20 @@ void sort_test() {
     Scene ties;  // même ligne du haut : la ligne du bas, puis l'ordre de la RAM
     ties.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
     ties.rectangle(0, 72, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U));  // lignes 90 à 119
-    ties.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U));  // lignes 90 à 109
+    ties.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U) | (1U << 24U));  // lignes 90 à 109
     ties.render(8);
     check(ties.at(5, 100).color == std::array<std::uint8_t, 3>{31, 0, 15}, "même ligne du haut : la plus courte d'abord");
     Scene tall;  // la ligne du haut d'abord : A (90 à 129) avant B (100 à 109)
     tall.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
     tall.rectangle(0, 82, 20, 92, {0, 0, 63}, 0xc0U | (15U << 16U));   // B : lignes 100 à 109
-    tall.rectangle(0, 62, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U));  // A : lignes 90 à 129
+    tall.rectangle(0, 62, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U) | (1U << 24U));  // A : lignes 90 à 129
     tall.render(8);
     check(tall.at(5, 105).color == std::array<std::uint8_t, 3>{15, 0, 31}, "tri par la ligne du haut avant la ligne du bas");
     Scene many;  // 40 translucides aux mêmes lignes : le tri garde l'ordre de la RAM
     many.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
     for (unsigned index = 0; index < 40; ++index)
         many.rectangle(0, 82, 20, 102, {static_cast<std::uint8_t>(index * 3 % 64), static_cast<std::uint8_t>(index * 7 % 64), 0},
-                       0xc0U | (15U << 16U));
+                       0xc0U | (15U << 16U) | (index << 24U));
     many.render(8);
     const auto sorted = many.at(5, 100).color;
     many.ram.swap_parameters = 1;
@@ -326,9 +326,29 @@ void sort_test() {
     Scene same;
     same.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);
     same.rectangle(0, 82, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U));
-    same.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U));
+    same.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U) | (1U << 24U));
     same.render(8);
     check(same.at(5, 100).color == std::array<std::uint8_t, 3>{15, 0, 31}, "mêmes lignes : l'ordre de la RAM");
+}
+
+// Deux translucides du même identifiant ne se mêlent qu'une fois (GBATEK,
+// « Anti-Aliasing ») ; d'identifiants différents, deux fois.
+void same_id_test() {
+    const auto overlap = [](unsigned second_id, std::uint32_t display_control) {
+        Scene scene;
+        scene.registers.write(0x350 - 0x320, 31U << 16U, 0xffff'ffffU);  // plan arrière noir, alpha 31
+        scene.rectangle(0, 82, 20, 102, {63, 0, 0}, 0xc0U | (15U << 16U) | (5U << 24U));
+        scene.rectangle(0, 82, 20, 102, {0, 0, 63}, 0xc0U | (15U << 16U) | (second_id << 24U));
+        scene.render(display_control);
+        const auto first = scene.at(5, 100).color;
+        scene.render(display_control);
+        check(scene.at(5, 100).color == first, "image suivante : les identifiants repartent du plan arrière");
+        return first;
+    };
+    check(overlap(5, 8) == std::array<std::uint8_t, 3>{31, 0, 0}, "même identifiant : le second translucide ne se mêle pas");
+    check(overlap(6, 8) == std::array<std::uint8_t, 3>{15, 0, 31}, "autre identifiant : mêlé deux fois");
+    check(overlap(5, 0) == std::array<std::uint8_t, 3>{63, 0, 0} && overlap(6, 0) == std::array<std::uint8_t, 3>{0, 0, 63},
+          "sans mélange aussi : le premier reste");
 }
 
 void line_test() {
@@ -376,6 +396,7 @@ int main() {
     interpolation_test();
     rear_plane_test();
     sort_test();
+    same_id_test();
     line_test();
     exact_division_test();
     return 0;

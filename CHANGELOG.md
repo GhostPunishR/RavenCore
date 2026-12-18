@@ -2,6 +2,14 @@
 
 Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet applique le [versionnage sémantique](https://semver.org/lang/fr/). Avant la version 1.0, une version mineure peut changer l'API ou le format des états instantanés : chaque changement de ce type est signalé ici.
 
+## Non publié
+
+### Corrigé
+
+- **3D NDS : deux translucides du même identifiant ne se mêlent plus deux fois.** GBATEK (« Anti-Aliasing ») rappelle que le même identifiant de polygone (POLYGON_ATTR bits 24-29) empêche normalement de mêler deux fois un point translucide. RavenCore les mêlait l'un sur l'autre. Chaque point garde désormais l'identifiant du dernier point translucide dessiné : un point translucide du même identifiant n'y est plus dessiné, avec ou sans mélange, et un point opaque l'efface. Les ombres gardent leur propre règle. Ce tampon reste hors de l'état instantané, comme le pochoir : le format des états ne change pas.
+  - En local, sur Pokémon Argent SoulSilver, 120 images depuis huit états : une centaine de points changent au village de Bourg Geon (raccords des traînées de vent et de l'eau), 34 sur la machine du choix du starter, 5 à 11 au laboratoire et sur la Route 29, aucun en combat.
+  - Test : `nds_raven_render`, deux translucides superposés, du même identifiant ou non, avec et sans mélange, sur deux images de suite. Les tests qui superposaient deux translucides pour vérifier la profondeur ou le tri leur donnent des identifiants différents.
+
 ## 0.18.0 - 2026-12-18
 
 Cette version ajoute **RavenNDS**, le cœur Nintendo DS de RavenCore, écrit d'après GBATEK, en aperçu, et le CPU ARM commun sur lequel il tourne. RavenNDS n'entre pas encore dans les archives de la release : ses cœurs Libretro restent les artefacts `ravenemu-nds-preview-*` de la CI, et RavenEmu 1.2.0 l'embarque. L'API C et C++ ne change pas. Les états GB/GBC passent au format 13, seulement pendant le câble distant, et le format GBA ne change pas : voir « Compatibilité des états instantanés ».

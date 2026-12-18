@@ -51,6 +51,7 @@ void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) n
     pixel.fog = (color & 0x8000U) != 0;
     std::fill(pixels_.begin() + row_begin * width, pixels_.begin() + row_end * width, pixel);
     std::fill(stencil_.begin() + row_begin * width, stencil_.begin() + row_end * width, std::uint8_t{0});
+    std::fill(translucent_ids_.begin() + row_begin * width, translucent_ids_.begin() + row_end * width, no_translucent_id);
     if ((frame.display_control & 0x4000U) == 0) return;
     // Plan arrière en bitmap : couleur dans l'emplacement 2, profondeur dans le 3.
     const auto offset = frame.registers.word(0x354) >> 16U;  // CLRIMAGE_OFFSET
@@ -167,6 +168,11 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
         }
         const auto point = shade(polygon, fragment, alpha, frame, textured ? &texel : nullptr);
         if (point.alpha <= reference) continue;
+        if (point.alpha == 31) translucent_ids_[index] = no_translucent_id;
+        else if (!shadow) {  // un translucide ne repasse pas sur un point de son identifiant
+            if (translucent_ids_[index] == id) continue;
+            translucent_ids_[index] = id;
+        }
         if (point.alpha == 31 || !blending || pixel.alpha == 0) {
             pixel.color = point.color;
             pixel.alpha = point.alpha;

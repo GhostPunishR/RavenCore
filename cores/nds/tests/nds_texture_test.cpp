@@ -281,7 +281,7 @@ void translucent_texture_test() {
     Scene depth;  // un point translucide n'écrit pas la profondeur sans le bit 11
     for (unsigned index = 0; index < 64; ++index) depth.vram.write(Vram::texture, index, (15U << 3U) | 1U, 1);
     depth.square(format(6), opaque, Color{63, 63, 63}, -2048);
-    depth.square(0, 0xc0U | (20U << 16U), Color{0, 63, 0}, 0);
+    depth.square(0, 0xc0U | (20U << 16U) | (1U << 24U), Color{0, 63, 0}, 0);  // autre identifiant
     depth.render(1 | 8);
     check(depth.renderer.pixel(4, 4).color[1] != 0, "point translucide d'un polygone d'alpha 31 : profondeur gardée");
     Scene test;  // test alpha sur l'alpha du point après la texture
