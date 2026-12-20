@@ -1,5 +1,6 @@
 #include "ppu/raster/renderer.hpp"
 
+#include "ppu/raster/anti_aliasing.hpp"
 #include "ppu/raster/edge_marking.hpp"
 #include "ppu/raster/fog.hpp"
 #include "ppu/raster/rasterizer.hpp"
@@ -39,6 +40,41 @@ bool depth_passes(const Fragment& fragment, const Renderer::Pixel& pixel, bool e
     return equal_test ? (fragment.depth + 0x200U >= pixel.depth && fragment.depth <= pixel.depth + 0x200U) : fragment.depth < pixel.depth;
 }
 
+// Anticrénelage : un point opaque derrière un bord, plus proche que la couche
+// du dessous, la remplace.
+bool behind_edge(const CoveredPixel& covered, const Renderer::Pixel& pixel, std::uint32_t depth) noexcept {
+    return (pixel.edge || covered.coverage < full_coverage) && pixel.depth <= depth && depth < covered.below_depth;
+}
+
+// Anticrénelage, avant de poser le point : un point opaque donne sa
+// couverture et, sur un bord, passe l'ancien point dessous ; un point d'alpha
+// 31 d'un translucide recouvre le bord.
+void cover(CoveredPixel& covered, const Renderer::Pixel& pixel, const Fragment& fragment, bool covering, unsigned alpha) noexcept {
+    if (!covering) {
+        if (alpha == 31) covered.coverage = full_coverage;
+        return;
+    }
+    if (fragment.edge || fragment.coverage < full_coverage) {
+        covered.below = pixel.color;
+        covered.below_alpha = pixel.alpha;
+        covered.below_depth = pixel.depth;
+    }
+    covered.coverage = fragment.coverage;
+}
+
+// Point posé sur le tampon : remplacé, ou mêlé (DISP3DCNT bit 3) s'il est
+// translucide et le point du dessous visible.
+void blend(Renderer::Pixel& pixel, const Shade& point, bool blending) noexcept {
+    if (point.alpha == 31 || !blending || pixel.alpha == 0) {
+        pixel.color = point.color;
+        pixel.alpha = point.alpha;
+        return;
+    }
+    for (unsigned index = 0; index < 3; ++index)
+        pixel.color[index] = static_cast<std::uint8_t>((point.color[index] * (point.alpha + 1U) + pixel.color[index] * (31U - point.alpha)) / 32U);
+    pixel.alpha = std::max(point.alpha, pixel.alpha);
+}
+
 } // namespace
 
 void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept {
@@ -51,6 +87,8 @@ void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) n
     pixel.fog = (color & 0x8000U) != 0;
     std::fill(pixels_.begin() + row_begin * width, pixels_.begin() + row_end * width, pixel);
     std::fill(stencil_.begin() + row_begin * width, stencil_.begin() + row_end * width, std::uint8_t{0});
+    std::fill(translucent_ids_.begin() + row_begin * width, translucent_ids_.begin() + row_end * width, no_translucent_id);
+    if ((frame.display_control & 0x10U) != 0) std::fill_n(covered_.data() + row_begin * width, (row_end - row_begin) * width, CoveredPixel{});
     if ((frame.display_control & 0x4000U) == 0) return;
     // Plan arrière en bitmap : couleur dans l'emplacement 2, profondeur dans le 3.
     const auto offset = frame.registers.word(0x354) >> 16U;  // CLRIMAGE_OFFSET
@@ -72,6 +110,7 @@ void Renderer::begin(const geometry::PolygonRam& ram, std::uint32_t display_cont
     frame_.emplace(Frame{vram, registers, display_control});
     drawn_ = 0;
     finished_ = 0;
+    if ((display_control & 0x10U) != 0 && covered_.empty()) covered_.resize(width * height);
     const auto textures = (display_control & 1U) != 0;
     order_.clear();
     translucents_.clear();
@@ -98,7 +137,10 @@ unsigned Renderer::advance(unsigned end) {
     // Les contours d'une ligne lisent la suivante : elle attend que celle-ci soit tracée.
     const auto ready = drawn_ == height ? height : std::max(drawn_, 1U) - 1U;
     if (ready > finished_) {
-        if ((frame.display_control & 0x20U) != 0) mark_edges(pixels_, frame.registers, finished_, ready);
+        const auto anti_aliasing = (frame.display_control & 0x10U) != 0;
+        if ((frame.display_control & 0x20U) != 0)
+            mark_edges(pixels_, frame.registers, finished_, ready, anti_aliasing ? std::span<CoveredPixel>{covered_} : std::span<CoveredPixel>{});
+        if (anti_aliasing) anti_alias(pixels_, std::span<const CoveredPixel, width * height>{covered_.data(), width * height}, finished_, ready);
         if ((frame.display_control & 0x80U) != 0) apply_fog(pixels_, frame.registers, frame.display_control, finished_, ready);
         finished_ = ready;
     }
@@ -136,6 +178,10 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     const auto reference = (frame.display_control & 4U) != 0 ? frame.registers.alpha_test() : 0U;
     // Pleine taille : fil de fer, opaque avec contours ou anticrénelage, translucide avec mélange.
     const auto full_size = wireframe || (opaque ? (frame.display_control & 0x30U) != 0 : blending);
+    // Anticrénelage : couverture des points d'un opaque, et couche du dessous ;
+    // pas pour une ombre, dont le pochoir ne suit que le test de profondeur.
+    const auto anti_aliasing = (frame.display_control & 0x10U) != 0;
+    const auto covering = opaque && anti_aliasing && !shadow;
     // Texture décodée une fois pour le polygone (DISP3DCNT bit 0, format non nul).
     const auto textured = (frame.display_control & 1U) != 0 && texture_format(polygon) != 0;
     const auto texture = textured ? texture_view(polygon.texture, polygon.palette) : TextureView{};
@@ -145,7 +191,8 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
     Texel texel{};
     std::array<std::int32_t, 2> texel_at{};
     auto texel_known = false;
-    rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size, fragments_, static_cast<int>(row_begin), static_cast<int>(row_end));
+    rasterize(ram, polygon, (ram.swap_parameters & 2U) != 0, full_size, fragments_, static_cast<int>(row_begin), static_cast<int>(row_end),
+              covering);
     for (const auto& fragment : fragments_) {
         if (wireframe && !fragment.edge) continue;
         const auto index = static_cast<std::size_t>(fragment.y) * width + static_cast<std::size_t>(fragment.x);
@@ -155,7 +202,8 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
             stencil_[index] = 0;
             if (masked || pixel.polygon_id == id) continue;
         }
-        if (!depth_passes(fragment, pixel, equal_test)) continue;
+        const auto front = depth_passes(fragment, pixel, equal_test);
+        if (!front && !(covering && behind_edge(covered_[index], pixel, fragment.depth))) continue;
         if (mask) {
             stencil_[index] = 1;
             continue;
@@ -167,15 +215,19 @@ void Renderer::draw(const geometry::PolygonRam& ram, const geometry::Polygon& po
         }
         const auto point = shade(polygon, fragment, alpha, frame, textured ? &texel : nullptr);
         if (point.alpha <= reference) continue;
-        if (point.alpha == 31 || !blending || pixel.alpha == 0) {
-            pixel.color = point.color;
-            pixel.alpha = point.alpha;
-        } else {
-            for (unsigned index = 0; index < 3; ++index)
-                pixel.color[index] =
-                    static_cast<std::uint8_t>((point.color[index] * (point.alpha + 1U) + pixel.color[index] * (31U - point.alpha)) / 32U);
-            pixel.alpha = std::max(point.alpha, pixel.alpha);
+        if (!front) {  // derrière le bord du dessus : la couche du dessous
+            covered_[index].below = point.color;
+            covered_[index].below_alpha = point.alpha;
+            covered_[index].below_depth = fragment.depth;
+            continue;
         }
+        if (point.alpha == 31) translucent_ids_[index] = no_translucent_id;
+        else if (!shadow) {  // un translucide ne repasse pas sur un point de son identifiant
+            if (translucent_ids_[index] == id) continue;
+            translucent_ids_[index] = id;
+        }
+        if (anti_aliasing) cover(covered_[index], pixel, fragment, covering, point.alpha);
+        blend(pixel, point, blending);
         if (point.alpha == 31 || translucent_depth) pixel.depth = fragment.depth;
         pixel.fog = point.alpha == 31 ? fog : pixel.fog && fog;
         if (opaque) pixel.edge = fragment.edge;

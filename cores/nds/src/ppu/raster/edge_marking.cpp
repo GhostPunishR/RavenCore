@@ -4,7 +4,8 @@
 
 namespace ravenemu::nds {
 
-void mark_edges(RenderImage image, const RenderRegisters& registers, unsigned row_begin, unsigned row_end) noexcept {
+void mark_edges(RenderImage image, const RenderRegisters& registers, unsigned row_begin, unsigned row_end,
+                std::span<CoveredPixel> covered) noexcept {
     const auto rear_id = (registers.clear_color() >> 24U) & 63U;
     const auto rear_depth = expand_depth(registers.clear_depth());
     for (unsigned y = row_begin; y < row_end; ++y)
@@ -20,8 +21,10 @@ void mark_edges(RenderImage image, const RenderRegisters& registers, unsigned ro
             };
             const auto ix = static_cast<int>(x);
             const auto iy = static_cast<int>(y);
-            if (differs(ix, iy - 1) || differs(ix, iy + 1) || differs(ix - 1, iy) || differs(ix + 1, iy))
+            if (differs(ix, iy - 1) || differs(ix, iy + 1) || differs(ix - 1, iy) || differs(ix + 1, iy)) {
                 pixel.color = expand_color(registers.edge_color(pixel.polygon_id >> 3U));
+                if (!covered.empty()) covered[y * render_width + x].coverage = edge_marking_coverage;
+            }
         }
 }
 
