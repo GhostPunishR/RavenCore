@@ -1,6 +1,7 @@
 #include "ppu/object_renderer.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace ravenemu::nds {
 
@@ -35,12 +36,34 @@ public:
         return index == 0 ? ObjectLine::transparent : color(object, index);
     }
 
+    // Ligne `y` d'un objet non affine, de gauche à droite à l'écran.
+    void row(const Object& object, unsigned y, std::span<std::uint16_t> out) const noexcept {
+        const auto flip = (object.attribute1 & 0x1000U) != 0;
+        if (((object.attribute0 >> 10U) & 3U) == 3) {
+            for (unsigned x = 0; x < object.width; ++x) out[flip ? object.width - 1 - x : x] = bitmap_pixel(object, x, y);
+            return;
+        }
+        // Une tuile à la fois : sa ligne tient en 4 octets, ou 8 en 256 couleurs, alignés.
+        const auto colors256 = (object.attribute0 & 0x2000U) != 0;
+        const auto tiles = object.width / 8U;
+        for (unsigned tile = 0; tile < tiles; ++tile) {
+            const auto address = texel_address(object, tile * 8U, y);
+            std::uint64_t texels = vram_.read(area(), address & area_mask(), 4);
+            if (colors256) texels |= std::uint64_t{vram_.read(area(), (address + 4U) & area_mask(), 4)} << 32U;
+            const auto target = out.subspan((flip ? tiles - 1 - tile : tile) * 8U, 8);
+            for (unsigned i = 0; i < 8; ++i) {
+                const auto index = static_cast<unsigned>(colors256 ? (texels >> (i * 8U)) & 0xffU : (texels >> (i * 4U)) & 15U);
+                target[flip ? 7U - i : i] = index == 0 ? ObjectLine::transparent : color(object, index);
+            }
+        }
+    }
+
 private:
     [[nodiscard]] Vram::Area area() const noexcept { return main_ ? Vram::obj_a : Vram::obj_b; }
     [[nodiscard]] std::uint32_t area_mask() const noexcept { return main_ ? 0x3ffffU : 0x1ffffU; }
 
-    // Indice de couleur du point (x, y) de l'objet, 0 pour transparent.
-    unsigned texel(const Object& object, unsigned x, unsigned y) const noexcept {
+    // Octet du point (x, y) d'un objet à tuiles.
+    std::uint32_t texel_address(const Object& object, unsigned x, unsigned y) const noexcept {
         const auto colors256 = (object.attribute0 & 0x2000U) != 0;
         const auto tile = object.attribute2 & 0x3ffU;
         const auto tile_bytes = colors256 ? 64U : 32U;
@@ -51,9 +74,13 @@ private:
         } else {  // 2D : lignes de 32 tuiles de 32 octets
             address = tile * 32U + (y / 8U) * 1024U + (x / 8U) * tile_bytes;
         }
-        address += colors256 ? (y % 8U) * 8U + x % 8U : (y % 8U) * 4U + (x % 8U) / 2U;
-        const auto value = vram_.read(area(), address & area_mask(), 1);
-        if (colors256) return value;
+        return address + (colors256 ? (y % 8U) * 8U + x % 8U : (y % 8U) * 4U + (x % 8U) / 2U);
+    }
+
+    // Indice de couleur du point (x, y) de l'objet, 0 pour transparent.
+    unsigned texel(const Object& object, unsigned x, unsigned y) const noexcept {
+        const auto value = vram_.read(area(), texel_address(object, x, y) & area_mask(), 1);
+        if ((object.attribute0 & 0x2000U) != 0) return value;
         return (x & 1U) != 0 ? value >> 4U : value & 15U;
     }
 
@@ -102,7 +129,9 @@ void plot(ObjectLine& out, unsigned x, std::uint16_t color, unsigned priority, u
     if ((out.color[x] & ObjectLine::transparent) == 0 && out.priority[x] <= priority) return;
     out.color[x] = color;
     out.priority[x] = static_cast<std::uint8_t>(priority);
+    out.priorities |= 1U << priority;
     out.semi_transparent[x] = mode == 1;
+    out.any_semi_transparent |= mode == 1;
 }
 
 // Taille des blocs de mosaïque des objets, en points et en lignes.
@@ -113,26 +142,20 @@ struct Mosaic {
 
 // Mosaïque (GBATEK, « LCD I/O Mosaic Function ») : la grille est celle de
 // l'écran ; un bloc prend le point de l'objet sous son coin haut gauche, et
-// reste vide quand ce coin tombe hors de l'objet.
-void draw_object(const ObjectDrawer& drawer, const Object& object, Mosaic mosaic, unsigned line, ObjectLine& out) {
+// reste vide quand ce coin tombe hors de l'objet. `row` : rangée de la boîte
+// de l'objet, mosaïque comprise.
+void draw_object(const ObjectDrawer& drawer, const Object& object, Mosaic mosaic, unsigned row, ObjectLine& out) {
     const auto affine = (object.attribute0 & 0x100U) != 0;
     const auto doubled = affine && (object.attribute0 & 0x200U) != 0;
     const auto mosaic_on = (object.attribute0 & 0x1000U) != 0;
     const auto box_width = object.width << (doubled ? 1U : 0U);
     const auto box_height = object.height << (doubled ? 1U : 0U);
-    const auto sampled_line = mosaic_on ? line - line % mosaic.height : line;
-    const auto row = (sampled_line - (object.attribute0 & 0xffU)) & 0xffU;
-    if (row >= box_height) return;
     auto left = static_cast<int>(object.attribute1 & 0x1ffU);
     if (left >= 256) left -= 512;
     // Points de la rangée, de gauche à droite dans la boîte de l'objet.
-    std::array<std::uint16_t, 128> samples{};
+    std::array<std::uint16_t, 128> samples;
     if (!affine) {
-        const auto y = (object.attribute1 & 0x2000U) != 0 ? object.height - 1 - row : row;
-        for (unsigned column = 0; column < object.width; ++column) {
-            const auto x = (object.attribute1 & 0x1000U) != 0 ? object.width - 1 - column : column;
-            samples[column] = drawer.pixel(object, x, y);
-        }
+        drawer.row(object, (object.attribute1 & 0x2000U) != 0 ? object.height - 1 - row : row, samples);
     } else {
         // Paramètres affines PA, PB, PC, PD (8.8 signés) : attribut 3 des objets 4n à 4n+3.
         const auto group = ((object.attribute1 >> 9U) & 31U) * 32U;
@@ -154,10 +177,9 @@ void draw_object(const ObjectDrawer& drawer, const Object& object, Mosaic mosaic
     }
     const auto priority = (object.attribute2 >> 10U) & 3U;
     const auto mode = (object.attribute0 >> 10U) & 3U;
-    for (unsigned column = 0; column < box_width; ++column) {
-        const auto x = left + static_cast<int>(column);
-        if (x < 0 || x >= 256) continue;
-        auto source = static_cast<int>(column);
+    const auto end = std::min(256, left + static_cast<int>(box_width));
+    for (auto x = std::max(0, left); x < end; ++x) {
+        auto source = x - left;
         if (mosaic_on) source = x - x % static_cast<int>(mosaic.width) - left;
         if (source < 0) continue;
         const auto color = samples[static_cast<std::size_t>(source)];
@@ -173,16 +195,23 @@ void draw_objects(bool main, std::uint32_t display_control, std::uint32_t mosaic
     std::fill(out.priority.begin(), out.priority.end(), std::uint8_t{4});
     out.semi_transparent.fill(false);
     out.window.fill(false);
+    out.priorities = 0;
+    out.any_semi_transparent = false;
     const ObjectDrawer drawer{main, display_control, vram, memory};
     const Mosaic blocks{((mosaic >> 8U) & 15U) + 1U, ((mosaic >> 12U) & 15U) + 1U};
+    const auto mosaic_line = line - line % blocks.height;
     for (unsigned index = 0; index < 128; ++index) {
-        const Object probe{drawer.oam16(index * 8U), drawer.oam16(index * 8U + 2U), drawer.oam16(index * 8U + 4U), 0, 0};
-        const auto affine = (probe.attribute0 & 0x100U) != 0;
-        if (!affine && (probe.attribute0 & 0x200U) != 0) continue;  // objet masqué
-        const auto shape = probe.attribute0 >> 14U;
+        const auto attribute0 = drawer.oam16(index * 8U);
+        if ((attribute0 & 0x300U) == 0x200U) continue;  // objet masqué
+        const auto shape = attribute0 >> 14U;
         if (shape == 3) continue;  // forme interdite
-        const auto size = object_sizes[shape][probe.attribute1 >> 14U];
-        draw_object(drawer, {probe.attribute0, probe.attribute1, probe.attribute2, size[0], size[1]}, blocks, line, out);
+        const auto attribute1 = drawer.oam16(index * 8U + 2U);
+        const auto size = object_sizes[shape][attribute1 >> 14U];
+        // Les objets que la ligne ne coupe pas, presque tous, s'arrêtent ici.
+        const auto box_height = size[1] << ((attribute0 & 0x300U) == 0x300U ? 1U : 0U);
+        const auto row = (((attribute0 & 0x1000U) != 0 ? mosaic_line : line) - (attribute0 & 0xffU)) & 0xffU;
+        if (row >= box_height) continue;
+        draw_object(drawer, {attribute0, attribute1, drawer.oam16(index * 8U + 4U), size[0], size[1]}, blocks, row, out);
     }
 }
 

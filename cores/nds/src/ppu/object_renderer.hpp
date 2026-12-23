@@ -26,6 +26,10 @@ struct ObjectLine {
     std::array<std::uint8_t, 256> priority{};
     std::array<bool, 256> semi_transparent{};  // objet du mode 1, toujours mélangé
     std::array<bool, 256> window{};            // points des objets du mode 2 (fenêtre d'objets)
+    // Résumés de la ligne : priorités des points posés (bits 0 à 3), et s'il y
+    // a eu un point semi-transparent.
+    unsigned priorities{};
+    bool any_semi_transparent{};
 };
 
 // `mosaic` : registre MOSAIC (bits 8-15 pour les objets).

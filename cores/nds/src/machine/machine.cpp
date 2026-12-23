@@ -225,10 +225,10 @@ void Machine::feed_main_memory_display() {
 // Chaque moteur dessine la ligne au début de celle-ci ; POWCNT1 bit 15 place
 // le moteur A sur l'écran du haut.
 void Machine::render_line(unsigned line) {
-    std::array<std::uint16_t, Engine2d::width> a{};
-    std::array<std::uint16_t, Engine2d::width> b{};
-    std::array<std::uint16_t, Engine2d::width> layer3d{};
-    std::array<std::uint8_t, Engine2d::width> alpha3d{};
+    std::array<std::uint16_t, Engine2d::width> a;
+    std::array<std::uint16_t, Engine2d::width> b;
+    std::array<std::uint16_t, Engine2d::width> layer3d;
+    std::array<std::uint8_t, Engine2d::width> alpha3d;
     hw.render_thread.wait_line(line);
     hw.renderer.line(line, layer3d, alpha3d);
     hw.engine_a.render_line(line, hw.vram, hw.memory, a, layer3d.data(), alpha3d.data());
@@ -243,16 +243,12 @@ void Machine::render_line(unsigned line) {
     if (fifo_display) a = fifo;
     hw.display_capture.capture_line(line, hw.engine_a.graphics_line(), layer3d, fifo, hw.vram, hw.engine_a.display_control());
     const auto a_on_top = (hw.power_control9 & 0x8000U) != 0;
-    auto* top = &hw.frame[line * Engine2d::width];
-    auto* bottom = &hw.frame[Hardware::screen_pixels + line * Engine2d::width];
-    const auto brightness_a = brightness_table(hw.engine_a.master_brightness());
-    const auto brightness_b = brightness_table(hw.engine_b.master_brightness());
-    for (unsigned x = 0; x < Engine2d::width; ++x) {
-        const auto pixel_a = to_argb(a[x], brightness_a);
-        const auto pixel_b = to_argb(b[x], brightness_b);
-        top[x] = a_on_top ? pixel_a : pixel_b;
-        bottom[x] = a_on_top ? pixel_b : pixel_a;
-    }
+    const auto screen_line = [&](bool top) {
+        const auto start = line * Engine2d::width + (top ? 0U : Hardware::screen_pixels);
+        return std::span<std::uint32_t, Engine2d::width>{&hw.frame[start], Engine2d::width};
+    };
+    to_argb(a, hw.engine_a.master_brightness(), screen_line(a_on_top));
+    to_argb(b, hw.engine_b.master_brightness(), screen_line(!a_on_top));
 }
 
 void Machine::sync_cp15() noexcept {
