@@ -88,11 +88,10 @@ void segment_test() {
     RenderScene whole;
     whole.polygon({{3, 180}, {3, 180}, {200, 20}}, opaque);
     const auto all = rasterize(whole.ram, whole.ram.polygons.front(), false);
-    std::vector<Fragment> part;
     Points bands;
     std::size_t count = 0;
     for (int row = 0; row < 192; row += 8) {
-        rasterize(whole.ram, whole.ram.polygons.front(), false, false, part, row, row + 8);
+        const auto part = rasterize(whole.ram, whole.ram.polygons.front(), false, false, false, row, row + 8);
         for (const auto& point : part) bands.emplace(point.x, point.y);
         count += part.size();
     }

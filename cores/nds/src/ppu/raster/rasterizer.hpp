@@ -43,15 +43,12 @@ struct Fragment {
     std::uint8_t coverage{full_coverage};  // 0 à 31, seulement si demandée
 };
 
-// Les fragments du polygone, dans l'ordre des lignes puis des points.
-// `w_buffer` : profondeur en W (SWAP_BUFFERS bit 1) ; `full_size` : pleine
-// taille ; `with_coverage` : la couverture de chaque point.
+// Les fragments du polygone, dans l'ordre des lignes puis des points, dans les
+// lignes [row_begin, row_end[. `w_buffer` : profondeur en W (SWAP_BUFFERS bit
+// 1) ; `full_size` : pleine taille ; `with_coverage` : la couverture de chaque
+// point. Pour les tests : le rendu lit les lignes sans passer par ces
+// fragments (polygon_rows.hpp).
 std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer,
-                                bool full_size = false, bool with_coverage = false);
-// La même chose dans `fragments`, vidé d'abord : le rendu garde ainsi un seul
-// tampon d'une image à l'autre. Seulement les lignes de [row_begin, row_end[ :
-// celles-là mêmes que donne le polygone entier, pour un rendu par bandes.
-void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, bool w_buffer, bool full_size,
-               std::vector<Fragment>& fragments, int row_begin = 0, int row_end = 192, bool with_coverage = false);
+                                bool full_size = false, bool with_coverage = false, int row_begin = 0, int row_end = 192);
 
 } // namespace ravenemu::nds

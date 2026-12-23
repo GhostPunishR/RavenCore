@@ -80,6 +80,19 @@ public:
         }
     }
 
+    // Les `size` octets d'une zone depuis `offset`, quand ils se suivent dans
+    // une seule banque, sans superposition ; nullptr sinon.
+    [[nodiscard]] const std::uint8_t* direct(Area area, std::uint32_t offset, std::uint32_t size) const noexcept {
+        const auto first = offset / page_size;
+        const auto last = (offset + size - 1U) / page_size;
+        if (last >= area_pages[area]) return nullptr;
+        const auto start = single_[area][first];
+        if (start == shared) return nullptr;
+        for (auto page = first + 1U; page <= last; ++page)
+            if (single_[area][page] != start + (page - first) * page_size) return nullptr;
+        return &storage_[start + offset % page_size];
+    }
+
     // Contenu brut d'une banque (affichage de la VRAM, mode 2).
     [[nodiscard]] std::uint16_t bank_halfword(unsigned bank, std::uint32_t offset) const noexcept {
         const auto size = bank_pages[bank] * page_size;

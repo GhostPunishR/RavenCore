@@ -363,28 +363,41 @@ void line_test() {
 
 } // namespace
 
-// Division par l'inverse en double (exact_division.hpp) : le quotient de `/`,
-// au bit près, sur des valeurs tirées au hasard et aux bords des quotients.
+// Divisions par l'inverse en double (exact_division.hpp) : le quotient de `/`,
+// au bit près, sur des valeurs tirées au hasard, aux bords des quotients et
+// aux limites annoncées.
 void exact_division_test() {
     std::uint64_t seed = 0x9e37'79b9'7f4a'7c15ULL;
-    const auto next = [&] {
+    const auto next = [&](std::int64_t limit) {
         seed ^= seed << 13U;
         seed ^= seed >> 7U;
         seed ^= seed << 17U;
-        return seed;
+        return static_cast<std::int64_t>(seed % static_cast<std::uint64_t>(limit));
     };
+    const auto truncated = [](std::int64_t n, std::int64_t d) {
+        return std::int64_t{truncated_quotient(static_cast<double>(n), 1.0 / static_cast<double>(d))} == n / d;
+    };
+    constexpr auto limit = std::int64_t{1} << 51U;
     bool same = true;
     for (int round = 0; round < 1'000'000 && same; ++round) {
-        const auto d = static_cast<std::int64_t>(next() % (std::uint64_t{1} << (1U + next() % 40U))) + 1;
-        const auto bits = 2U + static_cast<unsigned>(next() % 61U);  // |n| jusqu'à 2^62
-        auto n = static_cast<std::int64_t>(next() % (std::uint64_t{1} << bits)) - (std::int64_t{1} << (bits - 1U));
-        if (round % 3 == 0) n = (n / d) * d + static_cast<std::int64_t>(next() % 3U) - 1;  // autour d'un multiple
-        if (n / d >= (std::int64_t{1} << 50U) || n / d <= -(std::int64_t{1} << 50U)) continue;
-        same = divide(n, d, 1.0 / static_cast<double>(d)) == n / d;
+        const auto d = next(std::int64_t{1} << (1 + next(36))) + 1;
+        const auto largest = d < 0x10'0000 ? d * 0x7fff'ffff : limit - 1;  // le quotient tient sur 32 bits
+        auto n = round % 4 == 0 ? largest - next(1000) % largest : next(largest);
+        if (round % 3 == 0) n = std::min(largest, n / d * d + next(3) - 1);  // autour d'un multiple
+        same = truncated(n, d) && truncated(-n, d) && truncated(n, -d);
     }
-    check(same && divide(0, 7, 1.0 / 7.0) == 0 && divide(-14, 7, 1.0 / 7.0) == -2 && divide(-13, 7, 1.0 / 7.0) == -1 &&
-              divide(13, 7, 1.0 / 7.0) == 1,
+    check(same && truncated(0, 7) && truncated(-14, 7) && truncated(-13, 7) && truncated(13, 7),
           "division par l'inverse : le quotient de /, tronqué vers zéro");
+    for (int round = 0; round < 1'000'000 && same; ++round) {
+        // Comme w en perspective : w_a × w_b × 2^16 / ((1 - t) × w_b + t × w_a).
+        const auto range = std::int64_t{1} << (1 + next(20));
+        const auto a = range - next(range);
+        const auto b = round % 3 == 0 ? range : range - next(range);
+        const auto t = round % 5 == 0 ? 0 : next(65'537);
+        const auto d = (65'536 - t) * b + t * a;
+        same = large_quotient(static_cast<double>(a * b), static_cast<double>(d), 1.0 / static_cast<double>(d)) == a * b * 65'536 / d;
+    }
+    check(same, "grande division par l'inverse : corrigée par son reste");
 }
 
 int main() {

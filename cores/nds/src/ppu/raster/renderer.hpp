@@ -2,10 +2,12 @@
 
 #include "ppu/geometry/polygon_ram.hpp"
 #include "ppu/raster/anti_aliasing.hpp"
-#include "ppu/raster/rasterizer.hpp"
+#include "ppu/raster/polygon_outline.hpp"
+#include "ppu/raster/polygon_painter.hpp"
 #include "ppu/raster/render_pixel.hpp"
 #include "ppu/raster/render_registers.hpp"
-#include "ppu/raster/texture_blend.hpp"
+#include "ppu/raster/span_points.hpp"
+#include "ppu/raster/texture_row.hpp"
 #include "ppu/vram.hpp"
 
 #include <array>
@@ -104,37 +106,32 @@ public:
     [[nodiscard]] const Pixel& pixel(unsigned x, unsigned y) const noexcept { return pixels_[y * width + x]; }
 
 private:
-    // Ce que le rendu d'une image lit, hors de la RAM des polygones.
-    struct Frame {
-        const Vram& vram;
-        const RenderRegisters& registers;
-        std::uint32_t display_control;
-    };
+    using Frame = RenderFrame;
 
-    // Un polygone dans l'ordre du tracé, et ses lignes à l'écran.
+    // Un polygone dans l'ordre du tracé, ses lignes à l'écran, et celles qu'il
+    // couvre, cherchées à sa première bande.
     struct Entry {
         const geometry::Polygon* polygon;
         int top;
         int bottom;
+        std::optional<OutlineRows> rows;
     };
 
     void clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept;
-    void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame, unsigned row_begin, unsigned row_end);
-    // `texel` : celui du point, ou nullptr sans texture.
-    [[nodiscard]] static Shade shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha,
-                                     const Frame& frame, const Texel* texel) noexcept;
+    void draw(Entry& entry, const Frame& frame, unsigned row_begin, unsigned row_end);
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
     // Identifiant du dernier point translucide de chaque point, ou
-    // `no_translucent_id` ; hors état instantané, comme le pochoir : l'état
+    // RenderTarget::no_translucent_id ; hors état instantané, comme le pochoir : l'état
     // attend la fin du rendu (render_thread.hpp).
-    static constexpr std::uint8_t no_translucent_id = 0xff;
     std::array<std::uint8_t, width * height> translucent_ids_{};
     // Anticrénelage, hors état instantané : alloué une fois, au premier rendu
     // qui l'active, pour ne pas alourdir le rendu des jeux qui s'en passent.
     std::vector<CoveredPixel> covered_;
-    std::vector<Fragment> fragments_;  // tampon du tracé, réutilisé ; hors état instantané
+    // Tampons du tracé d'une ligne, réutilisés ; hors état instantané.
+    SpanPoints points_;
+    TextureRow texels_;
     // Image en cours, hors état instantané : RAM de rendu, ce que lit le
     // rendu, ordre du tracé (opaques dans l'ordre de la RAM, puis
     // translucides triés), lignes tracées et finies.

@@ -19,9 +19,13 @@ add_library(nds_raven_core STATIC
     src/ppu/raster/anti_aliasing.cpp
     src/ppu/raster/edge_marking.cpp
     src/ppu/raster/fog.cpp
+    src/ppu/raster/polygon_outline.cpp
+    src/ppu/raster/polygon_painter.cpp
     src/ppu/raster/rasterizer.cpp
     src/ppu/raster/renderer.cpp
     src/ppu/raster/render_thread.cpp
+    src/ppu/raster/span_points.cpp
+    src/ppu/raster/texture_row.cpp
     src/ppu/raster/texture_sampler.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp

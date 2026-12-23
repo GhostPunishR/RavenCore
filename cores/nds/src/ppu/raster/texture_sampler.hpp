@@ -23,6 +23,12 @@ struct Texel {
     std::uint8_t alpha{};                 // 5 bits ; 0 : transparent
 };
 
+// Couleur BGR555 d'un texel et son alpha, avant l'extension à 6 bits.
+struct RawTexel {
+    std::uint16_t color{};
+    std::uint8_t alpha{};
+};
+
 // Texture d'un polygone, décodée une fois pour tous ses points : taille,
 // répétition, retournement, adresse, format et palette.
 struct TextureView {
@@ -39,12 +45,18 @@ struct TextureView {
     bool color0_transparent{};
     std::uint32_t palette_base{};
 };
+inline constexpr TextureView no_texture{};  // format 0 : blanc opaque
 [[nodiscard]] TextureView texture_view(std::uint32_t parameters, std::uint32_t palette_base) noexcept;
 
+// Texel de la colonne x et de la ligne y, déjà ramenées dans la texture.
+[[nodiscard]] RawTexel read_texel(const Vram& vram, const TextureView& texture, std::uint32_t x, std::uint32_t y) noexcept;
 // Texel en (s, t), 4 bits de fraction.
 [[nodiscard]] Texel sample_texture(const Vram& vram, const TextureView& texture, std::int32_t s, std::int32_t t) noexcept;
 [[nodiscard]] Texel sample_texture(const Vram& vram, std::uint32_t parameters, std::uint32_t palette_base, std::int32_t s,
                                    std::int32_t t) noexcept;
+
+// A3I5 : alpha de 3 bits, étendu à 5 : A × 4 + A / 2.
+constexpr std::uint32_t a3i5_alpha(std::uint32_t value) noexcept { return (value >> 5U) * 4 + (value >> 6U); }
 
 // Composante de 5 bits étendue à 6 : 0 reste 0, sinon X × 2 + 1.
 constexpr std::uint8_t expand_component(std::uint32_t five) noexcept {

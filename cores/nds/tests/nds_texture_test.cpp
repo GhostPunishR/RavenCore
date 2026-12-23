@@ -1,6 +1,7 @@
 #include "ppu/geometry/polygon_ram.hpp"
 #include "ppu/raster/renderer.hpp"
 #include "ppu/raster/texture_blend.hpp"
+#include "ppu/raster/texture_row.hpp"
 #include "ppu/raster/texture_sampler.hpp"
 #include "ppu/vram.hpp"
 
@@ -159,6 +160,47 @@ void coordinates_test() {
           "direction T : répétition, bornage et retournement");
 }
 
+// Une ligne de texels (texture_row.hpp) : ceux que `sample_texture` lit un par
+// un, dans tous les formats, que la texture tienne dans une banque ou non.
+void rows_test() {
+    std::uint32_t seed = 0x1234'5678U;
+    const auto next = [&seed](std::uint32_t limit) {
+        seed = seed * 1'664'525U + 1'013'904'223U;
+        return (seed >> 8U) % limit;
+    };
+    Vram vram;
+    for (unsigned bank = 0; bank < 7; ++bank) vram.set_control(bank, 0x80);
+    for (std::uint32_t offset = 0; offset < 0x9'8000; offset += 2) vram.write(Vram::lcdc, offset, next(0x1'0000), 2);
+    // B avant A : l'emplacement 1 ne suit pas le 0 ; C et D superposées en 2.
+    for (const auto& [bank, control] : std::initializer_list<std::pair<unsigned, std::uint8_t>>{
+             {0, 0x8b}, {1, 0x83}, {2, 0x93}, {3, 0x93}, {4, 0x83}, {5, 0x93}, {6, 0x80}})
+        vram.set_control(bank, control);
+    std::array<std::int32_t, render_width> s{};
+    std::array<std::int32_t, render_width> t{};
+    std::array<std::uint8_t, render_width> wanted{};
+    TextureRow row;
+    bool same = true;
+    for (unsigned round = 0; round < 4000 && same; ++round) {
+        const auto parameters = format(round % 8) | size(next(5), next(5)) | (next(16) << 16U) | (next(2) << 29U) | next(0x1'0000);
+        const auto palette = next(0x1800);
+        for (unsigned index = 0; index < render_width; ++index) {
+            s[index] = static_cast<std::int32_t>(next(0x4000)) - 0x2000;
+            t[index] = static_cast<std::int32_t>(next(0x4000)) - 0x2000;
+            wanted[index] = static_cast<std::uint8_t>(next(4) != 0 ? 1 : 0);
+        }
+        const auto begin = next(render_width);
+        const auto end = begin + next(render_width - begin + 1);
+        row.select(vram, texture_view(parameters, palette));
+        row.read(s, t, wanted, begin, end);
+        for (auto index = begin; index < end; ++index) {
+            if (wanted[index] == 0) continue;
+            const auto expected = sample_texture(vram, parameters, palette, s[index], t[index]);
+            same = same && expand_color(row.color[index]) == expected.color && row.alpha[index] == expected.alpha;
+        }
+    }
+    check(same, "ligne de texels : les mêmes que lus un par un");
+}
+
 void blend_test() {
     const Texel white{{63, 63, 63}, 31};
     const Color vertex{40, 20, 0};
@@ -302,6 +344,7 @@ int main() {
     formats_test();
     compressed_test();
     coordinates_test();
+    rows_test();
     blend_test();
     render_test();
     translucent_texture_test();
