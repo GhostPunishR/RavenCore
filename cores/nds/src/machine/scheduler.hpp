@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 
 // Horloge et événements du DS. Le temps se compte en cycles de l'horloge
 // système, 33,513982 MHz (GBATEK, « DS Memory Timings ») : celle de l'ARM7 et
@@ -39,10 +40,9 @@ public:
     static constexpr Cycles never = std::numeric_limits<Cycles>::max();
 
     void schedule(Event event, Cycles at) noexcept {
-        auto& time = times_[index(event)];
-        if (time == at) return;
-        time = at;
-        refresh();
+        const auto previous = std::exchange(times_[index(event)], at);
+        if (at <= next_) next_ = at;
+        else if (previous == next_) refresh();  // c'était peut-être la plus proche
     }
     void cancel(Event event) noexcept { schedule(event, never); }
     [[nodiscard]] Cycles time_of(Event event) const noexcept { return times_[index(event)]; }

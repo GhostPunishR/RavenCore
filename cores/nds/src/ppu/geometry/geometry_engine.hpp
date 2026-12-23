@@ -53,8 +53,14 @@ public:
 
     // Exécute les commandes jusqu'à `now`.
     void run(Cycles now) {
-        if (busy_until_ > time_ && busy_until_ > now) time_ = std::max(time_, now);  // la commande en cours continue
-        else run_commands(now);
+        if (busy_until_ > time_ && busy_until_ > now) {  // la commande en cours continue
+            time_ = std::max(time_, now);
+        } else if (fifo_.empty()) {  // la dernière commande est finie
+            time_ = std::max({time_, busy_until_, now});
+            executing_ = 0;
+        } else {
+            run_commands(now);
+        }
     }
     void on_vblank(Cycles now);
     // Fin de la commande en cours, sinon jamais.

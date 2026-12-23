@@ -93,6 +93,11 @@ std::uint32_t Bus9::read_elsewhere(std::uint32_t address, unsigned width) {
 }
 
 void Bus9::write_elsewhere(std::uint32_t address, std::uint32_t value, unsigned width) {
+    // Les commandes 3D, écrites par milliers à chaque image.
+    if (width == 4 && address - geometry_ports < geometry_ports_size && !hw_.cp15.in_itcm(address)) {
+        charge_data(Region::io, address, 4, true);
+        return write_geometry(address - geometry_ports, value, 0xffff'ffffU);
+    }
     Region region{};
     auto* at = locate(address, true, false, region);
     charge_data(region, address, width, true);
