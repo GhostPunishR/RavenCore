@@ -96,6 +96,12 @@ if(BUILD_TESTING)
     target_link_libraries(nds_raven_drawn_lines_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_drawn_lines COMMAND nds_raven_drawn_lines_tests)
 
+    # Bus de l'ARM9 : mots en bloc, et code qui suit la carte mémoire.
+    add_executable(nds_raven_direct_access_tests tests/nds_direct_access_test.cpp)
+    target_include_directories(nds_raven_direct_access_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_direct_access_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_direct_access COMMAND nds_raven_direct_access_tests)
+
     # Horloge temps réel, pilotée bit par bit.
     add_executable(nds_raven_rtc_tests tests/nds_rtc_test.cpp)
     target_include_directories(nds_raven_rtc_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)

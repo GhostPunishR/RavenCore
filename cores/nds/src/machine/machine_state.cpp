@@ -37,6 +37,8 @@ template <class Archive>
 void Machine::serialize(Archive& archive, std::uint16_t format) {
     hw.render_thread.finish();  // l'image 3D, et ce que lit son rendu
     if constexpr (Archive::loading) {  // les images d'avant ne valent plus
+        bus9.close_code();
+        bus7.close_code();
         hw.render_thread.forget();
         hw.drawn_a.forget();
         hw.drawn_b.forget();

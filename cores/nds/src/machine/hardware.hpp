@@ -126,6 +126,20 @@ struct Hardware {
     Cycles arm7_cycles{};
     bool arm9_halted{};
     bool arm7_halted{};
+    // Où s'arrête la tranche en cours de chaque CPU ; à 0, elle s'interrompt
+    // après l'instruction en cours (Halt, CP15). Hors état.
+    Cycles arm9_limit{};
+    Cycles arm7_limit{};
+    // WRAMCNT écrit par l'ARM9 : la carte de l'ARM7 a changé. Hors état.
+    bool wram_moved{};
+    void halt_arm9() noexcept {
+        arm9_halted = true;
+        arm9_limit = 0;
+    }
+    void halt_arm7() noexcept {
+        arm7_halted = true;
+        arm7_limit = 0;
+    }
     // Veille (HALTCNT mode 3) : toute la machine s'arrête jusqu'à ce que IE
     // ET IF de l'ARM7 ne soit plus nul. Hors de `serialize` : la machine ne
     // l'écrit que dans les versions 2 et 3 de l'état (machine_state.cpp).
@@ -135,7 +149,7 @@ struct Hardware {
     // rien, et 1 (mode GBA) n'est pas modélisé.
     void power_down(std::uint32_t haltcnt) noexcept {
         const auto mode = (haltcnt >> 6U) & 3U;
-        if (mode >= 2) arm7_halted = true;
+        if (mode >= 2) halt_arm7();
         if (mode == 3) asleep = true;
     }
 

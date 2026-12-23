@@ -110,8 +110,8 @@ private:
     }
 
     void halt() noexcept {
-        if constexpr (Arm9) hw_.arm9_halted = true;
-        else hw_.arm7_halted = true;
+        if constexpr (Arm9) hw_.halt_arm9();
+        else hw_.halt_arm7();
     }
 
     // Mot que le gestionnaire d'IRQ du jeu complète à chaque interruption.

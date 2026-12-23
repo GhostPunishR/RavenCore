@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace ravenemu::nds {
 
@@ -37,6 +38,8 @@ void Machine::take_memory_of(Machine& previous) noexcept {
     std::copy(ram.begin(), ram.end(), previous.hw.memory.main_ram.begin());
     ram.swap(previous.hw.memory.main_ram);
     hw.cp15.take_dtcm_of(previous.hw.cp15);
+    bus9.close_code();
+    bus7.close_code();
 }
 
 void Machine::run_until(Cycles target) {
@@ -104,7 +107,6 @@ void Machine::set_lid_closed(bool closed) noexcept {
 
 // L'ARM9 ne sort de Halt que si IME le permet (GBATEK, « BIOS Halt Functions »).
 void Machine::run_arm9(Cycles end) {
-    bus9.close_code();
     const auto limit = end * 2;
     while (hw.arm9_cycles < limit) {
         if (hw.arm9_halted) {
@@ -114,8 +116,8 @@ void Machine::run_arm9(Cycles end) {
             }
             hw.arm9_halted = false;
         }
-        arm9.set_irq_line(hw.irq9.line());
-        arm9.step();
+        hw.arm9_limit = limit;
+        arm9.run([this] { return hw.arm9_cycles < hw.arm9_limit; }, [this] { return hw.irq9.line(); });
         if (bus9.cp15_changed) sync_cp15();
     }
 }
@@ -123,7 +125,7 @@ void Machine::run_arm9(Cycles end) {
 // L'ARM7 sort de Halt, et de la veille, dès que IE ET IF n'est plus nul,
 // quel que soit IME.
 void Machine::run_arm7(Cycles end) {
-    bus7.close_code();
+    if (std::exchange(hw.wram_moved, false)) bus7.close_code();
     while (hw.arm7_cycles < end) {
         if (hw.arm7_halted) {
             if (!hw.irq7.pending()) {
@@ -133,8 +135,8 @@ void Machine::run_arm7(Cycles end) {
             hw.arm7_halted = false;
             hw.asleep = false;
         }
-        arm7.set_irq_line(hw.irq7.line());
-        arm7.step();
+        hw.arm7_limit = end;
+        arm7.run([this] { return hw.arm7_cycles < hw.arm7_limit; }, [this] { return hw.irq7.line(); });
     }
 }
 

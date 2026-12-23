@@ -141,6 +141,34 @@ void Cpu<Arch, BusType>::arm_swap(std::uint32_t opcode) {
     write_register((opcode >> 12U) & 15U, value);
 }
 
+template <Architecture Arch, Bus BusType>
+template <typename Set>
+void Cpu<Arch, BusType>::load_registers(std::uint32_t list, std::uint32_t address, Set&& set) {
+    address &= ~3U;
+    if constexpr (requires { bus_.read_block(address, 1U); }) {
+        if (auto block = bus_.read_block(address, static_cast<unsigned>(std::popcount(list)))) {
+            for (; list != 0; list &= list - 1U) set(static_cast<unsigned>(std::countr_zero(list)), block.read());
+            return;
+        }
+    }
+    for (; list != 0; list &= list - 1U, address += 4)
+        set(static_cast<unsigned>(std::countr_zero(list)), static_cast<std::uint32_t>(bus_.read32(address)));
+}
+
+template <Architecture Arch, Bus BusType>
+template <typename Get>
+void Cpu<Arch, BusType>::store_registers(std::uint32_t list, std::uint32_t address, Get&& get) {
+    address &= ~3U;
+    if constexpr (requires { bus_.write_block(address, 1U); }) {
+        if (auto block = bus_.write_block(address, static_cast<unsigned>(std::popcount(list)))) {
+            for (; list != 0; list &= list - 1U) block.write(get(static_cast<unsigned>(std::countr_zero(list))));
+            return;
+        }
+    }
+    for (; list != 0; list &= list - 1U, address += 4)
+        bus_.write32(address, get(static_cast<unsigned>(std::countr_zero(list))));
+}
+
 // LDM, STM. Les registres vont toujours aux adresses croissantes, le plus
 // petit à l'adresse la plus basse. Liste vide : R15 seul sur l'ARMv4, rien
 // sur l'ARMv5, et la base avance de 0x40 dans les deux cas.
@@ -177,16 +205,14 @@ void Cpu<Arch, BusType>::arm_block_store(std::uint32_t opcode, std::uint32_t lis
     const auto write_back = ((Bits >> 21U) & 1U) != 0 && rn != 15;
     constexpr auto user_bank = ((Bits >> 22U) & 1U) != 0;
     bool first = true;
-    for (auto rest = list; rest != 0; rest &= rest - 1U) {
-        const auto index = static_cast<unsigned>(std::countr_zero(rest));
+    store_registers(list, address, [&](unsigned index) {
         std::uint32_t value{};
         if (index == 15) value = regs.r[15] + 4;
         else value = user_bank ? regs.user_register(index) : regs.r[index];
-        bus_.write32(address & ~3U, value);
-        address += 4;
         if (first && write_back && !armv5) regs.r[rn] = new_base;
         first = false;
-    }
+        return value;
+    });
     if (write_back && armv5) regs.r[rn] = new_base;
 }
 
@@ -212,14 +238,11 @@ void Cpu<Arch, BusType>::arm_block_load(std::uint32_t opcode, std::uint32_t list
     }
     bus_.internal(1);
     std::uint32_t pc_value{};
-    for (auto rest = list; rest != 0; rest &= rest - 1U) {
-        const auto index = static_cast<unsigned>(std::countr_zero(rest));
-        const auto value = static_cast<std::uint32_t>(bus_.read32(address & ~3U));
-        address += 4;
+    load_registers(list, address, [&](unsigned index, std::uint32_t value) {
         if (index == 15) pc_value = value;
         else if (user_bank) regs.set_user_register(index, value);
         else regs.r[index] = value;
-    }
+    });
     if (write_back) regs.r[rn] = new_base;
     if (!loads_pc) return;
     if (psr_bit) {

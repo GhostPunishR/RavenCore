@@ -187,30 +187,21 @@ void Cpu<Arch, BusType>::thumb_push_pop(std::uint32_t opcode) {
     }
     constexpr auto pop = ((Bits >> 11U) & 1U) != 0;
     constexpr auto extra = ((Bits >> 8U) & 1U) != 0;
-    const auto list = opcode & 0xffU;
-    const auto count = static_cast<std::uint32_t>(std::popcount(list)) + (extra ? 1U : 0U);
+    // Registre en plus : LR pour PUSH, PC pour POP.
+    const auto list = (opcode & 0xffU) | (extra ? (pop ? 0x8000U : 0x4000U) : 0U);
+    const auto bytes = static_cast<std::uint32_t>(std::popcount(list)) * 4U;
     if (!pop) {
-        auto address = regs.r[13] - count * 4U;
-        regs.r[13] = address;
-        for (auto rest = list; rest != 0; rest &= rest - 1U) {
-            bus_.write32(address & ~3U, regs.r[static_cast<unsigned>(std::countr_zero(rest))]);
-            address += 4;
-        }
-        if (extra) bus_.write32(address & ~3U, regs.r[14]);
+        regs.r[13] -= bytes;
+        store_registers(list, regs.r[13], [&](unsigned index) { return regs.r[index]; });
         return;
     }
-    auto address = regs.r[13];
     bus_.internal(1);
-    for (auto rest = list; rest != 0; rest &= rest - 1U) {
-        regs.r[static_cast<unsigned>(std::countr_zero(rest))] = static_cast<std::uint32_t>(bus_.read32(address & ~3U));
-        address += 4;
-    }
     std::uint32_t pc_value{};
-    if (extra) {
-        pc_value = static_cast<std::uint32_t>(bus_.read32(address & ~3U));
-        address += 4;
-    }
-    regs.r[13] = address;
+    load_registers(list, regs.r[13], [&](unsigned index, std::uint32_t value) {
+        if (index == 15) pc_value = value;
+        else regs.r[index] = value;
+    });
+    regs.r[13] += bytes;
     if (extra) load_pc(pc_value);
 }
 
@@ -226,21 +217,21 @@ void Cpu<Arch, BusType>::thumb_multiple(std::uint32_t opcode) {
     const auto empty = list == 0;
     if (empty && !armv5) list = 0x8000U;
     const auto new_base = regs.r[rb] + (empty ? 0x40U : static_cast<std::uint32_t>(std::popcount(list)) * 4U);
-    auto address = regs.r[rb];
-    if (load) bus_.internal(1);
-    bool first = true;
-    for (auto rest = list; rest != 0; rest &= rest - 1U) {
-        const auto index = static_cast<unsigned>(std::countr_zero(rest));
-        if (load) {
-            const auto value = static_cast<std::uint32_t>(bus_.read32(address & ~3U));
+    const auto address = regs.r[rb];
+    if constexpr (load) {
+        bus_.internal(1);
+        load_registers(list, address, [&](unsigned index, std::uint32_t value) {
             if (index == 15) branch(value);
             else regs.r[index] = value;
-        } else {
-            bus_.write32(address & ~3U, index == 15 ? regs.r[15] + 2 : regs.r[index]);
+        });
+    } else {
+        bool first = true;
+        store_registers(list, address, [&](unsigned index) {
+            const auto value = index == 15 ? regs.r[15] + 2 : regs.r[index];
             if (first && !armv5) regs.r[rb] = new_base;
-        }
-        address += 4;
-        first = false;
+            first = false;
+            return value;
+        });
     }
     if (!load || (list & (1U << rb)) == 0) regs.r[rb] = new_base;
 }

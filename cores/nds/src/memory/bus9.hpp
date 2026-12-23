@@ -43,6 +43,20 @@ public:
     void write8(std::uint32_t address, std::uint32_t value) { write<1>(address, value); }
     void write16(std::uint32_t address, std::uint32_t value) { write<2>(address, value); }
     void write32(std::uint32_t address, std::uint32_t value) { write<4>(address, value); }
+    // `count` mots consécutifs de la DTCM ou de la RAM principale, leur temps
+    // d'accès compté comme mot par mot ; vide ailleurs.
+    WordBlock read_block(std::uint32_t address, unsigned count) noexcept {
+        auto& cp = hw_.cp15;
+        const auto last = address + (count - 1) * 4;
+        if (cp.reads_itcm(address) || last < address) return {};
+        return block(address, last, count, cp.reads_dtcm(address), cp.reads_dtcm(last), (cp.control() & Cp15::data_cache) != 0);
+    }
+    WordBlock write_block(std::uint32_t address, unsigned count) noexcept {
+        auto& cp = hw_.cp15;
+        const auto last = address + (count - 1) * 4;
+        if (cp.in_itcm(address) || last < address) return {};
+        return block(address, last, count, cp.in_dtcm(address), cp.in_dtcm(last), false);
+    }
     void internal(int cycles) noexcept { hw_.arm9_cycles += static_cast<Cycles>(cycles); }
 
     std::optional<std::uint32_t> coprocessor_read(arm::CoprocessorAccess access) const noexcept {
@@ -51,8 +65,9 @@ public:
     }
     bool coprocessor_write(arm::CoprocessorAccess access, std::uint32_t value) noexcept {
         if (access.coprocessor != 15) return false;
-        if (hw_.cp15.write(access, value)) hw_.arm9_halted = true;
+        if (hw_.cp15.write(access, value)) hw_.halt_arm9();
         cp15_changed = true;
+        hw_.arm9_limit = 0;
         code_.close();
         return true;
     }
@@ -138,6 +153,26 @@ private:
         auto cost = arm9_data_costs(region).cost(sequential, width);
         if (!write && region == Region::main_ram && (hw_.cp15.control() & Cp15::data_cache) != 0) cost = 1;
         charge(region, address, width, cost);
+    }
+
+    // Une DTCM fait au moins 4 Kio : quand elle ne contient ni le premier ni le
+    // dernier mot d'un bloc, elle n'en contient aucun.
+    WordBlock block(std::uint32_t address, std::uint32_t last, unsigned count, bool starts_in_dtcm, bool ends_in_dtcm,
+                    bool cached) noexcept {
+        if (starts_in_dtcm != ends_in_dtcm) return {};
+        const auto size = starts_in_dtcm ? Cp15::dtcm_size : Memory::main_ram_size;
+        auto* const at = starts_in_dtcm ? hw_.cp15.dtcm(address) : hw_.memory.main(address);
+        if (starts_in_dtcm) {
+            if (((address - hw_.cp15.dtcm_base()) & (size - 1U)) + count * 4 > size) return {};
+            charge(Region::tcm, last, 4, static_cast<int>(count));
+            return WordBlock{at};
+        }
+        if (!in_main_ram(address) || (address & (size - 1U)) + count * 4 > size) return {};
+        constexpr auto costs = arm9_data_costs(Region::main_ram);
+        const auto sequential = last_region_ == Region::main_ram && address == last_address_ + last_width_;
+        charge(Region::main_ram, last, 4,
+               cached ? static_cast<int>(count) : costs.cost(sequential, 4) + static_cast<int>(count - 1) * costs.cost(true, 4));
+        return WordBlock{at};
     }
 
     // Accès aux données. Presque tous visent la DTCM ou la RAM principale : ils

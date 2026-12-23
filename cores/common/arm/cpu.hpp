@@ -133,28 +133,41 @@ public:
     // Exécute une instruction, ou entre dans le gestionnaire d'IRQ si la ligne
     // est levée et les IRQ permises.
     void step() {
-        if (irq_line_ && !regs.irq_disabled) {
-            enter_exception(mode::irq, 0x18, branch_target_ + 4, false);
-            bus_.refill(branch_target_, false);
-            return;
-        }
-        current_ = branch_target_;
-        branched_ = false;
-        if (regs.thumb) {
-            const auto opcode = static_cast<std::uint32_t>(bus_.code16(current_)) & 0xffffU;
-            regs.r[15] = current_ + 4;
-            thumb_handlers[opcode >> 6U](*this, opcode);
-            if (!branched_) branch_target_ = current_ + 2;
-            else bus_.refill(branch_target_, regs.thumb);
-        } else {
-            const auto opcode = static_cast<std::uint32_t>(bus_.code32(current_));
-            regs.r[15] = current_ + 8;
-            const auto code = opcode >> 28U;
-            if (code == 14U || condition(code)) arm_handlers[((opcode >> 16U) & 0xff0U) | ((opcode >> 4U) & 15U)](*this, opcode);
-            else if (code == 15U) execute_unconditional(opcode);
-            if (!branched_) branch_target_ = current_ + 4;
-            else bus_.refill(branch_target_, regs.thumb);
-        }
+        run([] { return false; }, [this] { return irq_line_; });
+    }
+
+    // Exécute des instructions tant que `running()`, au moins une ; `line()`
+    // donne la ligne IRQ, relue avant chacune.
+    template <typename Running, typename Line>
+    void run(Running running, Line line) {
+        auto& bus = bus_;
+        do {
+            const auto address = branch_target_;
+            const auto asserted = line();
+            irq_line_ = asserted;
+            if (asserted && !regs.irq_disabled) {
+                enter_exception(mode::irq, 0x18, address + 4, false);
+                bus.refill(branch_target_, false);
+                continue;
+            }
+            current_ = address;
+            branched_ = false;
+            // L'adresse de la suivante est posée d'avance : seul un saut la change.
+            if (regs.thumb) {
+                branch_target_ = address + 2;
+                regs.r[15] = address + 4;
+                const auto opcode = static_cast<std::uint32_t>(bus.code16(address)) & 0xffffU;
+                thumb_handlers[opcode >> 6U](*this, opcode);
+            } else {
+                branch_target_ = address + 4;
+                regs.r[15] = address + 8;
+                const auto opcode = static_cast<std::uint32_t>(bus.code32(address));
+                const auto code = opcode >> 28U;
+                if (code == 14U || condition(code)) arm_handlers[((opcode >> 16U) & 0xff0U) | ((opcode >> 4U) & 15U)](*this, opcode);
+                else if (code == 15U) execute_unconditional(opcode);
+            }
+            if (branched_) bus.refill(branch_target_, regs.thumb);
+        } while (running());
     }
 
     // Ligne IRQ du processeur, tenue par le contrôleur d'interruptions.
@@ -283,6 +296,15 @@ private:
     template <std::uint32_t Bits>
     void arm_branch(std::uint32_t opcode);
     void arm_coprocessor_register(std::uint32_t opcode);
+
+    // Suite de mots de LDM, STM, PUSH et POP : un par registre de `list`, du
+    // plus petit au plus grand, aux adresses croissantes. `set` reçoit chaque
+    // registre et le mot lu, `get` rend le mot à écrire. D'un bloc quand le bus
+    // le donne (`read_block`, `write_block`), sinon mot par mot.
+    template <typename Set>
+    void load_registers(std::uint32_t list, std::uint32_t address, Set&& set);
+    template <typename Get>
+    void store_registers(std::uint32_t list, std::uint32_t address, Get&& get);
 
     // Chargements communs à l'ARM et au Thumb, avec les règles d'alignement
     // propres à chaque architecture (GBATEK, « ARM CPU Memory Alignments »).

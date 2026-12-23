@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 // Mémoires partagées par les deux CPU (GBATEK, « DS Memory Maps » et « DS
@@ -79,5 +80,19 @@ template <unsigned Size>
 void store(std::uint8_t* at, std::uint32_t value) noexcept {
     std::memcpy(at, &value, Size);
 }
+
+// Mots consécutifs d'une mémoire directe, pour les transferts en bloc du CPU
+// (LDM, STM) ; vide quand les adresses n'en désignent pas.
+class WordBlock {
+public:
+    WordBlock() = default;
+    explicit WordBlock(std::uint8_t* at) noexcept : at_(at) {}
+    explicit operator bool() const noexcept { return at_ != nullptr; }
+    std::uint32_t read() noexcept { return load<4>(std::exchange(at_, at_ + 4)); }
+    void write(std::uint32_t value) noexcept { store<4>(std::exchange(at_, at_ + 4), value); }
+
+private:
+    std::uint8_t* at_{};
+};
 
 } // namespace ravenemu::nds
