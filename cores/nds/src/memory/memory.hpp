@@ -65,4 +65,16 @@ inline std::uint32_t load(const std::uint8_t* at, unsigned size) noexcept {
 }
 inline void store(std::uint8_t* at, std::uint32_t value, unsigned size) noexcept { std::memcpy(at, &value, size); }
 
+// Les mêmes, taille connue à la compilation : une seule instruction de l'hôte.
+template <unsigned Size>
+std::uint32_t load(const std::uint8_t* at) noexcept {
+    std::uint32_t value = 0;
+    std::memcpy(&value, at, Size);
+    return value;
+}
+template <unsigned Size>
+void store(std::uint8_t* at, std::uint32_t value) noexcept {
+    std::memcpy(at, &value, Size);
+}
+
 } // namespace ravenemu::nds

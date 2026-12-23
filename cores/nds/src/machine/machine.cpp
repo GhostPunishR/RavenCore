@@ -104,6 +104,7 @@ void Machine::set_lid_closed(bool closed) noexcept {
 
 // L'ARM9 ne sort de Halt que si IME le permet (GBATEK, « BIOS Halt Functions »).
 void Machine::run_arm9(Cycles end) {
+    bus9.close_code();
     const auto limit = end * 2;
     while (hw.arm9_cycles < limit) {
         if (hw.arm9_halted) {
@@ -122,6 +123,7 @@ void Machine::run_arm9(Cycles end) {
 // L'ARM7 sort de Halt, et de la veille, dès que IE ET IF n'est plus nul,
 // quel que soit IME.
 void Machine::run_arm7(Cycles end) {
+    bus7.close_code();
     while (hw.arm7_cycles < end) {
         if (hw.arm7_halted) {
             if (!hw.irq7.pending()) {

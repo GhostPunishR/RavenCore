@@ -4,6 +4,7 @@
 #include "bios/bios_image.hpp"
 #include "machine/hardware.hpp"
 #include "memory/bus_hooks.hpp"
+#include "memory/code_window.hpp"
 #include "memory/memory_timing.hpp"
 
 #include <cstdint>
@@ -24,14 +25,14 @@ public:
     }
     explicit Bus7(Hardware& hardware) : hw_(hardware), bios_(bios_image(arm7_bios_code, arm7_bios_size)) {}
 
-    std::uint32_t code16(std::uint32_t address) { return fetch(address, 2); }
-    std::uint32_t code32(std::uint32_t address) { return fetch(address, 4); }
-    std::uint32_t read8(std::uint32_t address) { return read(address, 1); }
-    std::uint32_t read16(std::uint32_t address) { return read(address, 2); }
-    std::uint32_t read32(std::uint32_t address) { return read(address, 4); }
-    void write8(std::uint32_t address, std::uint32_t value) { write(address, value, 1); }
-    void write16(std::uint32_t address, std::uint32_t value) { write(address, value, 2); }
-    void write32(std::uint32_t address, std::uint32_t value) { write(address, value, 4); }
+    std::uint32_t code16(std::uint32_t address) { return fetch<2>(address); }
+    std::uint32_t code32(std::uint32_t address) { return fetch<4>(address); }
+    std::uint32_t read8(std::uint32_t address) { return read<1>(address); }
+    std::uint32_t read16(std::uint32_t address) { return read<2>(address); }
+    std::uint32_t read32(std::uint32_t address) { return read<4>(address); }
+    void write8(std::uint32_t address, std::uint32_t value) { write<1>(address, value); }
+    void write16(std::uint32_t address, std::uint32_t value) { write<2>(address, value); }
+    void write32(std::uint32_t address, std::uint32_t value) { write<4>(address, value); }
     void internal(int cycles) noexcept { hw_.arm7_cycles += static_cast<Cycles>(cycles); }
 
     // L'ARM7 n'a pas de coprocesseur : MRC et MCR sont indéfinies.
@@ -43,31 +44,21 @@ public:
     // Rechargement du pipeline : N à la cible, puis S ; la lecture suivante, à
     // la cible, compte alors comme séquentielle.
     void refill(std::uint32_t address, bool thumb) {
-        Region region{};
-        static_cast<void>(locate(address, false, region));
-        const auto width = thumb ? 2U : 4U;
-        const auto costs = arm7_code_costs(region);
-        hw_.arm7_cycles += static_cast<Cycles>(costs.cost(false, width) + costs.cost(true, width));
-        code_ = {region, address - width, width};
+        if (window_.offset(address) >= window_.size) return refill_elsewhere(address, thumb);
+        charge_refill(window_.region, window_.costs, address, thumb ? 2U : 4U);
     }
+    // Referme le bloc de code : la carte mémoire a pu changer.
+    void close_code() noexcept { window_.close(); }
 
-    [[nodiscard]] std::uint32_t peek(std::uint32_t address, unsigned width) {
-        Region region{};
-        const auto* at = locate(address, false, region);
-        return at != nullptr ? load(at, width) : 0U;
-    }
+    [[nodiscard]] std::uint32_t peek(std::uint32_t address, unsigned width);
     // Écriture sans temps d'accès, là où `peek` lit (RAM principale, WRAM) :
     // la capture du son.
-    void poke(std::uint32_t address, std::uint32_t value, unsigned width) {
-        Region region{};
-        auto* at = locate(address, true, region);
-        if (at != nullptr) store(at, value, width);
-    }
+    void poke(std::uint32_t address, std::uint32_t value, unsigned width);
 
-    std::uint32_t dma_read16(std::uint32_t address) { return read(address, 2); }
-    std::uint32_t dma_read32(std::uint32_t address) { return read(address, 4); }
-    void dma_write16(std::uint32_t address, std::uint32_t value) { write(address, value, 2); }
-    void dma_write32(std::uint32_t address, std::uint32_t value) { write(address, value, 4); }
+    std::uint32_t dma_read16(std::uint32_t address) { return read<2>(address); }
+    std::uint32_t dma_read32(std::uint32_t address) { return read<4>(address); }
+    void dma_write16(std::uint32_t address, std::uint32_t value) { write<2>(address, value); }
+    void dma_write32(std::uint32_t address, std::uint32_t value) { write<4>(address, value); }
     void trigger_dma(DmaTiming timing) {
         for (unsigned index = 0; index < 4; ++index) {
             auto& channel = hw_.dma7[index];
@@ -94,51 +85,58 @@ private:
         bool follows(Region next, std::uint32_t at) const noexcept { return next == region && at == address + width; }
     };
 
-    std::uint8_t* locate(std::uint32_t address, bool write, Region& region) noexcept {
-        switch (address >> 24U) {
-        case 0x00:
-            if (address < arm7_bios_size) {
-                region = Region::bios;
-                return write ? nullptr : &bios_[address];
-            }
-            break;
-        case 0x02: region = Region::main_ram; return hw_.memory.main(address);
-        case 0x03: region = Region::wram; return hw_.memory.wram7(address);
-        case 0x04: region = Region::io; return nullptr;
-        case 0x06: region = Region::vram; return nullptr;
-        case 0x08:
-        case 0x09: region = Region::gba_rom; return nullptr;
-        case 0x0a: region = Region::gba_ram; return nullptr;
-        default: break;
-        }
-        region = Region::none;
-        return nullptr;
-    }
+    std::uint8_t* locate(std::uint32_t address, bool write, Region& region) noexcept;
+    void open_code(std::uint32_t address) noexcept;
+    std::uint32_t fetch_elsewhere(std::uint32_t address, unsigned width);
+    void refill_elsewhere(std::uint32_t address, bool thumb);
+    std::uint32_t read_elsewhere(std::uint32_t address, unsigned width);
+    void write_elsewhere(std::uint32_t address, std::uint32_t value, unsigned width);
 
-    std::uint32_t fetch(std::uint32_t address, unsigned width) {
-        Region region{};
-        const auto* at = locate(address, false, region);
-        hw_.arm7_cycles += static_cast<Cycles>(arm7_code_costs(region).cost(code_.follows(region, address), width));
+    void charge_refill(Region region, const AccessCosts& costs, std::uint32_t address, unsigned width) noexcept {
+        hw_.arm7_cycles += static_cast<Cycles>(costs.cost(false, width) + costs.cost(true, width));
+        code_ = {region, address - width, width};
+    }
+    void charge_code(Region region, const AccessCosts& costs, std::uint32_t address, unsigned width) noexcept {
+        hw_.arm7_cycles += static_cast<Cycles>(costs.cost(code_.follows(region, address), width));
         code_ = {region, address, width};
-        return at != nullptr ? load(at, width) : other_read(address, width, region);
-    }
-    std::uint32_t read(std::uint32_t address, unsigned width) {
-        Region region{};
-        const auto* at = locate(address, false, region);
-        charge_data(region, address, width);
-        return at != nullptr ? load(at, width) : other_read(address, width, region);
-    }
-    void write(std::uint32_t address, std::uint32_t value, unsigned width) {
-        Region region{};
-        auto* at = locate(address, true, region);
-        charge_data(region, address, width);
-        if (at != nullptr) store(at, value, width);
-        else if (region == Region::io) io_write(address, value, width);
-        else if (region == Region::vram) hw_.vram.write(Vram::arm7, address & 0x3ffffU, value, width);
     }
     void charge_data(Region region, std::uint32_t address, unsigned width) noexcept {
         hw_.arm7_cycles += static_cast<Cycles>(arm7_data_costs(region).cost(data_.follows(region, address), width));
         data_ = {region, address, width};
+    }
+
+    template <unsigned Width>
+    std::uint32_t fetch(std::uint32_t address) {
+        const auto offset = window_.offset(address);
+        if (offset >= window_.size) return fetch_elsewhere(address, Width);
+        charge_code(window_.region, window_.costs, address, Width);
+        return load<Width>(window_.at + offset);
+    }
+    // Accès aux données. Presque tous visent la WRAM ou la RAM principale : ils
+    // ont ici leur chemin direct, les autres passent par `locate`.
+    template <unsigned Width>
+    std::uint32_t read(std::uint32_t address) {
+        if ((address >> 24U) == 0x03U) {
+            charge_data(Region::wram, address, Width);
+            return load<Width>(hw_.memory.wram7(address));
+        }
+        if ((address >> 24U) == 0x02U) {
+            charge_data(Region::main_ram, address, Width);
+            return load<Width>(hw_.memory.main(address));
+        }
+        return read_elsewhere(address, Width);
+    }
+    template <unsigned Width>
+    void write(std::uint32_t address, std::uint32_t value) {
+        if ((address >> 24U) == 0x03U) {
+            charge_data(Region::wram, address, Width);
+            return store<Width>(hw_.memory.wram7(address), value);
+        }
+        if ((address >> 24U) == 0x02U) {
+            charge_data(Region::main_ram, address, Width);
+            return store<Width>(hw_.memory.main(address), value);
+        }
+        write_elsewhere(address, value, Width);
     }
 
     std::uint32_t other_read(std::uint32_t address, unsigned width, Region region);
@@ -150,6 +148,7 @@ private:
 
     Hardware& hw_;
     std::vector<std::uint8_t> bios_;
+    CodeWindow<AccessCosts> window_;
     Sequence code_;
     Sequence data_;
 };

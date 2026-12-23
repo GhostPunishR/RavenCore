@@ -26,6 +26,8 @@ add_library(nds_raven_core STATIC
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
     src/machine/machine_state.cpp
+    src/memory/bus7.cpp
+    src/memory/bus9.cpp
     src/memory/io7.cpp
     src/memory/io9.cpp
     src/rtc/real_time_clock.cpp

@@ -162,8 +162,10 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
             if (((mask >> (8U * byte)) & 0xffU) == 0) continue;
             const auto index = offset - 0x240 + byte;
             const auto data = static_cast<std::uint8_t>(value >> (8U * byte));
-            if (index == 7) hw.memory.wram_control = data & 3U;
-            else if (index < 10) {
+            if (index == 7) {
+                hw.memory.wram_control = data & 3U;
+                code_.close();
+            } else if (index < 10) {
                 hw.render_thread.finish();  // les textures du rendu en cours
                 hw.vram.set_control(vram_bank(index), data);
             }

@@ -100,15 +100,15 @@ public:
     [[nodiscard]] bool load_interworking() const noexcept { return (control_ & pre_armv5) == 0; }
     [[nodiscard]] std::uint32_t dtcm_base() const noexcept { return dtcm_base_; }
 
-    // Mémoires des TCM. `itcm_reads`, `dtcm_reads` : TCM visible en lecture
+    // Mémoires des TCM. `reads_itcm`, `reads_dtcm` : TCM visible en lecture
     // (activée, hors mode de chargement) ; les écritures n'exigent que
     // l'activation. L'ITCM l'emporte sur la DTCM ; la DTCM ne sert qu'aux données.
-    [[nodiscard]] bool in_itcm(std::uint32_t address) const noexcept { return itcm_on_ && address < itcm_end_; }
-    [[nodiscard]] bool in_dtcm(std::uint32_t address) const noexcept {
-        return dtcm_on_ && address - dtcm_base_ < dtcm_window_;
-    }
-    [[nodiscard]] bool itcm_reads() const noexcept { return (control_ & itcm_load) == 0; }
-    [[nodiscard]] bool dtcm_reads() const noexcept { return (control_ & dtcm_load) == 0; }
+    [[nodiscard]] bool in_itcm(std::uint32_t address) const noexcept { return address < itcm_end_; }
+    [[nodiscard]] bool in_dtcm(std::uint32_t address) const noexcept { return address - dtcm_base_ < dtcm_window_; }
+    [[nodiscard]] bool reads_itcm(std::uint32_t address) const noexcept { return address < itcm_read_end_; }
+    [[nodiscard]] bool reads_dtcm(std::uint32_t address) const noexcept { return address - dtcm_base_ < dtcm_read_window_; }
+    // Fin de l'ITCM vue en lecture, 0 quand elle ne l'est pas.
+    [[nodiscard]] std::uint32_t itcm_read_end() const noexcept { return itcm_read_end_; }
     std::uint8_t* itcm(std::uint32_t address) noexcept { return &itcm_[address & (itcm_size - 1)]; }
     std::uint8_t* dtcm(std::uint32_t address) noexcept { return &dtcm_[(address - dtcm_base_) & (dtcm_size - 1)]; }
     // La DTCM entière, pour l'hôte (RetroAchievements).
@@ -133,12 +133,14 @@ private:
         if (shift < 3) return 0x1000U;
         return shift >= 23 ? 0xffff'ffffU : 512U << shift;
     }
+    // Une TCM éteinte a une taille nulle : aucune adresse n'y tombe.
     void update() noexcept {
-        itcm_on_ = (control_ & itcm_enable) != 0;
-        dtcm_on_ = (control_ & dtcm_enable) != 0;
-        itcm_end_ = virtual_size(itcm_region_);
-        dtcm_window_ = virtual_size(dtcm_region_);
-        dtcm_base_ = dtcm_region_ & 0xffff'f000U & ~(dtcm_window_ - 1U);
+        const auto window = virtual_size(dtcm_region_);
+        dtcm_base_ = dtcm_region_ & 0xffff'f000U & ~(window - 1U);
+        dtcm_window_ = (control_ & dtcm_enable) != 0 ? window : 0U;
+        dtcm_read_window_ = (control_ & dtcm_load) == 0 ? dtcm_window_ : 0U;
+        itcm_end_ = (control_ & itcm_enable) != 0 ? virtual_size(itcm_region_) : 0U;
+        itcm_read_end_ = (control_ & itcm_load) == 0 ? itcm_end_ : 0U;
     }
 
     std::uint32_t control_{fixed | high_vectors};
@@ -146,11 +148,11 @@ private:
     std::uint32_t itcm_region_{};
     std::array<std::uint32_t, 7> protection_{};
     std::array<std::uint32_t, 8> regions_{};
-    bool itcm_on_{};
-    bool dtcm_on_{};
-    std::uint32_t itcm_end_{0x1000};
-    std::uint32_t dtcm_window_{0x1000};
+    std::uint32_t itcm_end_{};
+    std::uint32_t itcm_read_end_{};
     std::uint32_t dtcm_base_{};
+    std::uint32_t dtcm_window_{};
+    std::uint32_t dtcm_read_window_{};
     std::vector<std::uint8_t> itcm_ = std::vector<std::uint8_t>(itcm_size);
     std::vector<std::uint8_t> dtcm_ = std::vector<std::uint8_t>(dtcm_size);
 };
