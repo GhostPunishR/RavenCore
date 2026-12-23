@@ -2,6 +2,7 @@
 
 #include "arm/registers.hpp"
 
+#include <array>
 #include <bit>
 #include <concepts>
 #include <cstdint>
@@ -17,9 +18,55 @@
 // de chaque accès ; le CPU lui signale les cycles internes (I) de GBATEK.
 // Les cycles propres à l'ARM9 (recouvrement des accès, verrous du pipeline)
 // restent à mesurer : ses instructions comptent pour l'instant ceux de l'ARM7.
+//
+// Le décodage est fait à la compilation : une table donne la fonction de chaque
+// instruction, écrite une fois en patron et instanciée pour les bits qui la
+// choisissent (`Bits` : l'instruction réduite à ces bits, les autres à 0).
 namespace ravenemu::arm {
 
+namespace detail {
+
+constexpr std::uint32_t sign_extend(std::uint32_t value, unsigned bits) noexcept {
+    const auto shift = 32U - bits;
+    return static_cast<std::uint32_t>(static_cast<std::int32_t>(value << shift) >> shift);
+}
+
+// Conditions des bits 31-28 (GBATEK, « ARM CPU Flags & Condition Field »).
+constexpr bool condition_holds(std::uint32_t code, bool n, bool z, bool c, bool v) noexcept {
+    switch (code & 15U) {
+    case 0: return z;
+    case 1: return !z;
+    case 2: return c;
+    case 3: return !c;
+    case 4: return n;
+    case 5: return !n;
+    case 6: return v;
+    case 7: return !v;
+    case 8: return c && !z;
+    case 9: return !c || z;
+    case 10: return n == v;
+    case 11: return n != v;
+    case 12: return !z && n == v;
+    case 13: return z || n != v;
+    case 14: return true;
+    default: return false;  // NV : réservé à l'ARMv5 (instructions inconditionnelles)
+    }
+}
+
+// Pour chaque condition, un bit par valeur de NZCV où elle est vraie.
+inline constexpr auto condition_table = [] {
+    std::array<std::uint16_t, 16> table{};
+    for (std::uint32_t code = 0; code < 16; ++code)
+        for (std::uint32_t flags = 0; flags < 16; ++flags)
+            if (condition_holds(code, (flags & 8U) != 0, (flags & 4U) != 0, (flags & 2U) != 0, (flags & 1U) != 0))
+                table[code] = static_cast<std::uint16_t>(table[code] | (1U << flags));
+    return table;
+}();
+
+} // namespace detail
+
 enum class Architecture { armv4t, armv5te };
+enum class ArmOp : std::uint8_t;  // arm_decoder.hpp
 
 // Accès MRC ou MCR à un coprocesseur : MCR/MRC Pn,opcode1,Rd,Cn,Cm,opcode2.
 struct CoprocessorAccess {
@@ -96,14 +143,15 @@ public:
         if (regs.thumb) {
             const auto opcode = static_cast<std::uint32_t>(bus_.code16(current_)) & 0xffffU;
             regs.r[15] = current_ + 4;
-            execute_thumb(opcode);
+            thumb_handlers[opcode >> 6U](*this, opcode);
             if (!branched_) branch_target_ = current_ + 2;
             else bus_.refill(branch_target_, regs.thumb);
         } else {
             const auto opcode = static_cast<std::uint32_t>(bus_.code32(current_));
             regs.r[15] = current_ + 8;
-            if (condition(opcode >> 28U)) execute_arm(opcode);
-            else if ((opcode >> 28U) == 15U) execute_unconditional(opcode);
+            const auto code = opcode >> 28U;
+            if (code == 14U || condition(code)) arm_handlers[((opcode >> 16U) & 0xff0U) | ((opcode >> 4U) & 15U)](*this, opcode);
+            else if (code == 15U) execute_unconditional(opcode);
             if (!branched_) branch_target_ = current_ + 4;
             else bus_.refill(branch_target_, regs.thumb);
         }
@@ -135,25 +183,18 @@ private:
         bool carry;
     };
 
+    using Handler = void (*)(Cpu&, std::uint32_t);
+    template <auto Method>
+    static void call(Cpu& cpu, std::uint32_t opcode) {
+        (cpu.*Method)(opcode);
+    }
+    static const std::array<Handler, 4096> arm_handlers;    // par les bits 27-20 et 7-4 (arm_decoder.hpp)
+    static const std::array<Handler, 1024> thumb_handlers;  // par les bits 15-6 (thumb_decoder.hpp)
+
+    // Condition lue dans une table plutôt que par un aiguillage : sans saut.
     [[nodiscard]] bool condition(std::uint32_t code) const noexcept {
-        switch (code & 15U) {
-        case 0: return regs.z;
-        case 1: return !regs.z;
-        case 2: return regs.c;
-        case 3: return !regs.c;
-        case 4: return regs.n;
-        case 5: return !regs.n;
-        case 6: return regs.v;
-        case 7: return !regs.v;
-        case 8: return regs.c && !regs.z;
-        case 9: return !regs.c || regs.z;
-        case 10: return regs.n == regs.v;
-        case 11: return regs.n != regs.v;
-        case 12: return !regs.z && regs.n == regs.v;
-        case 13: return regs.z || regs.n != regs.v;
-        case 14: return true;
-        default: return false;  // NV : réservé à l'ARMv5 (instructions inconditionnelles)
-        }
+        const auto flags = (regs.n ? 8U : 0U) | (regs.z ? 4U : 0U) | (regs.c ? 2U : 0U) | (regs.v ? 1U : 0U);
+        return ((detail::condition_table[code] >> flags) & 1U) != 0;
     }
 
     // Saut : la prochaine instruction est lue à `target`, aligné selon l'état.
@@ -201,17 +242,24 @@ private:
     }
 
     // Décalages du second opérande (GBATEK, « Data Processing »).
-    [[nodiscard]] Shifted shift_by_immediate(std::uint32_t value, std::uint32_t type, std::uint32_t amount) const noexcept;
-    [[nodiscard]] Shifted shift_by_register(std::uint32_t value, std::uint32_t type, std::uint32_t amount) const noexcept;
+    template <std::uint32_t Type>
+    [[nodiscard]] Shifted shift_by_immediate(std::uint32_t value, std::uint32_t amount) const noexcept;
+    template <std::uint32_t Type>
+    [[nodiscard]] Shifted shift_by_register(std::uint32_t value, std::uint32_t amount) const noexcept;
     std::uint32_t add_with_flags(std::uint32_t left, std::uint32_t right, bool carry_in, bool set_flags) noexcept;
     static int multiply_cycles(std::uint32_t operand, bool signed_operand) noexcept;
 
     // ARM
+    template <ArmOp Op, std::uint32_t Bits>
     void execute_arm(std::uint32_t opcode);
     void execute_unconditional(std::uint32_t opcode);
-    void arm_data(std::uint32_t opcode, Shifted operand, bool pc_plus_12);
+    template <std::uint32_t Bits>
+    void arm_data(std::uint32_t opcode, Shifted operand);
+    template <std::uint32_t Bits>
     void arm_data_immediate(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void arm_data_shift_immediate(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void arm_data_shift_register(std::uint32_t opcode);
     void arm_status_read(std::uint32_t opcode);
     void arm_status_write(std::uint32_t opcode, std::uint32_t value);
@@ -219,13 +267,20 @@ private:
     void arm_multiply_long(std::uint32_t opcode);
     void arm_signed_multiply(std::uint32_t opcode);
     void arm_saturating(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void arm_single_transfer(std::uint32_t opcode, std::uint32_t offset);
+    template <std::uint32_t Bits>
     void arm_halfword_transfer(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void arm_doubleword_transfer(std::uint32_t opcode, std::uint32_t address);
     void arm_swap(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void arm_block_transfer(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void arm_block_store(std::uint32_t opcode, std::uint32_t list, std::uint32_t address, std::uint32_t new_base);
+    template <std::uint32_t Bits>
     void arm_block_load(std::uint32_t opcode, std::uint32_t list, std::uint32_t address, std::uint32_t new_base);
+    template <std::uint32_t Bits>
     void arm_branch(std::uint32_t opcode);
     void arm_coprocessor_register(std::uint32_t opcode);
 
@@ -237,17 +292,29 @@ private:
     std::uint32_t load_signed_byte(std::uint32_t address);
 
     // Thumb
+    template <std::uint32_t Bits>
     void execute_thumb(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_shift_or_add(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_immediate(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_alu(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_high_register(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_load_store(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_load_store_immediate(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_address(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_push_pop(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_multiple(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_branch(std::uint32_t opcode);
+    template <std::uint32_t Bits>
     void thumb_long_branch(std::uint32_t opcode);
 
     BusType& bus_;
@@ -257,13 +324,6 @@ private:
     bool irq_line_{};
 };
 
-namespace detail {
-constexpr std::uint32_t sign_extend(std::uint32_t value, unsigned bits) noexcept {
-    const auto shift = 32U - bits;
-    return static_cast<std::uint32_t>(static_cast<std::int32_t>(value << shift) >> shift);
-}
-} // namespace detail
-
 } // namespace ravenemu::arm
 
 #include "arm/arm_alu.hpp"
@@ -272,3 +332,4 @@ constexpr std::uint32_t sign_extend(std::uint32_t value, unsigned bits) noexcept
 #include "arm/arm_control.hpp"
 #include "arm/arm_decoder.hpp"
 #include "arm/thumb.hpp"
+#include "arm/thumb_decoder.hpp"

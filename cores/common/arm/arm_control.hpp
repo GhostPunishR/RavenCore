@@ -7,9 +7,10 @@ namespace ravenemu::arm {
 
 // B, BL : PC = PC + 8 + décalage × 4 ; BL range l'adresse suivante dans LR.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_branch(std::uint32_t opcode) {
     const auto offset = detail::sign_extend((opcode & 0x00ff'ffffU) << 2U, 26);
-    if (((opcode >> 24U) & 1U) != 0) regs.r[14] = current_ + 4;
+    if (((Bits >> 24U) & 1U) != 0) regs.r[14] = current_ + 4;
     branch(regs.r[15] + offset);
 }
 

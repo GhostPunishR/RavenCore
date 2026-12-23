@@ -5,9 +5,9 @@
 namespace ravenemu::arm {
 
 template <Architecture Arch, Bus BusType>
-auto Cpu<Arch, BusType>::shift_by_immediate(std::uint32_t value, std::uint32_t type, std::uint32_t amount) const noexcept
-    -> Shifted {
-    switch (type & 3U) {
+template <std::uint32_t Type>
+auto Cpu<Arch, BusType>::shift_by_immediate(std::uint32_t value, std::uint32_t amount) const noexcept -> Shifted {
+    switch (Type) {
     case 0:  // LSL#0 : opérande inchangé, retenue inchangée
         if (amount == 0) return {value, regs.c};
         return {value << amount, ((value >> (32U - amount)) & 1U) != 0};
@@ -29,11 +29,11 @@ auto Cpu<Arch, BusType>::shift_by_immediate(std::uint32_t value, std::uint32_t t
 // Décalage par registre : seuls les 8 bits bas comptent ; 0 laisse l'opérande
 // et la retenue inchangés.
 template <Architecture Arch, Bus BusType>
-auto Cpu<Arch, BusType>::shift_by_register(std::uint32_t value, std::uint32_t type, std::uint32_t amount) const noexcept
-    -> Shifted {
+template <std::uint32_t Type>
+auto Cpu<Arch, BusType>::shift_by_register(std::uint32_t value, std::uint32_t amount) const noexcept -> Shifted {
     amount &= 0xffU;
     if (amount == 0) return {value, regs.c};
-    switch (type & 3U) {
+    switch (Type) {
     case 0:
         if (amount < 32) return {value << amount, ((value >> (32U - amount)) & 1U) != 0};
         return {0, amount == 32 && (value & 1U) != 0};
@@ -67,37 +67,43 @@ std::uint32_t Cpu<Arch, BusType>::add_with_flags(std::uint32_t left, std::uint32
 }
 
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_data_immediate(std::uint32_t opcode) {
     const auto rotate = ((opcode >> 8U) & 15U) * 2U;
     const auto value = std::rotr(opcode & 0xffU, static_cast<int>(rotate));
-    arm_data(opcode, {value, rotate == 0 ? regs.c : (value >> 31U) != 0}, false);
+    arm_data<Bits>(opcode, {value, rotate == 0 ? regs.c : (value >> 31U) != 0});
 }
 
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_data_shift_immediate(std::uint32_t opcode) {
     const auto rm = regs.r[opcode & 15U];
-    arm_data(opcode, shift_by_immediate(rm, opcode >> 5U, (opcode >> 7U) & 31U), false);
+    arm_data<Bits>(opcode, shift_by_immediate<(Bits >> 5U) & 3U>(rm, (opcode >> 7U) & 31U));
 }
 
 // Décalage par registre : un cycle interne, et R15 lu comme PC + 12.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_data_shift_register(std::uint32_t opcode) {
     bus_.internal(1);
     const auto rm_index = opcode & 15U;
     const auto rm = rm_index == 15 ? regs.r[15] + 4 : regs.r[rm_index];
     const auto rs = regs.r[(opcode >> 8U) & 15U];
-    arm_data(opcode, shift_by_register(rm, opcode >> 5U, rs), true);
+    arm_data<Bits>(opcode, shift_by_register<(Bits >> 5U) & 3U>(rm, rs));
 }
 
 template <Architecture Arch, Bus BusType>
-void Cpu<Arch, BusType>::arm_data(std::uint32_t opcode, Shifted operand, bool pc_plus_12) {
+template <std::uint32_t Bits>
+void Cpu<Arch, BusType>::arm_data(std::uint32_t opcode, Shifted operand) {
+    // Décalage par registre (bit 25 à 0, bit 4 à 1) : R15 lu comme PC + 12.
+    constexpr auto pc_plus_12 = (Bits & 0x0200'0010U) == 0x10U;
     const auto rn_index = (opcode >> 16U) & 15U;
     const auto rd = (opcode >> 12U) & 15U;
-    const auto set_flags = ((opcode >> 20U) & 1U) != 0;
+    constexpr auto set_flags = ((Bits >> 20U) & 1U) != 0;
     const auto rn = rn_index == 15 && pc_plus_12 ? regs.r[15] + 4 : regs.r[rn_index];
     const auto op2 = operand.value;
-    const auto code = (opcode >> 21U) & 15U;
-    const auto writes = code < 8 || code > 11;  // TST, TEQ, CMP et CMN n'écrivent pas Rd
+    constexpr auto code = (Bits >> 21U) & 15U;
+    constexpr auto writes = code < 8 || code > 11;  // TST, TEQ, CMP et CMN n'écrivent pas Rd
     // Avec Rd = R15 et S, le CPSR reprend le SPSR au lieu des drapeaux.
     const auto restores_cpsr = set_flags && writes && rd == 15;
     const auto flags = set_flags && !restores_cpsr;
