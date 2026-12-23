@@ -46,7 +46,7 @@ auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
     const auto mode = control & 7U;
     switch (bg) {
     case 0:
-        if (main_ && ((control & 8U) != 0 || mode == 6)) return Layer::three_d;
+        if (shows_three_d()) return Layer::three_d;
         return mode != 6 ? Layer::text : Layer::none;
     case 1: return mode <= 5 ? Layer::text : Layer::none;
     case 2:

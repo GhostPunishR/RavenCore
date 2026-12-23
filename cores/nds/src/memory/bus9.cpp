@@ -98,7 +98,10 @@ void Bus9::write_elsewhere(std::uint32_t address, std::uint32_t value, unsigned 
     charge_data(region, address, width, true);
     // Palettes, VRAM et OAM ignorent les écritures de 8 bits (GBATEK).
     if (width == 1 && (region == Region::palette || region == Region::vram || region == Region::oam)) return;
-    if (region == Region::palette || region == Region::oam) ++hw_.memory.screen_revision;
+    if (region == Region::palette || region == Region::oam) {
+        hw_.line_thread.finish();
+        ++hw_.memory.screen_revision;
+    }
     if (at != nullptr) store(at, value, width);
     else if (region == Region::io) io_write(address, value, width);
     else if (region == Region::vram) vram_write(address, value, width);

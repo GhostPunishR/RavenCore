@@ -57,6 +57,13 @@ public:
     void wait_line(unsigned row) {
         if (busy_ && ready_.load(std::memory_order_acquire) <= row) wait(row + 1);
     }
+    // La même attente, pour un autre fil que celui de la machine
+    // (line_thread.hpp), tant que celle-ci ne lance pas de rendu.
+    void wait_drawn(unsigned row) {
+        if (ready_.load(std::memory_order_acquire) > row) return;
+        std::unique_lock lock{mutex_};
+        done_.wait(lock, [&] { return ready_.load(std::memory_order_relaxed) > row; });
+    }
     // Attend la fin du rendu lancé, s'il y en a un ; relance son exception.
     void finish() {
         if (busy_) wait(Renderer::height);
@@ -87,7 +94,7 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_;  // rendu demandé, ou arrêt
     std::condition_variable done_;  // lignes livrées, ou rendu fini
-    std::atomic<unsigned> ready_{};  // lignes finies de l'image en cours
+    std::atomic<unsigned> ready_{Renderer::height};  // lignes finies de l'image en cours
     bool pending_{};
     bool stopping_{};
     const geometry::PolygonRam* ram_{};

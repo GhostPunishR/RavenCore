@@ -14,6 +14,7 @@ add_library(nds_raven_core STATIC
     src/ppu/geometry/matrix_unit.cpp
     src/ppu/geometry/polygon_assembler.cpp
     src/ppu/engine2d.cpp
+    src/ppu/line_thread.cpp
     src/ppu/object_renderer.cpp
     src/ppu/display_capture.cpp
     src/ppu/raster/anti_aliasing.cpp

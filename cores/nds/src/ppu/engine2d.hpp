@@ -49,7 +49,22 @@ public:
     }
     static constexpr unsigned width = 256;
 
+    // Ce dont une ligne dépend dans son moteur, après `start_line`.
+    struct LineSource {
+        std::array<std::uint32_t, 0x70 / 4> registers{};
+        std::array<std::int32_t, 2> reference_x{};
+        std::array<std::int32_t, 2> reference_y{};
+        std::array<std::int32_t, 2> mosaic_x{};
+        std::array<std::int32_t, 2> mosaic_y{};
+
+        bool operator==(const LineSource&) const = default;
+    };
+
     explicit Engine2d(bool main) noexcept : main_(main) {}
+    // Un moteur prêt à dessiner la ligne que décrit `source`.
+    Engine2d(bool main, const LineSource& source) noexcept
+        : main_(main), registers_(source.registers), reference_x_(source.reference_x), reference_y_(source.reference_y),
+          mosaic_x_(source.mosaic_x), mosaic_y_(source.mosaic_y) {}
 
     // Mots d'E/S, `offset` de 0x00 à 0x6C depuis la base du moteur.
     [[nodiscard]] std::uint32_t read(std::uint32_t offset) const noexcept;
@@ -70,16 +85,6 @@ public:
     void compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
                       const std::uint16_t* layer3d = nullptr, const std::uint8_t* alpha3d = nullptr);
     void advance_references() noexcept;
-    // Ce dont la ligne dépend dans ce moteur, après `start_line`.
-    struct LineSource {
-        std::array<std::uint32_t, 0x70 / 4> registers{};
-        std::array<std::int32_t, 2> reference_x{};
-        std::array<std::int32_t, 2> reference_y{};
-        std::array<std::int32_t, 2> mosaic_x{};
-        std::array<std::int32_t, 2> mosaic_y{};
-
-        bool operator==(const LineSource&) const = default;
-    };
     [[nodiscard]] LineSource line_source() const noexcept {
         return {registers_, reference_x_, reference_y_, mosaic_x_, mosaic_y_};
     }
@@ -88,6 +93,10 @@ public:
     [[nodiscard]] const std::array<std::uint16_t, width>& graphics_line() const noexcept { return graphics_; }
 
     [[nodiscard]] std::uint32_t display_control() const noexcept { return registers_[0]; }
+    // BG0 est le calque 3D : DISPCNT bit 3, ou mode 6 ; moteur A seul.
+    [[nodiscard]] bool shows_three_d() const noexcept {
+        return main_ && ((display_control() & 8U) != 0 || (display_control() & 7U) == 6);
+    }
     // MASTER_BRIGHT (0x6C) : facteur (bits 0-4), mode (bits 14-15).
     [[nodiscard]] std::uint32_t master_brightness() const noexcept { return registers_[0x6c / 4] & 0xc01fU; }
 

@@ -35,6 +35,7 @@ constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
 
 template <class Archive>
 void Machine::serialize(Archive& archive, std::uint16_t format) {
+    hw.line_thread.finish();    // l'image à l'écran
     hw.render_thread.finish();  // l'image 3D, et ce que lit son rendu
     if constexpr (Archive::loading) {  // les images d'avant ne valent plus
         bus9.close_code();

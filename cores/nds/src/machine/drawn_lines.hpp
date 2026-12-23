@@ -33,6 +33,8 @@ public:
         known_[line] = true;
         return false;
     }
+    // Les registres de la ligne que `holds` vient de retenir.
+    [[nodiscard]] const Engine2d::LineSource& engine(unsigned line) const noexcept { return lines_[line].engine; }
     // La ligne à l'écran vient d'ailleurs.
     void forget(unsigned line) noexcept { known_[line] = false; }
     void forget() noexcept { known_.fill(false); }

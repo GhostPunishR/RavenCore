@@ -5,6 +5,7 @@
 #include "dma/dma_channel.hpp"
 #include "ppu/engine2d.hpp"
 #include "ppu/geometry/geometry_engine.hpp"
+#include "ppu/line_thread.hpp"
 #include "ppu/raster/render_registers.hpp"
 #include "ppu/raster/renderer.hpp"
 #include "ppu/raster/render_thread.hpp"
@@ -121,6 +122,8 @@ struct Hardware {
     std::vector<std::uint32_t> frame = std::vector<std::uint32_t>(2 * screen_pixels, 0xff00'0000U);
     DrawnLines drawn_a;  // lignes de `frame` dessinées par chaque moteur ; hors état
     DrawnLines drawn_b;
+    // Après tout ce que ses lignes lisent et écrivent, pour être détruit avant ; hors état.
+    LineThread line_thread{vram, memory, renderer, render_thread};
 
     // Temps : `now` en cycles système ; chaque CPU compte les siens et
     // avance jusqu'à la fin de la tranche en cours.

@@ -61,7 +61,7 @@ void fill_window(Line& allowed, std::uint16_t range, std::uint16_t layers) noexc
 }
 
 // Une intensité de 5 bits, à `shift` d'une couleur.
-constexpr std::uint16_t channel(std::uint16_t color, unsigned shift) noexcept { return (color >> shift) & 31U; }
+constexpr std::uint16_t channel(unsigned color, unsigned shift) noexcept { return static_cast<std::uint16_t>((color >> shift) & 31U); }
 
 // Mélange des deux calques du dessus, aux points de `shown` ; `eva` et `evb`
 // en seizièmes, par point.
@@ -159,8 +159,8 @@ void Engine2d::apply_effects(TopLayers& top, const Layers& layers, const ObjectL
         if (mode == 1) blended = first;
         if (objects != nullptr)  // un objet semi-transparent se mélange dans tous les modes
             for (unsigned x = 0; x < width; ++x)
-                blended[x] |= mask_of(objects->semi_transparent[x]) & mask_of(top.layer[x] == object_bit) &
-                              mask_of((allowed[x] & effects_bit) != 0);
+                blended[x] = static_cast<std::uint16_t>(blended[x] | (mask_of(objects->semi_transparent[x]) & mask_of(top.layer[x] == object_bit) &
+                                                                      mask_of((allowed[x] & effects_bit) != 0)));
         for (unsigned x = 0; x < width; ++x) blended[x] &= mask_of((top.below_layer[x] & second_targets) != 0);
         Line eva;
         Line evb;
@@ -177,7 +177,7 @@ void Engine2d::apply_effects(TopLayers& top, const Layers& layers, const ObjectL
         blend(top, eva, evb, blended);
     }
     if (mode < 2) return;
-    for (unsigned x = 0; x < width; ++x) first[x] &= ~blended[x];
+    for (unsigned x = 0; x < width; ++x) first[x] = static_cast<std::uint16_t>(first[x] & ~blended[x]);
     fade(top, static_cast<std::uint16_t>(std::min<unsigned>(half(0x54) & 31U, 16U)), mode == 2, first);
 }
 

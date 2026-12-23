@@ -207,7 +207,7 @@ private:
     // Condition lue dans une table plutôt que par un aiguillage : sans saut.
     [[nodiscard]] bool condition(std::uint32_t code) const noexcept {
         const auto flags = (regs.n ? 8U : 0U) | (regs.z ? 4U : 0U) | (regs.c ? 2U : 0U) | (regs.v ? 1U : 0U);
-        return ((detail::condition_table[code] >> flags) & 1U) != 0;
+        return ((std::uint32_t{detail::condition_table[code]} >> flags) & 1U) != 0;
     }
 
     // Saut : la prochaine instruction est lue à `target`, aligné selon l'état.

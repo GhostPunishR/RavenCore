@@ -8,9 +8,11 @@
 #include <vector>
 
 /**
- * Lignes et rendus 3D réutilisés (drawn_lines.hpp, render_thread.hpp) : deux
- * machines reçoivent les mêmes écritures, l'une réutilise ce qui n'a pas
- * changé, l'autre redessine tout, et leurs images doivent rester identiques.
+ * Lignes et rendus 3D réutilisés (drawn_lines.hpp, render_thread.hpp), lignes
+ * dessinées sur un fil (line_thread.hpp) : deux machines reçoivent les mêmes
+ * écritures, l'une réutilise ce qui n'a pas changé et confie le reste à ses
+ * fils, l'autre redessine tout sur-le-champ, et leurs images doivent rester
+ * identiques.
  */
 namespace {
 
@@ -31,6 +33,7 @@ struct Write {
 
 struct Console {
     explicit Console(bool redraw) : redraws(redraw) {
+        machine.set_threaded(!redraw);
         const auto put = [&](std::uint32_t address, std::uint32_t value, unsigned width) { write({address, value, width}); };
         put(0x0400'0240U, 0x81U, 1);  // VRAM A : fonds du moteur A
         put(0x0400'0241U, 0x82U, 1);  // B : objets du moteur A
@@ -189,6 +192,9 @@ void reuse_test() {
           "OAM : les deux moteurs");
     check(redrawn({{0x0400'0246U, 0x80U, 1}}) == std::pair{true, true} && machine.hw.render_thread.image() == image + 3,
           "VRAMCNT : tout");
+    // Mode 6 : BG0 est la 3D sans DISPCNT bit 3.
+    redrawn({{0x0400'0000U, 0x0001'0106U, 4}});
+    check(redrawn({{0x0400'0540U, 0, 4}}) == std::pair{true, false}, "mode 6, SWAP_BUFFERS : le moteur A");
 }
 
 // Ce que l'écran ou la capture lit hors des sources comptées : la VRAM
@@ -230,11 +236,60 @@ void special_lines_test() {
     check(machine.frame() == straight, "image suivante : mêmes registres, mais points de référence d'origine");
 }
 
+// Une écriture à la ligne 100 : les lignes déjà commencées, encore en attente
+// sur leur fil, gardent l'ancien contenu, et les suivantes prennent le nouveau.
+void middle_of_frame_test() {
+    Console console{false};
+    auto& machine = console.machine;
+    const auto fill = [&](std::uint32_t address, std::uint32_t bytes, std::uint32_t value) {
+        for (std::uint32_t offset = 0; offset < bytes; offset += 4) console.write({address + offset, value, 4});
+    };
+    // Moteur B, écran du haut : BG0 de tuiles 0 en 16 couleurs, et un objet de 64 × 64.
+    console.write({0x0400'1000U, 0x0001'1110U, 4});
+    console.write({0x0400'1008U, 0x0000'0100U, 2});  // tuiles à 0, carte à 0x800
+    fill(0x0620'0800U, 0x800, 0);
+    fill(0x0660'0000U, 64 * 32, 0x3333'3333U);
+    fill(0x0700'0400U, 0x400, 0x0200'0200U);  // objets éteints
+    console.write({0x0700'0400U, 0x0000'0200U, 4});
+    console.write({0x0500'0400U, 0x001f'0000U, 4});  // couleurs 1, 2 et 3 : rouge, vert, bleu
+    console.write({0x0500'0404U, 0x7c00'03e0U, 4});
+    console.write({0x0500'0604U, 0x7c00'0000U, 4});  // couleur 3 des objets : bleu
+    constexpr auto red = 0xffff'0000U;
+    constexpr auto green = 0xff00'ff00U;
+    constexpr auto blue = 0xff00'00ffU;
+    const auto pixel = [&](unsigned x, unsigned y) { return machine.frame()[y * 256 + x]; };
+    const auto split = [&](const std::vector<Write>& before, const std::vector<Write>& after) {
+        for (const auto& access : before) console.write(access);
+        machine.run_for((LcdTiming::lines - LcdTiming::visible_lines + 100) * LcdTiming::line_cycles);
+        check(machine.hw.lcd.line() == 100 && machine.hw.line_thread.busy(), "ligne 100 commencée, lignes en attente");
+        for (const auto& access : after) console.write(access);
+        machine.run_frame();
+    };
+    std::vector<Write> tile_red;
+    std::vector<Write> tile_green;
+    for (std::uint32_t row = 0; row < 8; ++row) {
+        tile_red.push_back({0x0620'0000U + row * 4, 0x1111'1111U, 4});
+        tile_green.push_back({0x0620'0000U + row * 4, 0x2222'2222U, 4});
+    }
+    machine.run_frame();
+    split(tile_red, tile_green);
+    check(pixel(200, 0) == red && pixel(200, 100) == red && pixel(200, 101) == green && pixel(200, 191) == green,
+          "VRAM : ligne 100 à l'ancienne, ligne 101 à la nouvelle");
+    split(tile_red, {{0x0500'0402U, 0x7c00U, 2}});  // la couleur 1 devient bleue
+    check(pixel(200, 100) == red && pixel(200, 101) == blue, "palette : ligne 100 à l'ancienne, ligne 101 à la nouvelle");
+    // Objet de 64 × 64 en (0, 70), déplacé en x = 128 à la ligne 100.
+    split({{0x0500'0402U, 0x001fU, 2}, {0x0700'0400U, 0xc000'0000U | 70U, 4}, {0x0700'0404U, 0, 2}},
+          {{0x0700'0402U, 0xc000U | 128U, 2}});
+    check(pixel(10, 69) == red && pixel(10, 100) == blue && pixel(130, 100) == red && pixel(10, 101) == red && pixel(130, 101) == blue,
+          "OAM : ligne 100 à l'ancienne, ligne 101 à la nouvelle");
+}
+
 } // namespace
 
 int main() {
     same_images_test();
     reuse_test();
     special_lines_test();
+    middle_of_frame_test();
     return 0;
 }

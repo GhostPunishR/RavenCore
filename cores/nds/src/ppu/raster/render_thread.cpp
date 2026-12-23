@@ -77,7 +77,7 @@ void RenderThread::publish(unsigned rows) {
         const std::lock_guard lock{mutex_};
         ready_.store(rows, std::memory_order_release);
     }
-    done_.notify_one();
+    done_.notify_all();
 }
 
 void RenderThread::run() {
@@ -100,7 +100,7 @@ void RenderThread::run() {
         error_ = error;
         ready_.store(Renderer::height, std::memory_order_release);
         pending_ = false;
-        done_.notify_one();
+        done_.notify_all();
     }
 }
 

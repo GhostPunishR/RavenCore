@@ -177,6 +177,7 @@ void Machine::on_lcd_event(LcdTiming::Phase phase, Cycles now) {
             hw.display_capture.end_frame();
             bus9.trigger_dma(DmaTiming::vblank);
             bus7.trigger_dma(DmaTiming::vblank);
+            hw.line_thread.finish();    // l'image est entière
             hw.render_thread.finish();  // avant de remplacer la RAM de rendu
             hw.geometry.on_vblank(now);  // SWAP_BUFFERS libéré
             hw.geometry_changed();
@@ -227,52 +228,52 @@ void Machine::feed_main_memory_display() {
 }
 
 // Chaque moteur dessine la ligne au début de celle-ci ; POWCNT1 bit 15 place
-// le moteur A sur l'écran du haut. Une ligne inchangée est encore à l'écran.
+// le moteur A sur l'écran du haut. Une ligne inchangée est encore à l'écran ;
+// les autres vont au fil des lignes (line_thread.hpp).
 void Machine::render_line(unsigned line) {
     const auto a_on_top = (hw.power_control9 & 0x8000U) != 0;
     const auto screen_line = [&](bool top) {
         const auto start = line * Engine2d::width + (top ? 0U : Hardware::screen_pixels);
-        return std::span<std::uint32_t, Engine2d::width>{&hw.frame[start], Engine2d::width};
+        return LineThread::Pixels{&hw.frame[start], Engine2d::width};
     };
-    render_main_line(line, a_on_top, screen_line(a_on_top));
-    hw.engine_b.start_line(line);
-    if (!hw.drawn_b.holds(line, {hw.engine_b.line_source(), hw.vram.screen_revision(false) + hw.memory.screen_revision, !a_on_top})) {
-        std::array<std::uint16_t, Engine2d::width> colors;
-        hw.engine_b.compose_line(line, hw.vram, hw.memory, colors);
-        to_argb(colors, hw.engine_b.master_brightness(), screen_line(!a_on_top));
+    auto& a = hw.engine_a;
+    a.start_line(line);
+    // Ce qu'une capture ou un autre mode d'affichage lit ou écrit n'attend pas.
+    if (((a.display_control() >> 16U) & 3U) >= 2 || hw.display_capture.active()) {
+        hw.drawn_a.forget(line);
+        render_captured_line(line, screen_line(a_on_top));
+    } else {
+        const auto image = a.shows_three_d() ? hw.render_thread.image() : 0U;
+        if (!hw.drawn_a.holds(line, {a.line_source(), hw.vram.screen_revision(true) + hw.memory.screen_revision + image, a_on_top}))
+            hw.line_thread.push(true, line, hw.drawn_a.engine(line), screen_line(a_on_top));
     }
-    hw.engine_b.advance_references();
+    a.advance_references();
+    auto& b = hw.engine_b;
+    b.start_line(line);
+    if (!hw.drawn_b.holds(line, {b.line_source(), hw.vram.screen_revision(false) + hw.memory.screen_revision, !a_on_top}))
+        hw.line_thread.push(false, line, hw.drawn_b.engine(line), screen_line(!a_on_top));
+    b.advance_references();
 }
 
-// Le moteur A dépend aussi de l'image 3D (DISPCNT bit 3), et son image sert à
-// la capture ; en mode 2 ou 3, l'écran montre la VRAM ou la FIFO : rien n'en est retenu.
-void Machine::render_main_line(unsigned line, bool on_top, std::span<std::uint32_t, Engine2d::width> out) {
+// Ligne du moteur A dessinée sur-le-champ : la capture en écrit l'image dans
+// la VRAM, et les modes 2 et 3 montrent la VRAM ou la FIFO.
+void Machine::render_captured_line(unsigned line, std::span<std::uint32_t, Engine2d::width> out) {
     auto& engine = hw.engine_a;
-    const auto control = engine.display_control();
-    engine.start_line(line);
-    if (((control >> 16U) & 3U) >= 2 || hw.display_capture.active()) {
-        hw.drawn_a.forget(line);
-    } else {
-        const auto image = (control & 8U) != 0 ? hw.render_thread.image() : 0U;
-        if (hw.drawn_a.holds(line, {engine.line_source(), hw.vram.screen_revision(true) + hw.memory.screen_revision + image, on_top}))
-            return engine.advance_references();
-    }
     std::array<std::uint16_t, Engine2d::width> colors;
     std::array<std::uint16_t, Engine2d::width> layer3d;
     std::array<std::uint8_t, Engine2d::width> alpha3d;
     hw.render_thread.wait_line(line);
     hw.renderer.line(line, layer3d, alpha3d);
     engine.compose_line(line, hw.vram, hw.memory, colors, layer3d.data(), alpha3d.data());
-    engine.advance_references();
     // La FIFO de la RAM principale sert à l'affichage (mode 3) et à la capture.
-    const auto fifo_display = ((control >> 16U) & 3U) == 3;
+    const auto fifo_display = ((engine.display_control() >> 16U) & 3U) == 3;
     std::array<std::uint16_t, Engine2d::width> fifo{};
     if (fifo_display || hw.display_capture.reads_fifo(line)) {
         feed_main_memory_display();
         fifo = hw.main_memory_display.take_line();
     }
     if (fifo_display) colors = fifo;
-    hw.display_capture.capture_line(line, engine.graphics_line(), layer3d, fifo, hw.vram, control);
+    hw.display_capture.capture_line(line, engine.graphics_line(), layer3d, fifo, hw.vram, engine.display_control());
     to_argb(colors, engine.master_brightness(), out);
 }
 

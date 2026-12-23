@@ -137,7 +137,7 @@ void PolygonPainter::modulate(const SpanPoints& points, unsigned begin, unsigned
     for (unsigned component = 0; component < 3; ++component) {
         const auto shift = component * 5U;
         for (auto index = begin; index < end; ++index) {
-            const auto texel = expand(static_cast<std::uint16_t>((texels_.color[index] >> shift) & 31U));
+            const auto texel = expand(static_cast<std::uint16_t>((unsigned{texels_.color[index]} >> shift) & 31U));
             color_[component][index] = static_cast<std::uint8_t>(mix(texel, points.color[component][index]));
         }
     }

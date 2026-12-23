@@ -91,6 +91,7 @@ std::uint32_t Bus9::io_word(std::uint32_t address) {
 
 void Bus9::vram_write(std::uint32_t address, std::uint32_t value, unsigned width) {
     const auto [area, offset] = vram_area(address);
+    if (area != Vram::lcdc) hw_.line_thread.finish();  // aucune ligne confiée ne lit une banque au LCDC
     hw_.vram.write(area, offset, value, width);
 }
 
@@ -173,6 +174,7 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
                 hw.wram_moved = true;  // le code de l'ARM7 peut s'y trouver
                 code_.close();
             } else if (index < 10) {
+                hw.line_thread.finish();    // les lignes confiées
                 hw.render_thread.finish();  // les textures du rendu en cours
                 hw.vram.set_control(vram_bank(index), data);
             }
