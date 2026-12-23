@@ -34,29 +34,37 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(times_);
+        if constexpr (Archive::loading) refresh();
     }
     static constexpr Cycles never = std::numeric_limits<Cycles>::max();
 
-    void schedule(Event event, Cycles at) noexcept { times_[index(event)] = at; }
-    void cancel(Event event) noexcept { times_[index(event)] = never; }
+    void schedule(Event event, Cycles at) noexcept {
+        auto& time = times_[index(event)];
+        if (time == at) return;
+        time = at;
+        refresh();
+    }
+    void cancel(Event event) noexcept { schedule(event, never); }
     [[nodiscard]] Cycles time_of(Event event) const noexcept { return times_[index(event)]; }
-    [[nodiscard]] Cycles next() const noexcept { return *std::min_element(times_.begin(), times_.end()); }
+    [[nodiscard]] Cycles next() const noexcept { return next_; }
 
     // Retire et rend l'événement échu le plus ancien, s'il y en a un.
     [[nodiscard]] std::optional<Event> take_due(Cycles now) noexcept {
-        const auto earliest = std::min_element(times_.begin(), times_.end());
-        if (*earliest > now) return std::nullopt;
-        *earliest = never;
-        return static_cast<Event>(earliest - times_.begin());
+        if (next_ > now) return std::nullopt;
+        const auto event = static_cast<Event>(std::min_element(times_.begin(), times_.end()) - times_.begin());
+        cancel(event);
+        return event;
     }
 
 private:
     static constexpr std::size_t index(Event event) noexcept { return static_cast<std::size_t>(event); }
+    void refresh() noexcept { next_ = *std::min_element(times_.begin(), times_.end()); }
     std::array<Cycles, static_cast<std::size_t>(Event::count)> times_ = [] {
         std::array<Cycles, static_cast<std::size_t>(Event::count)> times{};
         times.fill(never);
         return times;
     }();
+    Cycles next_{never};  // la plus proche des dates, lue à chaque tranche ; hors état
 };
 
 } // namespace ravenemu::nds

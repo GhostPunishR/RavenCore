@@ -41,12 +41,17 @@ void Machine::take_memory_of(Machine& previous) noexcept {
 
 void Machine::run_until(Cycles target) {
     while (hw.now < target && !sleeping()) {
-        const auto end = std::min({target, hw.scheduler.next(), hw.now + max_slice});
+        // Les deux CPU arrêtés : rien ne change avant le prochain événement.
+        const auto idle = hw.arm9_halted && !hw.irq9.line() && hw.arm7_halted && !hw.irq7.pending();
+        const auto end = std::min({target, hw.scheduler.next(), idle ? target : hw.now + max_slice});
         run_arm9(end);
         run_arm7(end);
         hw.now = end;
         settle(end);
     }
+    // L'état instantané attend des timers à l'heure.
+    hw.timers9.advance(hw.now);
+    hw.timers7.advance(hw.now);
 }
 
 // Pour l'hôte, une image dure LcdTiming::frame_cycles : la console qui
@@ -132,8 +137,8 @@ void Machine::run_arm7(Cycles end) {
 }
 
 void Machine::settle(Cycles now) {
-    hw.timers9.advance(now);
-    hw.timers7.advance(now);
+    if (hw.timers9.due(now)) hw.timers9.advance(now);
+    if (hw.timers7.due(now)) hw.timers7.advance(now);
     hw.sound.run(now);
     while (const auto event = hw.scheduler.take_due(now)) {
         if (*event == Event::lcd) on_lcd_event(hw.lcd.on_event(hw.scheduler, now), now);
@@ -145,8 +150,8 @@ void Machine::settle(Cycles now) {
             bus9.feed_geometry();
         }
     }
-    hw.scheduler.schedule(Event::timers9, hw.timers9.next_overflow());
-    hw.scheduler.schedule(Event::timers7, hw.timers7.next_overflow());
+    if (hw.timers9.due(now)) hw.scheduler.schedule(Event::timers9, hw.timers9.plan_overflow());
+    if (hw.timers7.due(now)) hw.scheduler.schedule(Event::timers7, hw.timers7.plan_overflow());
 }
 
 // Débuts de ligne : rendu et DMA de V-Blank ; H-Blank : DMA de H-Blank de
