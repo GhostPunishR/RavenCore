@@ -133,6 +133,7 @@ private:
     void run_arm7(Cycles end);
     void settle(Cycles now);
     void render_line(unsigned line);
+    void render_main_line(unsigned line, bool on_top, std::span<std::uint32_t, Engine2d::width> out);
     void arm_main_memory_display() noexcept;
     void feed_main_memory_display();
     void on_lcd_event(LcdTiming::Phase phase, Cycles now);

@@ -104,6 +104,7 @@ private:
     std::array<std::uint16_t, 2> previous_shared_{};  // ses sommets communs avec le suivant
     PolygonRam building_;
     PolygonRam rendering_;
+    std::uint64_t swaps_{};  // échanges depuis le démarrage, hors état instantané
     bool overflow_{};
     Clipper clipper_;  // tampons du découpage, hors état instantané
 };

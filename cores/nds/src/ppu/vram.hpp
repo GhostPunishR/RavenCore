@@ -45,6 +45,15 @@ public:
         storage_.resize(std::size_t{offset} * page_size);
     }
 
+    // Révisions, hors état instantané : `mapping_revision` change avec la
+    // projection des banques, seule façon de changer les textures et les
+    // palettes étendues ; `screen_revision`, avec elle et avec toute écriture
+    // dans les fonds et les objets du moteur A (`main`) ou B.
+    [[nodiscard]] std::uint64_t mapping_revision() const noexcept { return mapping_revision_; }
+    [[nodiscard]] std::uint64_t screen_revision(bool main) const noexcept {
+        return mapping_revision_ + (main ? writes_[bg_a] + writes_[obj_a] : writes_[bg_b] + writes_[obj_b]);
+    }
+
     [[nodiscard]] std::uint8_t control(unsigned bank) const noexcept { return control_[bank]; }
     void set_control(unsigned bank, std::uint8_t value) noexcept {
         control_[bank] = value;
@@ -71,6 +80,7 @@ public:
     void write(Area area, std::uint32_t offset, std::uint32_t value, unsigned width) noexcept {
         const auto page = offset / page_size;
         if (page >= area_pages[area]) return;
+        ++writes_[area];
         if (const auto start = single_[area][page]; start != shared) return store(&storage_[start + offset % page_size], value, width);
         unsigned banks = pages_[area][page];
         while (banks != 0) {
@@ -164,6 +174,7 @@ private:
     }
 
     void remap() noexcept {
+        ++mapping_revision_;
         for (auto& pages : pages_) pages.fill(0);
         for (unsigned bank = 0; bank < 9; ++bank) {
             area_[bank] = none;
@@ -189,6 +200,8 @@ private:
     }
 
     std::vector<std::uint8_t> storage_;
+    std::uint64_t mapping_revision_{};
+    std::array<std::uint64_t, area_count> writes_{};
     std::array<unsigned, 9> bank_offset_{};  // en pages
     std::array<std::uint8_t, 9> control_{};
     std::array<unsigned, 9> area_{none, none, none, none, none, none, none, none, none};

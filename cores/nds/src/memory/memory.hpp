@@ -31,6 +31,9 @@ public:
     // WRAMCNT, 0 à 3 : 32/0 Kio, 2e/1er 16 Kio, 1er/2e 16 Kio, 0/32 Kio
     // (ARM9/ARM7).
     std::uint8_t wram_control{3};
+    // Écritures dans les palettes et l'OAM, comptées par le bus de l'ARM9
+    // (drawn_lines.hpp) ; hors état instantané.
+    std::uint64_t screen_revision{};
 
     std::uint8_t* main(std::uint32_t address) noexcept { return &main_ram[address & (main_ram_size - 1)]; }
 

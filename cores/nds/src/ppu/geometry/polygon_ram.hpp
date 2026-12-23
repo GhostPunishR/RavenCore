@@ -70,6 +70,8 @@ struct PolygonRam {
     // Bits 0-1 du SWAP_BUFFERS qui a ouvert ce jeu : tri des polygones
     // translucides, profondeur en Z ou en W.
     std::uint32_t swap_parameters{};
+    // Numéro de l'échange qui a livré ce jeu au rendu, hors état instantané.
+    std::uint64_t revision{};
 
     void clear() noexcept {
         vertices.clear();

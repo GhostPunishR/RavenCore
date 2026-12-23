@@ -15,6 +15,7 @@
 #include "ppu/lcd_timing.hpp"
 #include "interrupts/interrupt_controller.hpp"
 #include "ipc/ipc.hpp"
+#include "machine/drawn_lines.hpp"
 #include "machine/scheduler.hpp"
 #include "math/divider.hpp"
 #include "math/square_root.hpp"
@@ -115,6 +116,8 @@ struct Hardware {
     // celui du bas. POWCNT1 bit 15 met le moteur A en haut.
     static constexpr std::size_t screen_pixels = 256 * 192;
     std::vector<std::uint32_t> frame = std::vector<std::uint32_t>(2 * screen_pixels, 0xff00'0000U);
+    DrawnLines drawn_a;  // lignes de `frame` dessinées par chaque moteur ; hors état
+    DrawnLines drawn_b;
 
     // Temps : `now` en cycles système ; chaque CPU compte les siens et
     // avance jusqu'à la fin de la tranche en cours.

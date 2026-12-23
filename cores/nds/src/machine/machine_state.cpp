@@ -36,6 +36,11 @@ constexpr std::uint8_t console = 3;  // DS (0 : Game Boy, 2 : GBA)
 template <class Archive>
 void Machine::serialize(Archive& archive, std::uint16_t format) {
     hw.render_thread.finish();  // l'image 3D, et ce que lit son rendu
+    if constexpr (Archive::loading) {  // les images d'avant ne valent plus
+        hw.render_thread.forget();
+        hw.drawn_a.forget();
+        hw.drawn_b.forget();
+    }
     archive(hw, bus9, bus7, arm9, arm7, bios9, bios7);
     if (format >= asleep_version) archive(hw.asleep);
     if (format >= wifi_version) archive(hw.wifi);

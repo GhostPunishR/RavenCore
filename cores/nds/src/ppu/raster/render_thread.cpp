@@ -33,6 +33,10 @@ void RenderThread::set_threaded(bool threaded) {
 void RenderThread::start(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers,
                          const Vram& vram) {
     finish();
+    const Source source{ram.revision, vram.mapping_revision(), display_control, registers.words};
+    if (source_ == source) return;
+    source_ = source;
+    ++image_;
     if (threaded_ && !worker_.joinable()) {
         try {
             worker_ = std::thread{[this] { run(); }};
@@ -61,7 +65,9 @@ void RenderThread::wait(unsigned rows) {
     done_.wait(lock, [&] { return !pending_ || ready_.load(std::memory_order_relaxed) >= rows; });
     if (rows < Renderer::height && ready_.load(std::memory_order_relaxed) >= rows) return;
     busy_ = false;
-    if (error_) std::rethrow_exception(std::exchange(error_, nullptr));
+    if (!error_) return;
+    forget();
+    std::rethrow_exception(std::exchange(error_, nullptr));
 }
 
 // Sous le verrou : une attente qui vient de lire `ready_` ne manque pas le

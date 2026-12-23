@@ -61,8 +61,7 @@ auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
     }
 }
 
-void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
-                           const std::uint16_t* layer3d, const std::uint8_t* alpha3d) {
+void Engine2d::start_line(unsigned line) noexcept {
     if (line == 0) {
         reload_reference(2);
         reload_reference(3);
@@ -71,8 +70,6 @@ void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory
         mosaic_x_ = reference_x_;
         mosaic_y_ = reference_y_;
     }
-    compose_line(line, vram, memory, out, layer3d, alpha3d);
-    advance_references();
 }
 
 void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,

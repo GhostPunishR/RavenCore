@@ -5,12 +5,15 @@
 #include "ppu/raster/renderer.hpp"
 #include "ppu/vram.hpp"
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <tuple>
 
 // Rendu 3D sur un fil à part : lancé à la ligne 214 (Machine::render_3d_line),
 // il trace l'image par bandes de lignes pendant que les CPU avancent. La
@@ -23,6 +26,8 @@
 // Les registres du rendu et DISP3DCNT sont recopiés au lancement, car le CPU
 // peut les écrire pendant le rendu. L'image est donc, octet pour octet, celle
 // d'un rendu fait d'un bloc à la ligne 214.
+// Un rendu dont rien n'a changé depuis le précédent (même jeu de polygones,
+// mêmes registres, même VRAM) n'est pas refait : l'image est déjà là.
 // Sans fil (set_threaded(false), ou fil impossible à créer), le rendu se fait
 // d'un bloc, sur-le-champ.
 namespace ravenemu::nds {
@@ -44,6 +49,10 @@ public:
     // Rendu de la RAM de rendu, après la fin du précédent.
     void start(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers,
                const Vram& vram);
+    // Le prochain rendu sera refait, même si rien n'a changé (état relu).
+    void forget() noexcept { source_.reset(); }
+    // Numéro de l'image rendue : il change à chaque rendu refait.
+    [[nodiscard]] std::uint64_t image() const noexcept { return image_; }
     // Attend que la ligne `row` soit finie (contours et brouillard compris).
     void wait_line(unsigned row) {
         if (busy_ && ready_.load(std::memory_order_acquire) <= row) wait(row + 1);
@@ -54,6 +63,16 @@ public:
     }
 
 private:
+    // Ce dont dépend une image.
+    struct Source {
+        std::uint64_t polygons{};
+        std::uint64_t vram{};
+        std::uint32_t display_control{};
+        std::array<std::uint32_t, std::tuple_size_v<decltype(RenderRegisters::words)>> registers{};
+
+        bool operator==(const Source&) const = default;
+    };
+
     void wait(unsigned rows);
     void stop();
     void run();
@@ -61,6 +80,8 @@ private:
 
     Renderer& renderer_;
     bool threaded_{true};
+    std::optional<Source> source_;  // de l'image rendue, ou en cours de rendu
+    std::uint64_t image_{};
     bool busy_{};  // un rendu lancé, pas encore attendu en entier ; lu par ce fil-ci seul
     // Partagé avec le fil du rendu, sous `mutex_` ; `ready_` se lit aussi sans.
     std::mutex mutex_;
