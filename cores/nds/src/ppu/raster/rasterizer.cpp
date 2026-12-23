@@ -1,12 +1,12 @@
 #include "ppu/raster/rasterizer.hpp"
 
+#include "ppu/raster/edge_slope.hpp"
 #include "ppu/raster/exact_division.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
 #include <span>
-#include <utility>
 
 namespace ravenemu::nds {
 
@@ -108,17 +108,44 @@ struct Crossing {
 };
 
 // Une ligne du polygone : ses bords gauche et droit, et les points couverts,
-// de `first` à `last` (aucun si last < first).
+// de `first` à `last` (aucun si last < first). Le bord gauche va de `first` à
+// `left_end`, le droit de `right_begin` à `last`.
 struct RowSpan {
     Crossing left;
     Crossing right;
     int first{};
     int last{-1};
+    int left_end{};
+    int right_begin{};
 };
 
+enum class Extent { small, full, wireframe };
+
+EdgeSlope edge_slope(const Point& a, const Point& b) noexcept {
+    return {static_cast<int>(a.x2 / 2), static_cast<int>(a.y2 / 2), static_cast<int>(b.x2 / 2),
+            static_cast<int>(b.y2 / 2)};
+}
+
+// Fil de fer : les bords gauche et droit suivent leur pente (edge_slope.hpp),
+// d'un seul tenant même en pente douce ; un bord droit vertical garde le point
+// d'avant (GBATEK, « Polygon Size »).
+void follow_slopes(std::span<const Point> points, int row, RowSpan& span) noexcept {
+    const auto run = [&](const Crossing& crossing, int vertical) {
+        const auto& a = points[crossing.edge];
+        const auto& b = points[(crossing.edge + 1) % points.size()];
+        return a.x2 == b.x2 ? EdgeRun{vertical, vertical} : edge_slope(a, b).at(row);
+    };
+    const auto left = run(span.left, span.first);
+    const auto right = run(span.right, span.last);
+    span.first = std::min(left.first, right.first);
+    span.last = std::max(left.last, right.last);
+    span.left_end = left.last;
+    span.right_begin = right.first;
+}
+
 // Petite taille : les centres compris ; pleine taille : les points que touche
-// [gauche, droite[.
-RowSpan row_span(std::span<const Point> points, int row, bool full_size) noexcept {
+// [gauche, droite[ ; fil de fer : follow_slopes.
+RowSpan row_span(std::span<const Point> points, int row, Extent extent) noexcept {
     const auto center = std::int64_t{row} * 2 + 1;
     std::array<Crossing, 10> crossings;
     std::size_t count = 0;
@@ -133,11 +160,15 @@ RowSpan row_span(std::span<const Point> points, int row, bool full_size) noexcep
     if (count < 2) return span;
     const auto [left, right] = std::minmax_element(crossings.begin(), crossings.begin() + static_cast<std::ptrdiff_t>(count),
                                                    [](const Crossing& a, const Crossing& b) { return a.x16 < b.x16; });
-    const auto margin = full_size ? 0 : 32768;
+    const auto small = extent == Extent::small;
+    const auto margin = small ? 32768 : 0;
     span.left = *left;
     span.right = *right;
-    span.first = static_cast<int>(full_size ? left->x16 >> 16 : (left->x16 - margin + 65535) >> 16);
+    span.first = static_cast<int>(small ? (left->x16 - margin + 65535) >> 16 : left->x16 >> 16);
     span.last = static_cast<int>((right->x16 - margin + 65535) >> 16) - 1;
+    span.left_end = span.first;
+    span.right_begin = span.last;
+    if (extent == Extent::wireframe) follow_slopes(points, row, span);
     return span;
 }
 
@@ -200,34 +231,64 @@ Fragment fragment(int x, int y, const Point& point, unsigned shift, bool w_buffe
     return result;
 }
 
-// Polygone d'aire nulle : une ligne de sommet en sommet, un point par pas,
-// extrémités comprises ; couverture nulle pour un polygone d'un point.
-std::vector<Fragment> line(std::span<const Point> points, unsigned shift, bool w_buffer, bool with_coverage) {
-    std::vector<Fragment> fragments;
-    const auto dot = std::all_of(points.begin(), points.end(),
-                                 [&](const Point& point) { return point.x2 == points.front().x2 && point.y2 == points.front().y2; });
-    const auto pixel = [](const Point& point) {
-        return std::pair{static_cast<int>(std::clamp<std::int64_t>(point.x2 / 2, 0, screen_width - 1)),
-                         static_cast<int>(std::clamp<std::int64_t>(point.y2 / 2, 0, screen_height - 1))};
-    };
+// Tous les sommets sur une même droite. Un quadrilatère replié sur lui-même,
+// d'aire signée nulle aussi, n'en est pas : la console le remplit.
+bool aligned(std::span<const Point> points) noexcept {
+    const auto& a = points.front();
+    const auto other = std::find_if(points.begin(), points.end(),
+                                    [&](const Point& point) { return point.x2 != a.x2 || point.y2 != a.y2; });
+    return other == points.end() || std::all_of(other, points.end(), [&](const Point& point) {
+               return (other->x2 - a.x2) * (point.y2 - a.y2) == (point.x2 - a.x2) * (other->y2 - a.y2);
+           });
+}
+
+// Des sommets alignés donnent une ligne si deux sommets de suite sont
+// confondus : c'est un segment, toujours dessiné (GBATEK). Sinon, le polygone
+// est vu par la tranche : comme tout polygone, il perd son bord droit en petite
+// taille, et même en pleine taille si ce bord est vertical ; il n'en reste rien.
+bool drawn_as_line(std::span<const Point> points, bool full_size) noexcept {
+    const auto& a = points.front();
+    const auto vertical = std::all_of(points.begin(), points.end(), [&](const Point& point) { return point.x2 == a.x2; });
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        const auto& b = points[(index + 1) % points.size()];
+        if (points[index].x2 == b.x2 && points[index].y2 == b.y2) return true;
+    }
+    return full_size && !vertical;
+}
+
+// Sommets alignés : une ligne de sommet en sommet, qui suit les pentes de
+// la console (edge_slope.hpp) ; rien hors de l'écran. Un bord d'un point ne
+// compte que si tout le polygone en est un, de couverture nulle. Les attributs
+// sont ceux du centre du point, le long du plus grand côté.
+void line(std::span<const Point> points, unsigned shift, bool w_buffer, bool with_coverage,
+          std::vector<Fragment>& fragments, int row_begin, int row_end) {
+    const auto dot = std::all_of(points.begin(), points.end(), [&](const Point& point) {
+        return point.x2 == points.front().x2 && point.y2 == points.front().y2;
+    });
     for (std::size_t index = 0; index < points.size(); ++index) {
         const auto& a = points[index];
         const auto& b = points[(index + 1) % points.size()];
-        const auto [x0, y0] = pixel(a);
-        const auto [x1, y1] = pixel(b);
-        const auto steps = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
-        for (int step = 0; step <= steps; ++step) {
-            const auto t = steps == 0 ? 0 : std::int64_t{step} * unit / steps;
-            auto result = fragment(x0 + (x1 - x0) * step / std::max(steps, 1), y0 + (y1 - y0) * step / std::max(steps, 1),
-                                   between(a, b, t), shift, w_buffer);
-            result.edge = true;
-            result.coverage = with_coverage && dot ? 0 : full_coverage;
-            const auto duplicate = std::any_of(fragments.begin(), fragments.end(),
-                                               [&](const Fragment& other) { return other.x == result.x && other.y == result.y; });
-            if (!duplicate) fragments.push_back(result);
+        const auto dx = b.x2 - a.x2;
+        const auto dy = b.y2 - a.y2;
+        if (!dot && dx == 0 && dy == 0) continue;
+        const auto slope = edge_slope(a, b);
+        for (int y = std::max(slope.top(), row_begin); y <= std::min(slope.bottom(), row_end - 1); ++y) {
+            const auto run = slope.at(y);
+            for (int x = std::max(run.first, 0); x <= std::min(run.last, screen_width - 1); ++x) {
+                const auto drawn = std::any_of(fragments.begin(), fragments.end(),
+                                               [&](const Fragment& other) { return other.x == x && other.y == y; });
+                if (drawn) continue;
+                const auto wide = std::abs(dx) >= std::abs(dy);
+                const auto t = dot    ? 0
+                               : wide ? (std::int64_t{x} * 2 + 1 - a.x2) * unit / dx
+                                      : (std::int64_t{y} * 2 + 1 - a.y2) * unit / dy;
+                auto result = fragment(x, y, between(a, b, t), shift, w_buffer);
+                result.edge = true;
+                result.coverage = with_coverage && dot ? 0 : full_coverage;
+                fragments.push_back(result);
+            }
         }
     }
-    return fragments;
 }
 
 } // namespace
@@ -260,17 +321,12 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
         point.attributes = {vertex.color[0], vertex.color[1], vertex.color[2], vertex.s, vertex.t};
         points[index] = point;
     }
-    std::int64_t area = 0;
-    for (std::size_t index = 0; index < points.size(); ++index) {
-        const auto& a = points[index];
-        const auto& b = points[(index + 1) % points.size()];
-        area += a.x2 * b.y2 - b.x2 * a.y2;
-    }
-    if (area == 0) {
-        for (const auto& point : line(points, shift, w_buffer, with_coverage))
-            if (point.y >= row_begin && point.y < row_end) fragments.push_back(point);
+    if (aligned(points)) {
+        if (drawn_as_line(points, full_size)) line(points, shift, w_buffer, with_coverage, fragments, row_begin, row_end);
         return;
     }
+    const auto wireframe = ((polygon.attributes >> 16U) & 31U) == 0;  // alpha 0
+    const auto extent = wireframe ? Extent::wireframe : full_size ? Extent::full : Extent::small;
     const auto [low, high] = std::minmax_element(points.begin(), points.end(), [](const Point& a, const Point& b) { return a.y2 < b.y2; });
     const auto top = static_cast<int>(std::max<std::int64_t>(0, low->y2 / 2));
     const auto bottom = static_cast<int>(std::min<std::int64_t>(screen_height - 1, high->y2 / 2));
@@ -278,9 +334,9 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
     // moins à l'écran, sur tout le polygone : une bande en reçoit les mêmes
     // fragments que le polygone tracé d'un bloc.
     auto first_row = top;
-    while (first_row <= bottom && !covered(row_span(points, first_row, full_size))) ++first_row;
+    while (first_row <= bottom && !covered(row_span(points, first_row, extent))) ++first_row;
     auto visible = first_row;
-    while (visible <= bottom && !on_screen(row_span(points, visible, full_size))) ++visible;
+    while (visible <= bottom && !on_screen(row_span(points, visible, extent))) ++visible;
     if (visible > bottom) {  // aucun centre couvert : un point, aux attributs du premier sommet
         const auto& first = points.front();
         const auto x = static_cast<int>(std::clamp<std::int64_t>(first.x2 / 2, 0, screen_width - 1));
@@ -293,9 +349,9 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
         return;
     }
     auto last_row = bottom;
-    while (!covered(row_span(points, last_row, full_size))) --last_row;
+    while (!covered(row_span(points, last_row, extent))) --last_row;
     for (int row = std::max(top, row_begin); row <= std::min(bottom, row_end - 1); ++row) {
-        const auto span = row_span(points, row, full_size);
+        const auto span = row_span(points, row, extent);
         if (!covered(span)) continue;
         const auto point = [&](const Crossing& crossing) {
             return between(points[crossing.edge], points[(crossing.edge + 1) % points.size()], crossing.t);
@@ -311,7 +367,7 @@ void rasterize(const geometry::PolygonRam& ram, const geometry::Polygon& polygon
             const auto offset = std::clamp<std::int64_t>((std::int64_t{x} << 16) + 32768 - span.left.x16, 0, std::max<std::int64_t>(width, 0));
             const auto t = width > 0 ? divide(offset * unit, width, width_inverse) : 0;
             auto result = fragment(x, row, interpolation.at(t), shift, w_buffer);
-            result.edge = edge_row || x == span.first || x == span.last;
+            result.edge = edge_row || x <= span.left_end || x >= span.right_begin;
             if (with_coverage) result.coverage = coverage.at(x);
             fragments.push_back(result);
         }

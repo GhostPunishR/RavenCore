@@ -181,9 +181,9 @@ void wireframe_and_alpha_test() {
     for (unsigned x = 0; x < 256; ++x)
         for (unsigned row = 0; row < 192; ++row) drawn += segment.at(x, row).alpha != 0 ? 1U : 0U;
     const auto fragments = rasterize(segment.ram, segment.ram.polygons.front(), false);
-    check(fragments.size() == 11, "segment : 11 fragments, sans doublon aux sommets");
-    check(drawn == 11 && segment.at(10, 92).alpha == 31 && segment.at(15, 87).alpha == 31 && segment.at(20, 82).alpha == 31,
-          "segment (aire nulle) : une ligne de 11 points, extrémités comprises");
+    check(fragments.size() == 10, "segment : 10 fragments, sans doublon aux sommets");
+    check(drawn == 10 && segment.at(19, 82).alpha == 31 && segment.at(15, 86).alpha == 31 && segment.at(10, 91).alpha == 31,
+          "segment : une ligne de 10 points, le sommet du bas exclu (edge_slope.hpp)");
     Scene dot;
     const auto v = dot.vertex(100, 100, {0, 63, 0});
     dot.polygon({v, dot.vertex(100, 100), dot.vertex(100, 100)});
