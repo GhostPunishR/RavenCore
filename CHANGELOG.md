@@ -14,6 +14,26 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - En local, sur Pokémon Argent SoulSilver (le jeu active l'anticrénelage), 120 images depuis cinq états : de 700 à 1 800 points changent par image, le long des silhouettes du décor, des personnages et de la Poké Ball. Vitesse inchangée au village de Bourg Geon (120 images/s avec ou sans) ; `valgrind --tool=lackey` y compte 1,8 % d'instructions de plus sur 30 images.
   - Test : `nds_raven_anti_aliasing`, couverture des bords (diagonale, quart de point, bord entre deux points, carré, point, segment), mélange sur le plan d'effacement et sur une surface cachée tracée avant ou après, translucides, maillage sans couture, marquage des bords, ombre d'alpha 31 et rendu par bandes.
 
+### Modifié
+
+- **RavenNDS environ trois fois moins coûteux**, avec les mêmes images, le même son et les mêmes états. En local, sur Pokémon Argent SoulSilver, 14 parties et 6 200 images sont identiques octet pour octet avant et après. Instructions exécutées par image (`valgrind --tool=callgrind`, en millions) :
+
+  | Scène | Fil principal avant | Après | 3D avant | Après |
+  | --- | --- | --- | --- | --- |
+  | Village | 98,2 | 32,9 | 64,3 | 19,3 |
+  | Village, un autre état | 95,8 | 30,5 | 54,9 | 17,3 |
+  | Combat | 51,5 | 8,9 | 7,2 | 1,5 |
+  | Introduction | 72,7 | 20,2 | 20,5 | 8,3 |
+
+  Le fil principal décide de la vitesse. Aucune mesure n'a encore été faite sur un téléphone.
+  - **Processeurs** (`cores/common/arm/`, `memory/`) : instructions décodées à la compilation, boucle d'exécution sans détour, chemins directs vers la RAM principale et la DTCM, blocs de mots pour `LDM`, `STM`, `PUSH` et `POP`.
+  - **Matériel** : timers, ordonnanceur, FIFO et DMA de géométrie ne calculent plus que ce qui change.
+  - **2D et 3D** : lignes composées et tracées entières plutôt que point par point.
+  - **Ce qui n'a pas changé n'est pas redessiné** (`machine/drawn_lines.hpp`, `ppu/raster/render_thread.hpp`) : beaucoup de jeux tournent à 30 images/s, et la moitié de leurs images répètent la précédente.
+  - **Lignes 2D sur leur propre fil** (`ppu/line_thread.hpp`), et **deux fils pour la 3D** si l'appareil a au moins quatre cœurs. La machine attend les lignes confiées avant toute écriture qu'elles pourraient lire. Sur une scène de test faite presque toute de 3D, le second fil passe de 69 à 119 images/s.
+  - L'option « Rendu 3D sur un second fil » devient **« Image sur d'autres fils »** ; sa clé, `ravenemu_nds_render_thread`, ne change pas.
+  - Tests : `nds_raven_drawn_lines` (réutilisation, écritures en milieu d'image), `nds_raven_direct_access` (chemins directs et blocs de mots), file des commandes dans `nds_raven_geometry`, bandes tracées dans le désordre dans `nds_raven_anti_aliasing`. ThreadSanitizer ne signale rien sur `nds_raven_drawn_lines` et `nds_raven_render_thread`.
+
 ### Corrigé
 
 - **3D NDS : les lignes suivent les pentes de la console** (`ppu/raster/edge_slope.hpp`). Les segments sortaient environ deux fois trop épais, et les fils de fer en pointillés sur les pentes douces. GBATEK ne donne pas la règle : RavenCore la déduit de relevés publics faits sur une console ([docs/nds_test_roms.md](docs/nds_test_roms.md)), sans en reprendre ni le code ni les données.
