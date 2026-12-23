@@ -95,8 +95,11 @@ struct Hardware {
         if ((cpus & 1U) != 0 && keypad_interrupt(keys, key_control[0])) irq9.request(irq::keypad);
         if ((cpus & 2U) != 0 && keypad_interrupt(keys, key_control[1])) irq7.request(irq::keypad);
     }
-    void geometry_changed() noexcept {
+    void request_geometry_irq() noexcept {
         if (geometry.irq_condition()) irq9.request(irq::geometry_fifo);
+    }
+    void geometry_changed() noexcept {
+        request_geometry_irq();
         auto next = geometry.next_event();
         // Moteur au repos, FIFO à moins de la moitié, et une DMA de géométrie
         // que feed_geometry (bus9.hpp) a laissée en route après ses huit envois

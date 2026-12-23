@@ -3,8 +3,12 @@
 
 #include "check.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <initializer_list>
+#include <random>
+#include <vector>
 
 // Moteur de géométrie de l'ARM9, d'après GBATEK (« DS 3D Geometry
 // Commands », « DS 3D Matrix Load/Multiply », « DS 3D Matrix Stack », « DS
@@ -264,9 +268,43 @@ void tests_test() {
     check((bench.status() & 2U) != 0, "BOX_TEST : « dedans », sans découpage encore");
 }
 
+// File de commandes : le même comportement qu'un tube de 4 entrées et un FIFO
+// séparés, entrées sorties rendues au passage de 1024 comprises.
+void command_fifo_test() {
+    CommandFifo fifo;
+    std::vector<std::uint32_t> pipe;
+    std::deque<std::uint32_t> waiting;
+    std::mt19937 random{3};
+    std::uint32_t next = 0;
+    for (unsigned step = 0; step < 20'000; ++step) {
+        // De longues montées, puis de longues descentes, parfois jusqu'au vide.
+        const auto rising = (step / 1500) % 2 == 0;
+        if (random() % 8 < (rising ? 5U : 3U)) {
+            fifo.push(Entry{0x20, next});
+            if (waiting.empty() && pipe.size() < 4) pipe.push_back(next);
+            else waiting.push_back(next);
+            ++next;
+        } else if (!pipe.empty()) {
+            fifo.pop();
+            pipe.erase(pipe.begin());
+            if (pipe.size() < 3)
+                for (unsigned moved = 0; moved < 2 && !waiting.empty(); ++moved) {
+                    pipe.push_back(waiting.front());
+                    waiting.pop_front();
+                }
+        }
+        check(fifo.empty() == pipe.empty() && fifo.total() == pipe.size() + waiting.size() &&
+                  fifo.fifo_count() == std::min<std::size_t>(waiting.size(), 256) && fifo.full() == (waiting.size() >= 256) &&
+                  (pipe.empty() || fifo.front().parameter == pipe.front()),
+              "file de commandes : tube et FIFO");
+    }
+    check(next > 9000, "assez d'entrées pour rendre leur place plusieurs fois");
+}
+
 } // namespace
 
 int main() {
+    command_fifo_test();
     matrix_maths_test();
     matrix_commands_test();
     stack_test();

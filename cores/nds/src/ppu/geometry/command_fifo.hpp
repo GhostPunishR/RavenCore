@@ -1,9 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <utility>
 #include <vector>
 
 // File des commandes de géométrie (GBATEK, « DS 3D Geometry Commands ») :
@@ -16,8 +17,9 @@
 // les autres sont ignorées sans prendre de paramètre.
 namespace ravenemu::nds::geometry {
 
-// Nombre de paramètres d'une commande, -1 si elle n'existe pas.
-constexpr int parameter_count(unsigned command) noexcept {
+namespace detail {
+
+constexpr std::int8_t count_parameters(unsigned command) noexcept {
     switch (command) {
     case 0x10: return 1;   // MTX_MODE
     case 0x11: return 0;   // MTX_PUSH
@@ -59,6 +61,18 @@ constexpr int parameter_count(unsigned command) noexcept {
     default: return -1;
     }
 }
+inline constexpr auto parameter_counts = [] {
+    std::array<std::int8_t, 256> counts{};
+    for (unsigned command = 0; command < counts.size(); ++command) counts[command] = count_parameters(command);
+    return counts;
+}();
+
+} // namespace detail
+
+// Nombre de paramètres d'une commande, -1 si elle n'existe pas.
+constexpr int parameter_count(unsigned command) noexcept {
+    return command < detail::parameter_counts.size() ? detail::parameter_counts[command] : -1;
+}
 
 // Entrées occupées par une commande valide.
 constexpr std::size_t entries_of(unsigned command) noexcept {
@@ -82,37 +96,53 @@ public:
     // État instantané (state/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
-        archive.dynamic(pipe_, pipe_capacity);
-        archive.dynamic(fifo_, 16 * fifo_capacity);
+        const auto middle = entries_.begin() + static_cast<std::ptrdiff_t>(first_ + pipe_);
+        std::vector<Entry> pipe(entries_.begin() + static_cast<std::ptrdiff_t>(first_), middle);
+        std::vector<Entry> fifo(middle, entries_.end());
+        archive.dynamic(pipe, pipe_capacity);
+        archive.dynamic(fifo, 16 * fifo_capacity);
         // Le FIFO ne se remplit qu'une fois le tube plein, et le tube se
         // recharge du FIFO : une entrée en attente n'est jamais derrière un tube vide.
-        archive.require(fifo_.empty() || !pipe_.empty());
+        archive.require(fifo.empty() || !pipe.empty());
+        if constexpr (Archive::loading) {
+            first_ = 0;
+            pipe_ = pipe.size();
+            entries_ = std::move(pipe);
+            entries_.insert(entries_.end(), fifo.begin(), fifo.end());
+        }
     }
     static constexpr std::size_t fifo_capacity = 256;
     static constexpr std::size_t pipe_capacity = 4;
 
     void push(Entry entry) {
-        if (fifo_.empty() && pipe_.size() < pipe_capacity) pipe_.push_back(entry);
-        else fifo_.push_back(entry);
+        if (pipe_ == total() && pipe_ < pipe_capacity) ++pipe_;
+        entries_.push_back(entry);
     }
-    [[nodiscard]] Entry front() const { return pipe_.front(); }
+    [[nodiscard]] Entry front() const { return entries_[first_]; }
     void pop() {
-        pipe_.erase(pipe_.begin());
-        if (pipe_.size() < 3)
-            for (unsigned moved = 0; moved < 2 && !fifo_.empty(); ++moved) {
-                pipe_.push_back(fifo_.front());
-                fifo_.pop_front();
-            }
+        --pipe_;
+        if (++first_ == entries_.size()) {
+            entries_.clear();
+            first_ = 0;
+        } else if (first_ == 4 * fifo_capacity) {  // la place des entrées sorties est rendue
+            entries_.erase(entries_.begin(), entries_.begin() + static_cast<std::ptrdiff_t>(first_));
+            first_ = 0;
+        }
+        if (pipe_ < 3) pipe_ += std::min<std::size_t>(2, waiting());
     }
-    [[nodiscard]] bool empty() const noexcept { return pipe_.empty(); }
-    [[nodiscard]] std::size_t total() const noexcept { return pipe_.size() + fifo_.size(); }
+    [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
+    [[nodiscard]] std::size_t total() const noexcept { return entries_.size() - first_; }
     // Entrées du FIFO seul (GXSTAT bits 16-24), au plus 256.
-    [[nodiscard]] std::size_t fifo_count() const noexcept { return fifo_.size() < fifo_capacity ? fifo_.size() : fifo_capacity; }
-    [[nodiscard]] bool full() const noexcept { return fifo_.size() >= fifo_capacity; }
+    [[nodiscard]] std::size_t fifo_count() const noexcept { return std::min(waiting(), fifo_capacity); }
+    [[nodiscard]] bool full() const noexcept { return waiting() >= fifo_capacity; }
 
 private:
-    std::vector<Entry> pipe_;  // 4 entrées au plus : un tableau suffit
-    std::deque<Entry> fifo_;
+    [[nodiscard]] std::size_t waiting() const noexcept { return total() - pipe_; }
+
+    // Le tube, puis le FIFO, à partir de `first_` ; vide dès que tout est sorti.
+    std::vector<Entry> entries_;
+    std::size_t first_{};
+    std::size_t pipe_{};  // entrées dans le tube, 4 au plus
 };
 
 // GXFIFO (0x04000400) : un mot de commandes groupées (jusqu'à quatre, 00h

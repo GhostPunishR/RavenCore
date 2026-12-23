@@ -6,6 +6,7 @@
 #include "ppu/geometry/polygon_assembler.hpp"
 #include "machine/scheduler.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -51,7 +52,10 @@ public:
     [[nodiscard]] std::uint32_t read(std::uint32_t offset, Cycles now);
 
     // Exécute les commandes jusqu'à `now`.
-    void run(Cycles now);
+    void run(Cycles now) {
+        if (busy_until_ > time_ && busy_until_ > now) time_ = std::max(time_, now);  // la commande en cours continue
+        else run_commands(now);
+    }
     void on_vblank(Cycles now);
     // Fin de la commande en cours, sinon jamais.
     [[nodiscard]] Cycles next_event() const noexcept { return busy_until_ > time_ ? busy_until_ : Scheduler::never; }
@@ -71,6 +75,7 @@ public:
     [[nodiscard]] std::uint32_t status() const noexcept;
 
 private:
+    void run_commands(Cycles now);
     void push(Entry entry, Cycles now);
     void execute(std::uint8_t command, const std::array<std::uint32_t, 32>& parameters);
     [[nodiscard]] Cycles duration(std::uint8_t command) const noexcept;

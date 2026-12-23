@@ -98,6 +98,18 @@ void Bus9::io_write(std::uint32_t address, std::uint32_t value, unsigned width) 
     io_write_word(address & ~3U, io_shift(address, value), io_mask(address, width));
 }
 
+// Moteur de géométrie, `offset` depuis 0x04000400. Le CPU attend qu'une place
+// se libère dans le FIFO plein (2 cycles de l'ARM9 par cycle système).
+void Bus9::write_geometry(std::uint32_t offset, std::uint32_t value, std::uint32_t mask) {
+    const auto now = hw_.arm9_time();
+    const auto resume = hw_.geometry.write(offset, value, mask, now);
+    hw_.arm9_cycles += (resume - now) * 2;
+    // Pendant la DMA de géométrie, seule l'IRQ compte : le rendez-vous est pris
+    // à la fin (feed_geometry).
+    if (feeding_geometry_) hw_.request_geometry_irq();
+    else hw_.geometry_changed();
+}
+
 void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32_t mask) {
     auto& hw = hw_;
     const auto now = hw.arm9_time();
@@ -112,13 +124,7 @@ void Bus9::io_write_word(std::uint32_t address, std::uint32_t value, std::uint32
     if (offset != 0x004 && offset < 0x070) return hw.engine_a.write(offset, value, mask);
     if (offset >= 0x100 && offset < 0x110) return hw.timers9.write(offset - 0x100, value, mask, now);
     if (offset >= 0x320 && offset < 0x3c0) return hw.render_registers.write(offset - 0x320, value, mask);
-    if (offset >= 0x400 && offset < 0x6a4) {
-        // Le CPU attend qu'une place se libère dans le FIFO plein (2 cycles de
-        // l'ARM9 par cycle système).
-        const auto resume = hw.geometry.write(offset - 0x400, value, mask, now);
-        hw.arm9_cycles += (resume - now) * 2;
-        return hw.geometry_changed();
-    }
+    if (offset >= 0x400 && offset < 0x6a4) return write_geometry(offset - 0x400, value, mask);
     if (offset >= 0x0b0 && offset < 0x0e0) {
         const auto index = (offset - 0x0b0) / 12;
         const auto was_enabled = hw.dma9[index].enabled();

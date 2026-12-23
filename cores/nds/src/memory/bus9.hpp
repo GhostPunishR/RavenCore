@@ -134,6 +134,10 @@ private:
         Cycles half{};
     };
 
+    // GXFIFO et les ports des commandes : la cible habituelle de la DMA de géométrie.
+    static constexpr std::uint32_t geometry_ports = 0x0400'0400U;
+    static constexpr std::uint32_t geometry_ports_size = 0x200;
+
     static constexpr bool in_main_ram(std::uint32_t address) noexcept { return (address >> 24U) == 0x02U; }
 
     std::uint8_t* locate(std::uint32_t address, bool write, bool code, Region& region) noexcept;
@@ -225,6 +229,10 @@ private:
     template <unsigned Width>
     void dma_write(std::uint32_t address, std::uint32_t value) {
         if (in_main_ram(address)) return write_main_ram<Width>(address, value);
+        if (Width == 4 && address - geometry_ports < geometry_ports_size) {
+            charge_data(Region::io, address, Width, true);
+            return write_geometry(address - geometry_ports, value, 0xffff'ffffU);
+        }
         dma_ = true;
         write_elsewhere(address, value, Width);
         dma_ = false;
@@ -235,6 +243,7 @@ private:
     std::uint32_t io_word(std::uint32_t address);
     void io_write(std::uint32_t address, std::uint32_t value, unsigned width);
     void io_write_word(std::uint32_t address, std::uint32_t value, std::uint32_t mask);
+    void write_geometry(std::uint32_t offset, std::uint32_t value, std::uint32_t mask);
 
     Hardware& hw_;
     std::vector<std::uint8_t> bios_;
