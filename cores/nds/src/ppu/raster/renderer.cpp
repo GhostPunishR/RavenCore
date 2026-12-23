@@ -58,6 +58,7 @@ void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) n
 }
 
 void Renderer::begin(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram) {
+    ++image_;
     ram_ = &ram;
     frame_.emplace(Frame{vram, registers, display_control});
     drawn_ = 0;
@@ -68,7 +69,7 @@ void Renderer::begin(const geometry::PolygonRam& ram, std::uint32_t display_cont
     translucents_.clear();
     for (const auto& polygon : ram.polygons) {
         const auto [top, bottom] = rows(ram, polygon);
-        const Entry entry{&polygon, std::clamp(top, 0, static_cast<int>(height) - 1), std::clamp(bottom, 0, static_cast<int>(height) - 1), std::nullopt};
+        const Entry entry{&polygon, std::clamp(top, 0, static_cast<int>(height) - 1), std::clamp(bottom, 0, static_cast<int>(height) - 1)};
         if (translucent(polygon, textures)) translucents_.push_back({{top, bottom}, entry});
         else order_.push_back(entry);
     }
@@ -78,16 +79,31 @@ void Renderer::begin(const geometry::PolygonRam& ram, std::uint32_t display_cont
 }
 
 unsigned Renderer::advance(unsigned end) {
-    const auto& frame = *frame_;
     end = std::min(end, height);
     if (end > drawn_) {
-        clear(frame, drawn_, end);
-        for (auto& entry : order_)
-            if (entry.bottom >= static_cast<int>(drawn_) && entry.top < static_cast<int>(end)) draw(entry, frame, drawn_, end);
+        trace(tracer_, drawn_, end);
         drawn_ = end;
     }
+    return finish(drawn_);
+}
+
+void Renderer::trace(Tracer& tracer, unsigned row_begin, unsigned row_end) {
+    if (tracer.image_ != image_) {
+        tracer.rows_.assign(order_.size(), std::nullopt);
+        tracer.image_ = image_;
+    }
+    clear(*frame_, row_begin, row_end);
+    for (std::size_t index = 0; index < order_.size(); ++index) {
+        const auto& entry = order_[index];
+        if (entry.bottom >= static_cast<int>(row_begin) && entry.top < static_cast<int>(row_end))
+            draw(entry, tracer, tracer.rows_[index], row_begin, row_end);
+    }
+}
+
+unsigned Renderer::finish(unsigned traced) {
+    const auto& frame = *frame_;
     // Les contours d'une ligne lisent la suivante : elle attend que celle-ci soit tracée.
-    const auto ready = drawn_ == height ? height : std::max(drawn_, 1U) - 1U;
+    const auto ready = traced == height ? height : std::max(traced, 1U) - 1U;
     if (ready > finished_) {
         const auto anti_aliasing = (frame.display_control & 0x10U) != 0;
         if ((frame.display_control & 0x20U) != 0)
@@ -99,13 +115,13 @@ unsigned Renderer::advance(unsigned end) {
     return finished_;
 }
 
-void Renderer::draw(Entry& entry, const Frame& frame, unsigned row_begin, unsigned row_end) {
+void Renderer::draw(const Entry& entry, Tracer& tracer, std::optional<OutlineRows>& rows, unsigned row_begin, unsigned row_end) {
     const RenderTarget target{pixels_, stencil_, translucent_ids_, covered_};
-    PolygonPainter painter{frame, *entry.polygon, target, texels_};
+    PolygonPainter painter{*frame_, *entry.polygon, target, tracer.texels_};
     const PolygonOutline outline{*ram_, *entry.polygon, painter.full_size()};
-    if (!entry.rows) entry.rows = outline.rows();
+    if (!rows) rows = outline.rows();
     const RasterMode mode{(ram_->swap_parameters & 2U) != 0, painter.covering()};
-    each_row(outline, *entry.rows, mode, static_cast<int>(row_begin), static_cast<int>(row_end), points_,
+    each_row(outline, *rows, mode, static_cast<int>(row_begin), static_cast<int>(row_end), tracer.points_,
              [&](SpanPoints& points) { painter.paint(points); });
 }
 

@@ -100,15 +100,15 @@ public:
     // puis les reprend : leurs adresses restent celles que l'hôte connaît.
     // `previous`, qui garde les anciens tampons de celle-ci, ne sert plus.
     void take_memory_of(Machine& previous) noexcept;
-    // Les deux écrans de la dernière image, en ARGB8888 : 256 × 192 en haut,
-    // puis 256 × 192 en bas.
     // Dessin sur des fils à part, la 3D (render_thread.hpp) et les lignes 2D
     // (line_thread.hpp), ou sur celui de l'appelant : l'image est la même.
     void set_threaded(bool threaded) {
         hw.line_thread.set_threaded(threaded);
         hw.render_thread.set_threaded(threaded);
     }
-    // Attend les lignes confiées à leur fil : entre deux run_frame, il n'y en a plus.
+    // Les deux écrans de la dernière image, en ARGB8888 : 256 × 192 en haut,
+    // puis 256 × 192 en bas. Attend les lignes confiées à leur fil : entre deux
+    // run_frame, il n'y en a plus.
     [[nodiscard]] const std::vector<std::uint32_t>& frame() {
         hw.line_thread.finish();
         return hw.frame;

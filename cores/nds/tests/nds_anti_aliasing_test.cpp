@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 
+#include <array>
 #include <cstdint>
 #include <map>
 
@@ -153,14 +154,26 @@ void band_test() {
     Renderer bands;
     bands.begin(scene.ram, edges | anti_aliasing, scene.registers, scene.vram);
     for (unsigned end = 8; end <= Renderer::height; end += 8) bands.advance(end);
-    auto same = true;
-    for (unsigned row = 0; row < Renderer::height; ++row)
-        for (unsigned x = 0; x < Renderer::width; ++x) {
-            const auto& a = scene.at(x, row);
-            const auto& b = bands.pixel(x, row);
-            same = same && a.color == b.color && a.alpha == b.alpha;
-        }
-    check(same, "par bandes : les mêmes points qu'un rendu d'un bloc");
+    const auto same = [&](const Renderer& other) {
+        for (unsigned row = 0; row < Renderer::height; ++row)
+            for (unsigned x = 0; x < Renderer::width; ++x) {
+                const auto& a = scene.at(x, row);
+                const auto& b = other.pixel(x, row);
+                if (a.color != b.color || a.alpha != b.alpha) return false;
+            }
+        return true;
+    };
+    check(same(bands), "par bandes : les mêmes points qu'un rendu d'un bloc");
+    // Tracées de bas en haut par deux Tracer, puis finies dans l'ordre ; deux
+    // fois, car les Tracer resservent d'une image à l'autre.
+    Renderer shared;
+    std::array<Renderer::Tracer, 2> tracers;
+    for (unsigned image = 0; image < 2; ++image) {
+        shared.begin(scene.ram, edges | anti_aliasing, scene.registers, scene.vram);
+        for (unsigned band = Renderer::height / 8; band-- > 0;) shared.trace(tracers[band % 2], band * 8, band * 8 + 8);
+        for (unsigned end = 8; end < Renderer::height; end += 8) check(shared.finish(end) == end - 1, "la dernière ligne tracée attend la suivante");
+        check(shared.finish(Renderer::height) == Renderer::height && same(shared), "bandes tracées dans le désordre : les mêmes points");
+    }
 }
 
 } // namespace

@@ -58,7 +58,7 @@ void declare() {
          {{"auto", "Automatique"}, {"fr", "Français"}, {"en", "Anglais"}, {"de", "Allemand"}, {"it", "Italien"},
           {"es", "Espagnol"}, {"ja", "Japonais"}}},
         {"ravenemu_nds_render_thread", "Image sur d'autres fils",
-         "Trace la 3D et les lignes 2D sur deux autres cœurs du processeur pendant que la console avance : plus "
+         "Trace la 3D et les lignes 2D sur d'autres cœurs du processeur pendant que la console avance : plus "
          "rapide, et la même image. Désactivé : tout sur un seul fil. Appliqué en jeu.",
          "video",
          {{"enabled", "Activé"}, {"disabled", "Désactivé"}}},

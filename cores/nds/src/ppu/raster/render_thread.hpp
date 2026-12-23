@@ -15,8 +15,10 @@
 #include <thread>
 #include <tuple>
 
-// Rendu 3D sur un fil à part : lancé à la ligne 214 (Machine::render_3d_line),
-// il trace l'image par bandes de lignes pendant que les CPU avancent. La
+// Rendu 3D sur des fils à part : lancés à la ligne 214 (Machine::render_3d_line),
+// ils tracent l'image par bandes de lignes pendant que les CPU avancent, deux
+// bandes à la fois si l'appareil a au moins quatre cœurs, et l'un d'eux finit
+// les lignes dans l'ordre. La
 // machine attend chaque ligne au moment de l'afficher (wait_line), et tout le
 // rendu (finish) avant ce qui change ce qu'il lit :
 // - SWAP_BUFFERS au V-Blank, qui remplace la RAM de rendu ;
@@ -28,7 +30,7 @@
 // d'un rendu fait d'un bloc à la ligne 214.
 // Un rendu dont rien n'a changé depuis le précédent (même jeu de polygones,
 // mêmes registres, même VRAM) n'est pas refait : l'image est déjà là.
-// Sans fil (set_threaded(false), ou fil impossible à créer), le rendu se fait
+// Sans fil (set_threaded(false), ou aucun fil possible), le rendu se fait
 // d'un bloc, sur-le-champ.
 namespace ravenemu::nds {
 
@@ -80,29 +82,46 @@ private:
         bool operator==(const Source&) const = default;
     };
 
+    static constexpr unsigned bands = Renderer::height / band_rows;
+    static_assert(bands * band_rows == Renderer::height);
+
+    struct Worker {
+        Renderer::Tracer tracer;
+        std::thread thread;
+    };
+
     void wait(unsigned rows);
+    void create_workers();
     void stop();
-    void run();
-    void publish(unsigned rows);
+    void run(Renderer::Tracer& tracer);
+    template <typename Work>
+    void unlocked(std::unique_lock<std::mutex>& lock, Work work);
+    void finish_bands(std::unique_lock<std::mutex>& lock);
 
     Renderer& renderer_;
     bool threaded_{true};
     std::optional<Source> source_;  // de l'image rendue, ou en cours de rendu
     std::uint64_t image_{};
     bool busy_{};  // un rendu lancé, pas encore attendu en entier ; lu par ce fil-ci seul
-    // Partagé avec le fil du rendu, sous `mutex_` ; `ready_` se lit aussi sans.
+    // Partagé avec les fils du rendu, sous `mutex_` ; `ready_` se lit aussi sans.
     std::mutex mutex_;
-    std::condition_variable wake_;  // rendu demandé, ou arrêt
+    std::condition_variable wake_;  // rendu demandé, bandes à tracer, ou arrêt
     std::condition_variable done_;  // lignes livrées, ou rendu fini
     std::atomic<unsigned> ready_{Renderer::height};  // lignes finies de l'image en cours
-    bool pending_{};
+    bool pending_{};      // un rendu demandé, pas encore fini
+    bool to_begin_{};     // il attend Renderer::begin
+    unsigned next_band_{bands};  // prochaine bande à tracer
+    std::array<bool, bands> traced_{};
+    unsigned finished_{};  // bandes finies, dans l'ordre
+    bool finishing_{};     // un fil finit des lignes
+    unsigned active_{};    // fils au travail, hors du verrou
     bool stopping_{};
     const geometry::PolygonRam* ram_{};
     const Vram* vram_{};
     std::uint32_t display_control_{};
     RenderRegisters registers_;
     std::exception_ptr error_;
-    std::thread worker_;  // créé au premier rendu
+    std::array<Worker, 2> workers_;  // créés au premier rendu
 };
 
 } // namespace ravenemu::nds

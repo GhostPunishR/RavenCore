@@ -70,9 +70,10 @@
 // chaque point vient du plan arrière (CLEAR_COLOR bit 15, ou bit 15 du bitmap
 // de profondeur), puis de POLYGON_ATTR bit 15, remplacé par un point opaque,
 // et en ET logique pour un point translucide.
-// Le rendu se fait d'un bloc (render) ou par bandes de lignes (begin, puis
-// advance), aux mêmes points : chaque point reçoit les mêmes fragments, dans
-// le même ordre des polygones.
+// Le rendu se fait d'un bloc (render), par bandes de lignes (begin, puis
+// advance), ou par bandes tracées en même temps par plusieurs fils (begin, puis
+// trace et finish), aux mêmes points : chaque point reçoit les mêmes fragments,
+// dans le même ordre des polygones.
 namespace ravenemu::nds {
 
 class Renderer {
@@ -99,6 +100,23 @@ public:
     // nombre de lignes finies, contours et brouillard compris : une de moins
     // que les lignes tracées tant que la suivante ne l'est pas.
     unsigned advance(unsigned end);
+
+    // Tampons de travail d'un fil qui trace, réutilisés d'une image à l'autre.
+    class Tracer {
+        friend class Renderer;
+        std::uint64_t image_{};                         // celle de `rows_`
+        std::vector<std::optional<OutlineRows>> rows_;  // lignes couvertes par chaque polygone, cherchées à sa première bande
+        SpanPoints points_;
+        TextureRow texels_;
+    };
+    // Trace les lignes [row_begin, row_end[, sans contours ni brouillard. Des
+    // bandes distinctes se tracent dans n'importe quel ordre, et en même temps
+    // avec chacune son Tracer.
+    void trace(Tracer& tracer, unsigned row_begin, unsigned row_end);
+    // Finit ce qui peut l'être quand les lignes jusqu'à `traced` exclue sont
+    // tracées, et rend le nombre de lignes finies, comme `advance` ; un seul
+    // fil à la fois.
+    unsigned finish(unsigned traced);
     // Ligne en BGR555 ; `transparent` là où l'alpha est nul.
     void line(unsigned row, std::span<std::uint16_t, width> out) const noexcept;
     // Ligne en BGR555 et alpha de ses points (0 à 31).
@@ -108,17 +126,15 @@ public:
 private:
     using Frame = RenderFrame;
 
-    // Un polygone dans l'ordre du tracé, ses lignes à l'écran, et celles qu'il
-    // couvre, cherchées à sa première bande.
+    // Un polygone dans l'ordre du tracé, et ses lignes à l'écran.
     struct Entry {
         const geometry::Polygon* polygon;
         int top;
         int bottom;
-        std::optional<OutlineRows> rows;
     };
 
     void clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept;
-    void draw(Entry& entry, const Frame& frame, unsigned row_begin, unsigned row_end);
+    void draw(const Entry& entry, Tracer& tracer, std::optional<OutlineRows>& rows, unsigned row_begin, unsigned row_end);
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
@@ -129,9 +145,7 @@ private:
     // Anticrénelage, hors état instantané : alloué une fois, au premier rendu
     // qui l'active, pour ne pas alourdir le rendu des jeux qui s'en passent.
     std::vector<CoveredPixel> covered_;
-    // Tampons du tracé d'une ligne, réutilisés ; hors état instantané.
-    SpanPoints points_;
-    TextureRow texels_;
+    Tracer tracer_;  // du rendu sans fils ; hors état instantané
     // Image en cours, hors état instantané : RAM de rendu, ce que lit le
     // rendu, ordre du tracé (opaques dans l'ordre de la RAM, puis
     // translucides triés), lignes tracées et finies.
@@ -139,6 +153,7 @@ private:
     std::optional<Frame> frame_;
     std::vector<Entry> order_;
     std::vector<std::pair<std::pair<int, int>, Entry>> translucents_;
+    std::uint64_t image_{};  // rendus commencés
     unsigned drawn_{};
     unsigned finished_{};
 };
