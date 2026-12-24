@@ -42,15 +42,18 @@ public:
     void schedule(Event event, Cycles at) noexcept {
         const auto previous = std::exchange(times_[index(event)], at);
         if (at <= next_) next_ = at;
-        else if (previous == next_) refresh();  // c'était peut-être la plus proche
+        else if (previous == next_) stale_ = true;  // c'était peut-être la plus proche
     }
     void cancel(Event event) noexcept { schedule(event, never); }
     [[nodiscard]] Cycles time_of(Event event) const noexcept { return times_[index(event)]; }
-    [[nodiscard]] Cycles next() const noexcept { return next_; }
+    [[nodiscard]] Cycles next() noexcept {
+        if (stale_) refresh();
+        return next_;
+    }
 
     // Retire et rend l'événement échu le plus ancien, s'il y en a un.
     [[nodiscard]] std::optional<Event> take_due(Cycles now) noexcept {
-        if (next_ > now) return std::nullopt;
+        if (next() > now) return std::nullopt;
         const auto event = static_cast<Event>(std::min_element(times_.begin(), times_.end()) - times_.begin());
         cancel(event);
         return event;
@@ -58,13 +61,19 @@ public:
 
 private:
     static constexpr std::size_t index(Event event) noexcept { return static_cast<std::size_t>(event); }
-    void refresh() noexcept { next_ = *std::min_element(times_.begin(), times_.end()); }
+    void refresh() noexcept {
+        next_ = *std::min_element(times_.begin(), times_.end());
+        stale_ = false;
+    }
     std::array<Cycles, static_cast<std::size_t>(Event::count)> times_ = [] {
         std::array<Cycles, static_cast<std::size_t>(Event::count)> times{};
         times.fill(never);
         return times;
     }();
-    Cycles next_{never};  // la plus proche des dates, lue à chaque tranche ; hors état
+    // Hors état : la plus proche des dates, lue à chaque tranche, et cherchée
+    // seulement alors quand la précédente a été repoussée.
+    Cycles next_{never};
+    bool stale_{};
 };
 
 } // namespace ravenemu::nds

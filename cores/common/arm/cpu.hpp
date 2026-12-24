@@ -86,6 +86,7 @@ struct CoprocessorAccess {
 // `refill` compte le rechargement du pipeline après un saut ou une exception :
 // les deux lectures de code (N puis S) à la cible, que GBATEK ajoute à la
 // lecture de l'instruction elle-même (B : 2S + 1N).
+// `end_slice` arrête `Cpu::run` après l'instruction en cours.
 template <typename B>
 concept Bus = requires(B& bus, std::uint32_t address, std::uint32_t value, int cycles, CoprocessorAccess access,
                        bool thumb) {
@@ -102,6 +103,7 @@ concept Bus = requires(B& bus, std::uint32_t address, std::uint32_t value, int c
     { bus.coprocessor_write(access, value) } -> std::same_as<bool>;
     { bus.software_interrupt(value, thumb) } -> std::same_as<bool>;
     bus.refill(address, thumb);
+    bus.end_slice();
 };
 
 template <Architecture Arch, Bus BusType>
@@ -133,41 +135,22 @@ public:
     // Exécute une instruction, ou entre dans le gestionnaire d'IRQ si la ligne
     // est levée et les IRQ permises.
     void step() {
-        run([] { return false; }, [this] { return irq_line_; });
+        run(irq_line_, [] { return false; });
     }
 
-    // Exécute des instructions tant que `running()`, au moins une ; `line()`
-    // donne la ligne IRQ, relue avant chacune.
-    template <typename Running, typename Line>
-    void run(Running running, Line line) {
-        auto& bus = bus_;
-        do {
-            const auto address = branch_target_;
-            const auto asserted = line();
-            irq_line_ = asserted;
-            if (asserted && !regs.irq_disabled) {
-                enter_exception(mode::irq, 0x18, address + 4, false);
-                bus.refill(branch_target_, false);
-                continue;
-            }
-            current_ = address;
-            branched_ = false;
-            // L'adresse de la suivante est posée d'avance : seul un saut la change.
-            if (regs.thumb) {
-                branch_target_ = address + 2;
-                regs.r[15] = address + 4;
-                const auto opcode = static_cast<std::uint32_t>(bus.code16(address)) & 0xffffU;
-                thumb_handlers[opcode >> 6U](*this, opcode);
-            } else {
-                branch_target_ = address + 4;
-                regs.r[15] = address + 8;
-                const auto opcode = static_cast<std::uint32_t>(bus.code32(address));
-                const auto code = opcode >> 28U;
-                if (code == 14U || condition(code)) arm_handlers[((opcode >> 16U) & 0xff0U) | ((opcode >> 4U) & 15U)](*this, opcode);
-                else if (code == 15U) execute_unconditional(opcode);
-            }
-            if (branched_) bus.refill(branch_target_, regs.thumb);
-        } while (running());
+    // Exécute des instructions tant que `running()`, au moins une. La ligne IRQ
+    // `line` ne se lit qu'ici : quand elle change en route, ou quand les IRQ
+    // redeviennent permises (`end_slice`), `running()` doit rendre false, et
+    // l'appelant relance.
+    template <typename Running>
+    void run(bool line, Running running) {
+        irq_line_ = line;
+        if (line && !regs.irq_disabled) {
+            enter_exception(mode::irq, 0x18, branch_target_ + 4, false);
+            bus_.refill(branch_target_, false);
+            if (!running()) return;
+        }
+        while (regs.thumb ? run_state<true>(running) : run_state<false>(running)) {}
     }
 
     // Ligne IRQ du processeur, tenue par le contrôleur d'interruptions.
@@ -204,6 +187,35 @@ private:
     static const std::array<Handler, 4096> arm_handlers;    // par les bits 27-20 et 7-4 (arm_decoder.hpp)
     static const std::array<Handler, 1024> thumb_handlers;  // par les bits 15-6 (thumb_decoder.hpp)
 
+    // Instructions d'un même état, ARM ou Thumb, dont seul un saut fait sortir :
+    // rend true s'il faut continuer dans l'autre.
+    template <bool Thumb, typename Running>
+    bool run_state(Running& running) {
+        auto& bus = bus_;
+        do {
+            const auto address = branch_target_;
+            current_ = address;
+            branched_ = false;
+            // L'adresse de la suivante est posée d'avance : seul un saut la change.
+            branch_target_ = address + (Thumb ? 2U : 4U);
+            regs.r[15] = address + (Thumb ? 4U : 8U);
+            if constexpr (Thumb) {
+                const auto opcode = static_cast<std::uint32_t>(bus.code16(address)) & 0xffffU;
+                thumb_handlers[opcode >> 6U](*this, opcode);
+            } else {
+                const auto opcode = static_cast<std::uint32_t>(bus.code32(address));
+                const auto code = opcode >> 28U;
+                if (code == 14U || condition(code)) arm_handlers[((opcode >> 16U) & 0xff0U) | ((opcode >> 4U) & 15U)](*this, opcode);
+                else if (code == 15U) execute_unconditional(opcode);
+            }
+            if (branched_) {
+                bus.refill(branch_target_, regs.thumb);
+                if (regs.thumb != Thumb) return running();
+            }
+        } while (running());
+        return false;
+    }
+
     // Condition lue dans une table plutôt que par un aiguillage : sans saut.
     [[nodiscard]] bool condition(std::uint32_t code) const noexcept {
         const auto flags = (regs.n ? 8U : 0U) | (regs.z ? 4U : 0U) | (regs.c ? 2U : 0U) | (regs.v ? 1U : 0U);
@@ -232,6 +244,13 @@ private:
     void set_nz(std::uint32_t value) noexcept {
         regs.n = (value >> 31U) != 0;
         regs.z = value == 0;
+    }
+
+    // CPSR écrit par MSR ou rétabli du SPSR : une IRQ en attente peut devenir
+    // permise, et part alors avant l'instruction suivante.
+    void write_cpsr(std::uint32_t value, std::uint32_t mask) noexcept {
+        regs.set_cpsr(value, mask);
+        if (irq_line_ && !regs.irq_disabled) bus_.end_slice();
     }
 
     void enter_exception(std::uint32_t next_mode, std::uint32_t offset, std::uint32_t return_address,

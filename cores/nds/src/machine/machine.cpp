@@ -9,6 +9,8 @@ namespace ravenemu::nds {
 Machine::Machine(std::vector<std::uint8_t> rom) : Machine(std::make_shared<const std::vector<std::uint8_t>>(std::move(rom))) {}
 
 Machine::Machine(SharedRom rom, const UserSettings& settings) : header(parse_header(*rom)) {
+    hw.irq9.interrupt_slice(hw.arm9_limit);
+    hw.irq7.interrupt_slice(hw.arm7_limit);
     hw.card.insert(std::move(rom), cartridge_chip_id(header));
     bus9.swi = {[](void* bios, std::uint32_t comment, bool thumb) {
                     return static_cast<Bios<Arm9, Bus9, true>*>(bios)->call(comment, thumb);
@@ -117,7 +119,7 @@ void Machine::run_arm9(Cycles end) {
             hw.arm9_halted = false;
         }
         hw.arm9_limit = limit;
-        arm9.run([this] { return hw.arm9_cycles < hw.arm9_limit; }, [this] { return hw.irq9.line(); });
+        arm9.run(hw.irq9.line(), [this] { return hw.arm9_cycles < hw.arm9_limit; });
         if (bus9.cp15_changed) sync_cp15();
     }
 }
@@ -136,7 +138,7 @@ void Machine::run_arm7(Cycles end) {
             hw.asleep = false;
         }
         hw.arm7_limit = end;
-        arm7.run([this] { return hw.arm7_cycles < hw.arm7_limit; }, [this] { return hw.irq7.line(); });
+        arm7.run(hw.irq7.line(), [this] { return hw.arm7_cycles < hw.arm7_limit; });
     }
 }
 

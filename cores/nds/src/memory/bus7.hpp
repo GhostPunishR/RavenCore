@@ -47,6 +47,7 @@ public:
         if (window_.offset(address) >= window_.size) return refill_elsewhere(address, thumb);
         charge_refill(window_.region, window_.costs, address, thumb ? 2U : 4U);
     }
+    void end_slice() noexcept { hw_.arm7_limit = 0; }
     // Referme le bloc de code : la carte mémoire a pu changer.
     void close_code() noexcept { window_.close(); }
 

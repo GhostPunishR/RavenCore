@@ -133,7 +133,7 @@ struct Hardware {
     bool arm9_halted{};
     bool arm7_halted{};
     // Où s'arrête la tranche en cours de chaque CPU ; à 0, elle s'interrompt
-    // après l'instruction en cours (Halt, CP15). Hors état.
+    // après l'instruction en cours (Halt, CP15, ligne d'IRQ). Hors état.
     Cycles arm9_limit{};
     Cycles arm7_limit{};
     // WRAMCNT écrit par l'ARM9 : la carte de l'ARM7 a changé. Hors état.

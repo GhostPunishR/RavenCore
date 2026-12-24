@@ -2,6 +2,8 @@
 
 #include "machine/scheduler.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 // Racine carrée matérielle de l'ARM9, à 0x040002B0 : partie entière, sur 32
@@ -9,21 +11,13 @@
 // (GBATEK, « DS Maths »).
 namespace ravenemu::nds {
 
-// Racine entière exacte, bit à bit.
-constexpr std::uint32_t integer_square_root(std::uint64_t value) noexcept {
-    std::uint64_t result = 0;
-    std::uint64_t bit = 1ULL << 62U;
-    while (bit > value) bit >>= 2U;
-    while (bit != 0) {
-        if (value >= result + bit) {
-            value -= result + bit;
-            result = (result >> 1U) + bit;
-        } else {
-            result >>= 1U;
-        }
-        bit >>= 2U;
-    }
-    return static_cast<std::uint32_t>(result);
+// Racine entière exacte : celle du processeur, à 53 bits de précision, puis
+// corrigée d'une unité au plus.
+inline std::uint32_t integer_square_root(std::uint64_t value) noexcept {
+    auto root = std::min<std::uint64_t>(static_cast<std::uint64_t>(std::sqrt(static_cast<double>(value))), 0xffff'ffffU);
+    if (root * root > value) --root;
+    else if (root < 0xffff'ffffU && (root + 1) * (root + 1) <= value) ++root;
+    return static_cast<std::uint32_t>(root);
 }
 
 class SquareRoot {
