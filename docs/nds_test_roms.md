@@ -37,7 +37,7 @@ Deux pages affichent des valeurs sans les juger :
 
 ## polyrastertest
 
-Le test dessine 100 scènes et compare chaque image à une capture faite sur une console. En local, un banc d'essai rejoue ces scènes dans le moteur 3D de RavenNDS par les ports de géométrie (GBATEK), capture la 3D seule, puis compare point par point. RavenCore n'en reprend ni le code ni les données : la règle de `ppu/raster/rasterizer.hpp` vient des captures seules.
+Le test dessine 100 scènes et compare chaque image à une capture faite sur une console (une New 3DS XL en mode DS, d'après l'auteur, qui ne connaît pas de différence avec une DS). En local, un banc d'essai rejoue ces scènes dans le moteur 3D de RavenNDS par les ports de géométrie (GBATEK), capture la 3D seule, puis compare point par point. RavenCore n'en reprend ni le code ni les données : la règle de `ppu/raster/rasterizer.hpp` vient des captures seules.
 
 | | Avant | Après |
 | --- | --- | --- |
