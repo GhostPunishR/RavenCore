@@ -36,6 +36,13 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **2D NDS : la 3D translucide se mélange au décor sans être désignée** (`ppu/compositor.cpp`). RavenCore attendait que BLDCNT désigne BG0 en première cible. Or Pokémon SoulSilver règle BLDCNT à `3F40h` en combat, sans première cible, et compte sur ce mélange : le halo de la montée de niveau sortait en disque bleu opaque, les étincelles des attaques et les herbes d'entrée en combat ne s'estompaient pas. Un point 3D d'alpha 1 à 30 se mélange maintenant dès qu'une seconde cible est dessous, dans tous les modes de BLDCNT.
+  - Il se mélange aussi là où une fenêtre interdit les effets : GBATEK cite cette règle sans en être sûr, et aucun relevé sur console ne la confirme ici.
+  - Un point opaque (alpha 31) le reste. En première cible, il prenait 1/16 de la couleur du dessous.
+  - En local, sur 14 parties et 6 200 images, 190 images changent, toutes pendant une attaque ou une entrée en combat.
+- **Son NDS : table du volume du BIOS** (`bios/sound_tables.hpp`, SWI 1Ch). RavenCore calcule cette table, et devinait où elle change de multiplicateur. Entre −24 et −18 dB, elle restait bloquée à 127 au lieu d'aller de 32 à 63 : ces notes sortaient jusqu'à 12 dB trop fort, les fins de notes remontaient et le mélange saturait plus souvent. Dans un combat de Pokémon SoulSilver, 45 % des réglages de volume tombaient dans cette zone.
+  - Les trois seuils (index 483, 603 et 663) sont ceux que le pilote de son du jeu écrit dans SOUNDxCNT, relevés à l'index près avec une table témoin.
+- Tests : `nds_raven_hardware`, mélange du calque 3D (modes, fenêtre, point opaque, sans seconde cible) et chaque entrée de la table du volume.
 - **3D NDS : les lignes suivent les pentes de la console** (`ppu/raster/edge_slope.hpp`). Les segments sortaient environ deux fois trop épais, et les fils de fer en pointillés sur les pentes douces. GBATEK ne donne pas la règle : RavenCore la déduit de relevés publics faits sur une console ([docs/nds_test_roms.md](docs/nds_test_roms.md)), sans en reprendre ni le code ni les données.
   - Segments : sommet du bas exclu, un point par ligne de l'écran ou des paliers sans recouvrement, et rien hors de l'écran au lieu d'un point ramené au bord. Les 198 404 segments relevés sont identiques, contre 1 092 avant.
   - Fils de fer : chaque bord est d'un seul tenant.

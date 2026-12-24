@@ -17,8 +17,9 @@
 #include "check.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <array>
+#include <cmath>
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -494,8 +495,8 @@ void windows_and_effects_test() {
     check(line[20] == 0x3de0 && line[30] == 0x03e0, "objet mélangé à BG0 sous un BG1 transparent");
 }
 
-// Calque 3D en première cible (GBATEK, « Special Effects ») : EVA = alpha / 2,
-// EVB = 16 - alpha / 2, sans BLDALPHA.
+// Calque 3D devant une seconde cible (GBATEK, « Special Effects ») : EVA =
+// alpha / 2, EVB = 16 - alpha / 2, sans BLDALPHA ; un point opaque le reste.
 void three_d_blend_test() {
     Vram vram;
     Memory memory;
@@ -507,11 +508,11 @@ void three_d_blend_test() {
     layer.fill(0x8000);
     layer[0] = layer[1] = 0x001f;  // rouge
     alpha[0] = 16;                 // EVA 8, EVB 8
-    alpha[1] = 31;                 // EVA 15, EVB 1
+    alpha[1] = 31;                 // opaque
     engine.write(0x50, 0x2041U | (16U << 16U), all);  // transparence, BG0 sur le fond ; BLDALPHA 16 / 0
     std::array<std::uint16_t, 256> line{};
     engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
-    check(line[0] == 0x3c0f && line[1] == 0x041d && line[2] == 0x7c00, "point 3D mêlé au fond par son alpha, pas par BLDALPHA");
+    check(line[0] == 0x3c0f && line[1] == 0x001f && line[2] == 0x7c00, "point 3D mêlé au fond par son alpha, pas par BLDALPHA");
     // BG1, au-dessus du calque 3D, première cible : BLDALPHA, pas l'alpha 3D.
     store(&memory.palette[2], 0x03e0, 2);
     vram.set_control(0, 0x81);
@@ -526,9 +527,24 @@ void three_d_blend_test() {
     check(line[1] == 0x01ef, "calque 3D dessous : BLDALPHA pour le calque du dessus");
     engine.write(0x08, 0, 0xffff'ffffU);
     engine.write(0x00, 0x0001'0108U, all);
-    engine.write(0x50, 0x2040U, 0xffffU);  // BG0 n'est plus première cible
+    // Un point translucide se mélange sans être désigné, dans tous les modes et
+    // même où la fenêtre interdit les effets, si une seconde cible est dessous.
+    for (const std::uint32_t control : {0x2040U, 0x2000U, 0x2081U, 0x20c1U}) {
+        engine.write(0x50, control, 0xffffU);
+        engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+        check(line[0] == 0x3c0f, "point 3D translucide mélangé sans être première cible");
+    }
+    engine.write(0x50, 0x2040U, 0xffffU);
     engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
-    check(line[0] == 0x001f, "sans BG0 en première cible : pas de mélange");
+    check(line[1] == 0x001f && line[2] == 0x7c00, "point 3D opaque inchangé");
+    engine.write(0x00, 0x0001'2108U, all);  // WIN0 active, vide
+    engine.write(0x48, 0x01U << 16U, 0xffff'0000U);  // WINOUT : BG0, sans effets
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x3c0f, "point 3D translucide mélangé malgré la fenêtre");
+    engine.write(0x00, 0x0001'0108U, all);
+    engine.write(0x50, 0x0040U, 0xffffU);
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x001f, "sans seconde cible dessous : pas de mélange");
     engine.write(0x50, 0x00c1U, 0xffffU);  // assombrir BG0
     engine.write(0x54, 8, 0xffffU);
     engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
@@ -704,6 +720,14 @@ void spi_devices_test() {
               *std::max_element(sound_tables::volume_table.begin(), sound_tables::volume_table.end()) == 0x7f &&
               sound_tables::volume_table.size() == 0x2d4,
           "tables du son : bornes de GBATEK");
+    // Volume une fois divisé par le diviseur que le pilote des jeux associe à
+    // l'index : 0,1 dB par pas, à l'arrondi de la table près.
+    for (std::size_t index = 0; index < sound_tables::volume_table.size(); ++index) {
+        const auto divider = index < 483 ? 16.0 : (index < 603 ? 4.0 : (index < 663 ? 2.0 : 1.0));
+        const auto expected = std::pow(10.0, (static_cast<double>(index) - 723.0) / 200.0) * 127.0;
+        check(std::abs(sound_tables::volume_table[index] / divider - expected) <= 0.5 / divider + 1e-9,
+              "table du volume : 0,1 dB par pas, diviseur compris");
+    }
 }
 
 void extended_palettes_test() {

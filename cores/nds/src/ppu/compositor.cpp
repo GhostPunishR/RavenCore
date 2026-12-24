@@ -20,6 +20,8 @@ using Line = std::array<std::uint16_t, width>;
 constexpr std::uint16_t object_bit = 1U << 4U;
 constexpr std::uint16_t backdrop_bit = 1U << 5U;
 constexpr std::uint16_t effects_bit = 1U << 5U;
+// Alpha d'un point opaque du calque 3D.
+constexpr unsigned opaque_alpha = 31;
 
 // Masque de 16 bits, pour des boucles que le compilateur vectorise.
 constexpr std::uint16_t mask_of(bool condition) noexcept { return condition ? 0xffffU : 0U; }
@@ -146,7 +148,18 @@ void Engine2d::apply_effects(TopLayers& top, const Layers& layers, const ObjectL
                              const std::array<std::uint16_t, width>& allowed) const noexcept {
     const auto control = half(0x50);
     const auto mode = (control >> 6U) & 3U;
-    if (mode == 0 && objects == nullptr) return;
+    // Points translucides de la 3D, au-dessus : comme ceux d'un objet
+    // semi-transparent, ils se mélangent sans que BLDCNT désigne BG0 en première
+    // cible, et même où la fenêtre interdit les effets (GBATEK, « DS 3D Final 2D
+    // Output »).
+    Line translucent;
+    std::uint16_t any_translucent = 0;
+    if (layers.three_d)
+        for (unsigned x = 0; x < width; ++x) {
+            translucent[x] = mask_of(top.layer[x] == 1U) & mask_of(layers.alpha[x] < opaque_alpha);
+            any_translucent |= translucent[x];
+        }
+    if (mode == 0 && objects == nullptr && any_translucent == 0) return;
     const auto first_targets = static_cast<std::uint16_t>(control & 0x3fU);
     const auto second_targets = static_cast<std::uint16_t>((control >> 8U) & 0x3fU);
     // Première cible : calque choisi par BLDCNT, là où la fenêtre permet les effets.
@@ -155,8 +168,10 @@ void Engine2d::apply_effects(TopLayers& top, const Layers& layers, const ObjectL
         first[x] = mask_of((top.layer[x] & first_targets) != 0) & mask_of((allowed[x] & effects_bit) != 0);
     Line blended;
     blended.fill(0);
-    if (mode == 1 || objects != nullptr) {
+    if (mode == 1 || objects != nullptr || any_translucent != 0) {
         if (mode == 1) blended = first;
+        if (any_translucent != 0)
+            for (unsigned x = 0; x < width; ++x) blended[x] |= translucent[x];
         if (objects != nullptr)  // un objet semi-transparent se mélange dans tous les modes
             for (unsigned x = 0; x < width; ++x)
                 blended[x] = static_cast<std::uint16_t>(blended[x] | (mask_of(objects->semi_transparent[x]) & mask_of(top.layer[x] == object_bit) &
@@ -166,10 +181,10 @@ void Engine2d::apply_effects(TopLayers& top, const Layers& layers, const ObjectL
         Line evb;
         eva.fill(static_cast<std::uint16_t>(std::min<unsigned>(half(0x52) & 31U, 16U)));
         evb.fill(static_cast<std::uint16_t>(std::min<unsigned>((half(0x52) >> 8U) & 31U, 16U)));
-        if (layers.three_d) {  // calque 3D en première cible : EVA et EVB tirés de l'alpha du point
+        if (layers.three_d) {  // calque 3D devant : EVA et EVB tirés de l'alpha du point, l'opaque restant opaque
             for (unsigned x = 0; x < width; ++x) {
                 const auto three_d = mask_of(top.layer[x] == 1U);
-                const std::uint16_t weight = layers.alpha[x] / 2U;
+                const std::uint16_t weight = select(mask_of(layers.alpha[x] == opaque_alpha), 16U, layers.alpha[x] / 2U);
                 eva[x] = select(three_d, weight, eva[x]);
                 evb[x] = select(three_d, 16U - weight, evb[x]);
             }
