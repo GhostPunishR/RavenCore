@@ -30,20 +30,30 @@ public:
     Row<std::int32_t> s;  // texture, 4 bits de fraction
     Row<std::int32_t> t;
 
-    // Ligne `row` d'une forme pleine, dont au moins un point est à l'écran :
+    // Ligne `row` d'un polygone, dont au moins un point est à l'écran :
     // positions, profondeurs, bords et couvertures.
-    void place(const PolygonOutline& outline, const RowSpan& span, int row, bool edge_row, bool w_buffer, bool with_coverage) noexcept;
-    // Un seul point, au bord de tous côtés.
-    void place(const PolygonOutline& outline, const OutlineDot& dot, bool w_buffer, std::uint8_t dot_coverage) noexcept;
+    void place(const PolygonOutline& outline, const RowSpan& span, int row, bool w_buffer, bool with_coverage) noexcept;
     // Couleurs et texture des points d'indice [begin, end[.
     void interpolate(unsigned begin, unsigned end) noexcept;
 
 private:
-    void place_depth(bool w_buffer, unsigned w_shift) noexcept;
-    void cover(const PolygonOutline& outline, const RowSpan& span) noexcept;
+    // Points d'indice [begin, end[, à t entre deux bouts : d'un bord à l'autre
+    // de la ligne, ou le long d'un bord en pente douce.
+    struct Stretch {
+        unsigned begin{};
+        unsigned end{};
+        OutlinePoint from;
+        OutlinePoint to;
+    };
 
-    OutlinePoint left_;
-    OutlinePoint right_;
+    Stretch& add_stretch(unsigned begin, unsigned end, int from_x16, int to_x16) noexcept;
+    void place_depth(const Stretch& points, bool w_buffer, unsigned w_shift) noexcept;
+    void interpolate(const Stretch& points, unsigned begin, unsigned end) noexcept;
+    void cover(const PolygonOutline& outline, const RowSpan& span) noexcept;
+    void cover_edge(const PolygonOutline& outline, const Crossing& crossing, int first, int last, int inward) noexcept;
+
+    std::array<Stretch, 3> stretches_;
+    unsigned stretch_count_{};
     bool flat_{};
     // t de chaque point (0 à 65536), et inverse du diviseur commun à ses attributs.
     Row<double> position_;

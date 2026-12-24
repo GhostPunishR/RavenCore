@@ -16,14 +16,14 @@
 // GBATEK ne donne ni la couverture d'un bord, ni avec quoi il se mêle ; choix
 // de RavenCore :
 // - couverture d'un point par son polygone (0 à 31, rasterizer.hpp),
-//   partielle seulement au point où un bord croise le milieu de la ligne
-//   (s'il ne passe pas juste entre deux points), que trace aussi le polygone
-//   voisin de l'autre côté du bord : par bord, 31 × (1/2 + d), d étant la
-//   distance de son centre au bord, vers l'intérieur, divisée par |dx| + |dy|
-//   du bord ; les deux voisins se partagent ainsi le point, sans laisser voir
-//   ce qui est derrière eux. Par les bords gauche et droit de sa ligne, la
-//   somme des deux moins 31 ; 0 pour un polygone d'un point ; les segments
-//   (aire nulle) gardent tous leurs points ;
+//   partielle seulement aux points des bords, que trace aussi le polygone voisin
+//   de l'autre côté : par bord, 32 × (1/2 + d), 31 au plus, d étant la distance
+//   de son centre au bord, vers l'intérieur, à la verticale pour un bord en
+//   pente douce, à l'horizontale pour un autre ; les deux voisins se partagent
+//   ainsi le point. Une console confirme les points de couverture nulle, donc
+//   invisibles (docs/nds_test_roms.md). Par les bords gauche et droit de sa
+//   ligne, la somme des deux moins 31 ; 0 pour un polygone d'un point ; les
+//   segments gardent tous leurs points ;
 // - deux couches : chaque point garde, sous le point opaque du dessus, le
 //   plus proche des autres (polygone opaque ou plan arrière), même tracé
 //   après lui, pour qu'un bord se mêle à ce qui est vraiment derrière lui et

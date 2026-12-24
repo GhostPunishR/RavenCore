@@ -8,7 +8,7 @@ Six suites publiques du DS ont été lancées sur RavenNDS. Leurs ROMs ne sont n
 | arm7wrestler | Les mêmes sur l'ARM7 | Toutes les pages passent, sauf « ARM V5TE » |
 | rockwrestler (version du 2 avril 2023) | IPC (IPCSYNC, IPCFIFO et ses IRQ), division et racine carrée, WRAMCNT, VRAMCNT, TCM, codes de condition, instructions ARMv5 et passage ARM/Thumb | Les 23 tests passent ; les deux pages « Initial State » affichent des valeurs, sans verdict |
 | gbe-plus-nds-tests (version du 22 août 2020) | Sur l'ARM9 : DMA, bits de IF, division et racine carrée, accès non alignés et miroirs de la mémoire, décalages Thumb, timers | Les 48 tests à verdict passent ; deux pages affichent des valeurs, voir plus bas |
-| polyrastertest | Remplissage des polygones 3D, comparé à des captures d'une console | 5 tests sur 100 ; voir plus bas |
+| polyrastertest | Remplissage des polygones 3D, comparé à des captures d'une console | 69 captures identiques sur 70, sans capture pour 31 tests ; voir plus bas |
 | nds-interp (version du 3 juin 2021) | Tracé des lignes 3D, comparé à des relevés d'une console | Les 198 404 segments sont identiques ; voir plus bas |
 
 ## arm7wrestler : la page « ARM V5TE »
@@ -37,14 +37,21 @@ Deux pages affichent des valeurs sans les juger :
 
 ## polyrastertest
 
-Le test dessine 100 scènes et compare chaque image à une capture faite sur une console. En local, un banc d'essai rejoue ces scènes dans le moteur 3D de RavenNDS par les ports de géométrie (GBATEK), capture la 3D seule, puis compare ligne par ligne.
+Le test dessine 100 scènes et compare chaque image à une capture faite sur une console (une New 3DS XL en mode DS, d'après l'auteur, qui ne connaît pas de différence avec une DS). En local, un banc d'essai rejoue ces scènes dans le moteur 3D de RavenNDS par les ports de géométrie (GBATEK), capture la 3D seule, puis compare point par point. RavenCore n'en reprend ni le code ni les données : la règle de `ppu/raster/rasterizer.hpp` vient des captures seules.
 
-- **Mesures utilisables : tests 1 à 37.** Au-delà, le fichier des captures ne suit plus la liste des scènes : dès le test 38, le premier à relever les couleurs, ses données ne correspondent plus aux polygones dessinés. Ces 63 tests ne servent donc pas encore de référence.
-- **Corrigé : l'arrondi du Y des sommets.** GBATEK (« VIEWPORT ») donne `(y + w) × hauteur / 2w + Y1`, Y montant depuis le bas, sans dire comment arrondir. La console tronque dans le sens du balayage, de haut en bas ; RavenCore tronquait vers le bas de l'écran. Sur les tests 1 à 37, les points faux passent de 6 250 à 2 586, et les tests 2 et 5 réussissent.
-- **Corrigé : les lignes** (nds-interp, plus bas). Les tests 21 (fil de fer), 24 (segment) et 26 (triangle vu par la tranche) réussissent, et les quadrilatères repliés des tests 27 à 29 sont remplis au lieu d'être pris pour des lignes : les points faux passent de 2 586 à 1 243.
-- **Restant, absent de GBATEK** :
-  - les bords gauche et droit, inclus ou non selon leur pente : l'essentiel des 1 243 points faux ; la règle des pentes de nds-interp devrait s'y appliquer aussi ;
-  - le marquage des contours, l'anticrénelage, le découpage et les limites par ligne, que les tests 38 à 100 mesurent mais que ce banc ne peut pas encore lire.
+| | Avant | Après |
+| --- | --- | --- |
+| Captures identiques, sur 70 | 18 | 69 |
+| Points faux | 2 683 | 8 |
+| Couleurs fausses | 62 | 0 |
+
+- **Mesures utilisables : 70 captures.** Le fichier fourni ne suit pas la liste des scènes : il s'arrête à la 70e capture. Il couvre les tests 1 à 37, 60 à 82 et 92 à 100, plus une scène retirée de la liste. Les tests 38 à 59 (marquage des contours) et 83 à 91 (limites par ligne) n'ont pas de capture : ils ne vérifient rien ici.
+- **Arrondi du Y des sommets.** GBATEK (« VIEWPORT ») donne `(y + w) × hauteur / 2w + Y1`, Y montant depuis le bas, sans dire comment arrondir. La console tronque dans le sens du balayage, de haut en bas.
+- **Sens des sommets** : celui des trois premiers, avant l'arrondi à l'écran. Il décide du bord gauche et du bord droit, même si le polygone se croise ensuite.
+- **Bords** : ils suivent la règle des pentes de nds-interp, plus bas. En petite taille, un bord plus large que haut est compris s'il est au-dessus du polygone, exclu s'il est dessous, sauf sur la dernière ligne d'un bas plat ; un autre bord est compris à gauche, exclu à droite. Un bord droit vertical est toujours décalé d'un point vers la gauche, sauf si le bord gauche est vertical au même endroit.
+- **Bords croisés** : chacun prend la place de l'autre, par son point intérieur.
+- **Anticrénelage** : les captures ne relèvent que les points visibles. Les points de couverture nulle, donc invisibles, confirment la formule de `ppu/raster/anti_aliasing.hpp`, à 8 points près. La valeur des autres couvertures reste un choix de RavenCore.
+- **Restant : 8 points du test 71**, un quadrilatère croisé, forme que GBATEK interdit, dessiné avec l'anticrénelage.
 
 ## nds-interp
 

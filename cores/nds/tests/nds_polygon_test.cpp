@@ -21,9 +21,9 @@ constexpr std::uint32_t pack(double low, double high) {
     return (static_cast<std::uint32_t>(fixed(low)) & 0xffffU) | (static_cast<std::uint32_t>(fixed(high)) << 16U);
 }
 constexpr std::uint32_t port(unsigned command) { return command * 4U; }
-constexpr unsigned mtx_mode = 0x10, mtx_load_4x3 = 0x17, mtx_trans = 0x1c, color = 0x20, texcoord = 0x22, vtx_16 = 0x23, vtx_10 = 0x24, vtx_xy = 0x25,
-                   vtx_xz = 0x26, vtx_yz = 0x27, vtx_diff = 0x28, polygon_attr = 0x29, teximage_param = 0x2a, begin_vtxs = 0x40,
-                   swap_buffers = 0x50, viewport = 0x60, pos_test = 0x71;
+constexpr unsigned mtx_mode = 0x10, mtx_load_4x4 = 0x16, mtx_load_4x3 = 0x17, mtx_trans = 0x1c, color = 0x20, texcoord = 0x22, vtx_16 = 0x23,
+                   vtx_10 = 0x24, vtx_xy = 0x25, vtx_xz = 0x26, vtx_yz = 0x27, vtx_diff = 0x28, polygon_attr = 0x29, teximage_param = 0x2a,
+                   begin_vtxs = 0x40, swap_buffers = 0x50, viewport = 0x60, pos_test = 0x71;
 constexpr std::uint32_t both_faces = 0xc0U | (31U << 16U);
 
 struct Bench {
@@ -60,7 +60,7 @@ void triangle_test() {
     check(bench.ram().polygons.size() == 1 && bench.ram().vertices.size() == 3 && bench.engine.read(0x204, bench.now) == (1U | (3U << 16U)),
           "un triangle : 1 polygone, 3 sommets (RAM_COUNT)");
     const auto& polygon = bench.ram().polygons[0];
-    check(polygon.attributes == both_faces && polygon.count == 3 && !polygon.back_face, "attributs du BEGIN_VTXS, face avant");
+    check(polygon.attributes == both_faces && polygon.count == 3 && !polygon.clockwise, "attributs du BEGIN_VTXS, face avant");
     const auto& first = bench.vertex_of(0, 0);
     check(first.color == std::array<std::uint8_t, 3>{63, 3, 0} && first.s == 16 && first.t == 32,
           "COLOR : 5 bits étendus à 6 (31 → 63, 1 → 3, 0 → 0) ; TEXCOORD");
@@ -105,12 +105,43 @@ void culling_test() {
     bench.vertex(0, 0);
     bench.vertex(0, 0.5);
     bench.vertex(0.5, 0);
-    check(bench.ram().polygons.size() == 1 && bench.ram().polygons[0].back_face, "face arrière gardée par le bit 6, marquée");
+    check(bench.ram().polygons.size() == 1 && bench.ram().polygons[0].clockwise, "face arrière gardée par le bit 6, marquée");
     bench.begin(0, 31U << 16U);  // aucune face
     bench.vertex(0, 0);
     bench.vertex(0.5, 0.5);
     bench.vertex(0.5, 0.5);
     check(bench.ram().polygons.size() == 2, "segment (aire nulle) : toujours gardé, sans face");
+}
+
+// Le sens vient des trois premiers sommets, en 3D : ici alignés à l'écran, à
+// une unité près (1/32 de point) pour le deuxième.
+void winding_test() {
+    constexpr double unit = 1.0 / 4096;
+    // w de 1, puis de 2^30 : le déterminant dépasse alors 64 bits.
+    for (const auto w : {1U << 12U, 1U << 30U}) {
+        const auto quad = [&](std::uint32_t attributes, double x, double y) {
+            Bench bench;
+            bench.send(mtx_mode, {0});
+            bench.send(mtx_load_4x4, {w, 0, 0, 0, 0, w, 0, 0, 0, 0, w, 0, 0, 0, 0, w});
+            bench.begin(1, attributes);
+            bench.vertex(-0.5, 0.5);
+            bench.vertex(x, y);
+            bench.vertex(0.5, -0.5);
+            bench.vertex(0.5, 0.5);
+            return bench.ram().polygons;
+        };
+        check(quad(both_faces, unit, 0).at(0).clockwise && !quad(both_faces, -unit, 0).at(0).clockwise,
+              "sens des trois premiers sommets, avant l'arrondi à l'écran");
+        check(quad(0x80U | (31U << 16U), unit, 0).empty() && quad(0x80U | (31U << 16U), -unit, 0).size() == 1, "la face cachée suit le même sens");
+        check(!quad(both_faces, -0.5, 0.5).at(0).clockwise && quad(0x40U | (31U << 16U), -0.5, 0.5).empty(),
+              "deux premiers sommets confondus : le sens de l'aire à l'écran");
+    }
+    Bench largest;  // tout l'écran, avec le plus grand w
+    largest.send(mtx_mode, {0});
+    largest.send(mtx_load_4x4, {0x7fff'ffffU, 0, 0, 0, 0, 0x7fff'ffffU, 0, 0, 0, 0, 0x7fff'ffffU, 0, 0, 0, 0, 0x7fff'ffffU});
+    largest.begin(1, 0x80U | (31U << 16U));
+    for (const auto& [x, y] : {std::pair{-1.0, 1.0}, {-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}}) largest.vertex(x, y);
+    check(largest.ram().polygons.size() == 1 && !largest.ram().polygons[0].clockwise, "coordonnées de 32 bits : le même sens");
 }
 
 void strips_test() {
@@ -124,7 +155,7 @@ void strips_test() {
     Bench quads;
     quads.begin(3);
     for (const auto& [x, y] : {std::pair{-0.5, 0.5}, {-0.5, -0.5}, {0.0, 0.5}, {0.0, -0.5}, {0.5, 0.5}, {0.5, -0.5}}) quads.vertex(x, y);
-    check(quads.ram().polygons.size() == 2 && quads.ram().vertices.size() == 6 && !quads.ram().polygons[0].back_face,
+    check(quads.ram().polygons.size() == 2 && quads.ram().vertices.size() == 6 && !quads.ram().polygons[0].clockwise,
           "bande de quadrilatères : 2 quadrilatères, 6 sommets, de face");
     check(quads.vertex_of(0, 2).clip[0] == 0 && quads.vertex_of(0, 2).clip[1] == fixed(-0.5) && quads.vertex_of(1, 0).clip[0] == 0 &&
               quads.ram().polygons[1].vertices[0] == quads.ram().polygons[0].vertices[3],
@@ -341,6 +372,7 @@ int main() {
     triangle_test();
     vertex_formats_test();
     culling_test();
+    winding_test();
     strips_test();
     clipping_test();
     crossed_quad_test();

@@ -31,19 +31,20 @@ struct Vertex {
 
 // Un polygone : attributs (POLYGON_ATTR du BEGIN_VTXS), texture
 // (TEXIMAGE_PARAM, PLTT_BASE), sommets dans l'ordre du tracé (3 à 10 après
-// découpage), et face visible.
+// découpage), et leur sens à l'écran : celui des aiguilles d'une montre, ou
+// l'inverse.
 struct Polygon {
     // État instantané (state/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
-        archive(attributes, texture, palette, vertices, count, back_face);
+        archive(attributes, texture, palette, vertices, count, clockwise);
     }
     std::uint32_t attributes{};
     std::uint32_t texture{};
     std::uint32_t palette{};
     std::array<std::uint16_t, 10> vertices{};
     unsigned count{};
-    bool back_face{};
+    bool clockwise{};
 };
 
 struct PolygonRam {

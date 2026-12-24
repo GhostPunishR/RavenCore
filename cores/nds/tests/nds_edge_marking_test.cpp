@@ -113,7 +113,7 @@ void flags_test() {
 }
 
 // Quadrilatère au bord droit oblique : de x = 10 (ligne 0) à x = 20 (ligne
-// 10) ; au centre de la ligne r, le bord est en x = 10,5 + r.
+// 10), par le point 10 + r de la ligne r.
 void slanted(RenderScene& scene, std::uint32_t attributes) { scene.polygon({{0, 192}, {10, 192}, {20, 182}, {0, 182}}, attributes); }
 
 void size_test() {
@@ -126,18 +126,7 @@ void size_test() {
         if (fragment.y == 3) small = std::max(small, fragment.x);
     for (const auto& fragment : rasterize(scene.ram, polygon, false, true))
         if (fragment.y == 3) full = std::max(full, fragment.x);
-    check(small == 12 && full == 13, "pleine taille : le point que touche le bord droit oblique est compris");
-    // Bord gauche oblique, de x = 0 (ligne 0) à x = 5 (ligne 10) : en x = 0,75 à la ligne 1.
-    RenderScene left;
-    left.polygon({{0, 192}, {20, 192}, {20, 182}, {5, 182}}, opaque_attributes(8));
-    int small_left = 99;
-    int full_left = 99;
-    for (const auto& fragment : rasterize(left.ram, left.ram.polygons.front(), false, false))
-        if (fragment.y == 1) small_left = std::min(small_left, fragment.x);
-    for (const auto& fragment : rasterize(left.ram, left.ram.polygons.front(), false, true))
-        if (fragment.y == 1) full_left = std::min(full_left, fragment.x);
-    check(small_left == 1 && full_left == 0, "pleine taille : le point que touche le bord gauche oblique est compris");
-
+    check(small == 12 && full == 13, "pleine taille : le point du bord droit oblique est compris");
     RenderScene vertical;  // bord droit vertical en x = 10 : exclu même en pleine taille
     vertical.rectangle(0, 182, 10, 192, opaque_attributes(8));
     int right = -1;

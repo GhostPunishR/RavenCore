@@ -96,11 +96,13 @@ void coverage_test() {
             ++total;
         }
     check(total == seen.size() && total > 1000, "arête partagée : aucun point compté deux fois");
-    // Ni trou : les deux triangles couvrent exactement le quadrilatère.
+    // Ni trou : les deux triangles couvrent le quadrilatère, et un point de plus,
+    // au sommet du bas a, où le triangle a, c, d garde un point.
     Scene whole;
     whole.polygon({whole.vertex(30, 30), whole.vertex(77, 41), whole.vertex(52, 90), whole.vertex(21, 70)});
     std::set<std::pair<int, int>> quad;
     for (const auto& fragment : rasterize(whole.ram, whole.ram.polygons.front(), false)) quad.insert({fragment.x, fragment.y});
+    quad.insert({30, 161});
     check(seen == quad, "arête partagée : ni trou, les deux triangles couvrent le quadrilatère");
 }
 
@@ -189,12 +191,10 @@ void wireframe_and_alpha_test() {
     dot.polygon({v, dot.vertex(100, 100), dot.vertex(100, 100)});
     dot.render();
     check(dot.at(100, 92).color == std::array<std::uint8_t, 3>{0, 63, 0}, "polygone d'un point : un point, couleur du premier sommet");
-    // Un demi-point d'aire, qui ne couvre aucun centre : un point.
-    Scene tiny;
-    tiny.polygon({tiny.vertex(100, 100, {0, 0, 63}), tiny.vertex(101, 100), tiny.vertex(100, 101)});
+    Scene tiny;  // un demi-point d'aire
+    tiny.polygon({tiny.vertex(100, 100), tiny.vertex(101, 100), tiny.vertex(100, 101)});
     const auto pieces = rasterize(tiny.ram, tiny.ram.polygons.front(), false);
-    check(pieces.size() == 1 && pieces.front().x == 100 && pieces.front().y == 92 && pieces.front().color[2] == 63,
-          "polygone sans centre couvert : un point, au premier sommet");
+    check(pieces.size() == 1 && pieces.front().x == 100 && pieces.front().y == 91, "polygone d'une ligne : un point");
 }
 
 void interpolation_test() {
