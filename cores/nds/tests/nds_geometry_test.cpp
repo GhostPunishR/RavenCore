@@ -4,6 +4,7 @@
 #include "check.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <initializer_list>
@@ -29,7 +30,7 @@ constexpr std::uint32_t port(unsigned command) { return command * 4U; }
 constexpr unsigned mtx_mode = 0x10, mtx_push = 0x11, mtx_pop = 0x12, mtx_store = 0x13, mtx_restore = 0x14,
                    mtx_identity = 0x15, mtx_load_4x4 = 0x16, mtx_load_4x3 = 0x17, mtx_mult_3x3 = 0x1a, mtx_scale = 0x1b,
                    mtx_trans = 0x1c,
-                   swap_buffers = 0x50, box_test = 0x70, pos_test = 0x71, vec_test = 0x72;
+                   polygon_attr = 0x29, begin_vtxs = 0x40, end_vtxs = 0x41, swap_buffers = 0x50, box_test = 0x70, pos_test = 0x71, vec_test = 0x72;
 constexpr std::uint32_t gxstat = 0x200;
 constexpr Cycles later = 10'000;  // assez pour finir les commandes envoyées
 
@@ -263,9 +264,76 @@ void tests_test() {
     bench.send(vec_test, {256U});
     bench.wait();
     check((bench.engine.read(0x230, bench.now) & 0xffffU) == 0xf000U, "VEC_TEST : 1,0 déborde en -1,0, comme le décrit GBATEK");
-    bench.send(box_test, {0, 0, 0});
-    bench.wait();
-    check((bench.status() & 2U) != 0, "BOX_TEST : « dedans », sans découpage encore");
+}
+
+// BOX_TEST : les six faces de la boîte, découpées par le volume de vue.
+void box_test_test() {
+    Bench bench;
+    const auto pair = [](double low, double high) { return (fx(low) & 0xffffU) | (fx(high) << 16U); };
+    const auto visible = [&](std::array<double, 3> corner, std::array<double, 3> size) {
+        bench.send(box_test, {pair(corner[0], corner[1]), pair(corner[2], size[0]), pair(size[1], size[2])});
+        check((bench.status() & 1U) != 0, "BOX_TEST en cours : bit 0");
+        bench.wait();
+        check((bench.status() & 1U) == 0, "BOX_TEST fini");
+        return (bench.status() & 2U) != 0;
+    };
+    const auto attributes = [&](std::uint32_t value) {  // appliqués par BEGIN_VTXS
+        bench.send(polygon_attr, {value});
+        bench.send(begin_vtxs, {0});
+        bench.send(end_vtxs);
+    };
+    constexpr std::uint32_t far_faces = 0x1000, one_dot_faces = 0x2000;
+    attributes(far_faces | one_dot_faces);
+    check(visible({-0.5, -0.5, -0.5}, {1, 1, 1}), "boîte dans le volume de vue");
+    check(visible({0, 0, 0}, {0, 0, 0}), "boîte d'un point, dans le volume");
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        std::array<double, 3> corner{-0.5, -0.5, -0.5};
+        corner[axis] = 1.5;
+        check(!visible(corner, {1, 1, 1}), "boîte au-delà d'une face du volume");
+        corner[axis] = -2.5;
+        check(!visible(corner, {1, 1, 1}), "boîte en deçà de la face opposée");
+        std::array<double, 3> size{1, 1, 1};
+        size[axis] = 2.5;
+        check(visible(corner, size), "le même coin, assez de largeur, de hauteur ou de profondeur pour entrer");
+        corner[axis] = 1.5;
+        size[axis] = -1;
+        check(visible(corner, size), "largeur, hauteur ou profondeur négative");
+    }
+    check(!visible({-2, -2, -2}, {4, 4, 4}), "boîte autour de tout le volume : aucune face dedans (GBATEK)");
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        std::array<double, 3> corner{-2, -2, -2};
+        std::array<double, 3> size{4, 4, 4};
+        size[axis] = 2.5;  // de -2 à 0,5
+        const auto last_face = visible(corner, size);
+        corner[axis] = -0.5;  // de -0,5 à 2
+        check(last_face && visible(corner, size), "une seule des six faces traverse le volume");
+    }
+    check(visible({-2, -0.5, -0.5}, {4, 1, 1}), "tous les coins dehors, des faces qui traversent");
+
+    // Un huitième de tour : un mur qui passe au large du coin du volume,
+    // sans que ses coins soient du même côté d'une face.
+    bench.send(mtx_mode, {0});
+    bench.send(mtx_load_4x3, {fx(1), fx(1), 0, fx(-1), fx(1), 0, 0, 0, fx(1), 0, 0, 0});
+    check(!visible({1.25, -1.25, 0}, {0, 2.5, 0.5}) && visible({0.75, -1.25, 0}, {0, 2.5, 0.5}), "découpage exact, pas coin par coin");
+    bench.send(mtx_identity);
+
+    // Un couloir traverse le plan lointain et le plan proche.
+    check(visible({-0.5, -0.5, -1.5}, {1, 1, 3}), "faces coupant le plan lointain, permises");
+    attributes(one_dot_faces);
+    check(!visible({-0.5, -0.5, -1.5}, {1, 1, 3}) && visible({-0.5, -0.5, -0.5}, {1, 1, 1}), "cachées si POLYGON_ATTR bit 12 est à 0");
+
+    bench.engine.write(0x210, 0, all, bench.now);  // DISP_1DOT_DEPTH : 0
+    check(visible({0, 0, 0}, {0, 0, 0}), "faces d'un point, permises");
+    attributes(far_faces);
+    check(!visible({0, 0, 0}, {0, 0, 0}) && visible({-0.5, -0.5, -0.5}, {1, 1, 1}), "cachées si POLYGON_ATTR bit 13 est à 0");
+
+    // Derrière des commandes lentes : occupé dès l'envoi, et jamais libre avec
+    // la réponse du test d'avant.
+    for (unsigned count = 0; count < 4; ++count) bench.send(mtx_mult_3x3, {fx(1), 0, 0, 0, fx(1), 0, 0, 0, fx(1)});
+    bench.send(box_test, {pair(1.5, 1.5), pair(1.5, 1), pair(1, 1)});
+    unsigned waited = 0;
+    for (; (bench.status() & 1U) != 0 && waited < later; ++waited) ++bench.now;
+    check(waited > 4 * 28 + 100 && waited < later && (bench.status() & 2U) == 0, "BOX_TEST en file : bit 0 levé jusqu'à sa réponse");
 }
 
 // File de commandes : le même comportement qu'un tube de 4 entrées et un FIFO
@@ -313,5 +381,6 @@ int main() {
     irq_test();
     swap_buffers_test();
     tests_test();
+    box_test_test();
     return 0;
 }

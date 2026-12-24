@@ -109,6 +109,7 @@ public:
             pipe_ = pipe.size();
             entries_ = std::move(pipe);
             entries_.insert(entries_.end(), fifo.begin(), fifo.end());
+            tests_ = static_cast<std::size_t>(std::count_if(entries_.begin(), entries_.end(), is_test));
         }
     }
     static constexpr std::size_t fifo_capacity = 256;
@@ -117,9 +118,11 @@ public:
     void push(Entry entry) {
         if (pipe_ == total() && pipe_ < pipe_capacity) ++pipe_;
         entries_.push_back(entry);
+        tests_ += is_test(entry) ? 1U : 0U;
     }
     [[nodiscard]] Entry front() const { return entries_[first_]; }
     void pop() {
+        tests_ -= is_test(entries_[first_]) ? 1U : 0U;
         --pipe_;
         if (++first_ == entries_.size()) {
             entries_.clear();
@@ -135,14 +138,19 @@ public:
     // Entrées du FIFO seul (GXSTAT bits 16-24), au plus 256.
     [[nodiscard]] std::size_t fifo_count() const noexcept { return std::min(waiting(), fifo_capacity); }
     [[nodiscard]] bool full() const noexcept { return waiting() >= fifo_capacity; }
+    // Un test (BOX_TEST, POS_TEST ou VEC_TEST) attend son tour.
+    [[nodiscard]] bool holds_test() const noexcept { return tests_ != 0; }
 
 private:
+    // Les tests sont les dernières commandes, et seules les commandes connues entrent.
+    static constexpr bool is_test(const Entry& entry) noexcept { return entry.command >= 0x70; }
     [[nodiscard]] std::size_t waiting() const noexcept { return total() - pipe_; }
 
     // Le tube, puis le FIFO, à partir de `first_` ; vide dès que tout est sorti.
     std::vector<Entry> entries_;
     std::size_t first_{};
-    std::size_t pipe_{};  // entrées dans le tube, 4 au plus
+    std::size_t pipe_{};   // entrées dans le tube, 4 au plus
+    std::size_t tests_{};  // entrées de tests ; déduit des autres
 };
 
 // GXFIFO (0x04000400) : un mot de commandes groupées (jusqu'à quatre, 00h

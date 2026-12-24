@@ -43,6 +43,12 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **3D NDS : `BOX_TEST` répond vraiment** (`ppu/geometry/polygon_assembler.cpp`). Un jeu demande ainsi si un objet est à l'écran avant de le dessiner ; RavenCore répondait toujours oui. Les six faces de la boîte passent maintenant par le même découpage que les polygones (GBATEK, « DS 3D Tests »). Une boîte qui contient tout le volume de vue est « dehors », comme l'écrit GBATEK.
+  - GXSTAT bit 0 reste levé tant qu'un test attend dans le FIFO : à 0 trop tôt, le jeu lisait la réponse du test d'avant.
+  - En local, sur Pokémon Argent SoulSilver, 40 à 70 % des tests répondent « dehors » au village, sur la route et au laboratoire : ces objets ne sont plus envoyés, et une image compte environ 2 % d'instructions de moins (`valgrind --tool=callgrind`).
+  - Sur 48 états et 8 images chacun, 46 parties sont identiques point pour point. Les autres écarts, comme ceux des 14 parties de 300 images, viennent d'un jeu qui avance un peu plus vite : un texte ou un défilement en avance d'une image. Aucun objet ne manque.
+  - Le format des états ne change pas.
+  - Tests : `nds_raven_geometry` (chaque face, chaque axe, tailles négatives, boîte englobante, mur au large d'un coin, plan lointain, faces d'un point, test en file) et `nds_raven_state` (test en file dans un état relu). Chaque règle retirée fait échouer un test.
 - **2D NDS : la 3D translucide se mélange au décor sans être désignée** (`ppu/compositor.cpp`). RavenCore attendait que BLDCNT désigne BG0 en première cible. Or Pokémon SoulSilver règle BLDCNT à `3F40h` en combat, sans première cible, et compte sur ce mélange : le halo de la montée de niveau sortait en disque bleu opaque, les étincelles des attaques et les herbes d'entrée en combat ne s'estompaient pas. Un point 3D d'alpha 1 à 30 se mélange maintenant dès qu'une seconde cible est dessous, dans tous les modes de BLDCNT.
   - Il se mélange aussi là où une fenêtre interdit les effets : GBATEK cite cette règle sans en être sûr, et aucun relevé sur console ne la confirme ici.
   - Un point opaque (alpha 31) le reste. En première cible, il prenait 1/16 de la couleur du dessous.

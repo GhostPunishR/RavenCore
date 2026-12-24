@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <tuple>
 #include <vector>
 
 // Des sommets aux polygones (GBATEK, « DS 3D Polygon Attributes », « DS 3D
@@ -35,13 +36,18 @@
 // - un polygone de bande que rien n'a coupé partage avec le précédent ses
 //   sommets communs dans la RAM ; coupé, il les y écrit tous ;
 // - RAM pleine (2048 polygones, 6144 sommets) : le polygone est perdu et le
-//   débordement signalé (DISP3DCNT bit 13).
+//   débordement signalé (DISP3DCNT bit 13) ;
+// - BOX_TEST (GBATEK, « DS 3D Tests ») : vrai si le découpage garde un morceau
+//   d'une des six faces de la boîte, qui suivent les règles du plan lointain
+//   et du polygone d'un point ci-dessus. Faux, donc, pour une boîte qui
+//   contient tout le volume de vue.
 // Le sens des trois premiers sommets vient de captures d'une console
 // (docs/nds_test_roms.md) : il décide aussi des bords gauche et droit du tracé.
 // Choix de RavenCore, faute de détail dans GBATEK : le sens de sommets alignés, le
 // stockage des polygones cachés par leur face hors de la RAM, et l'abandon
 // d'un polygone de plus de 10 sommets une fois découpé (quadrilatère croisé,
-// forme interdite).
+// forme interdite). Le sens des faces d'une boîte ne compte pas : GBATEK n'en
+// parle pas.
 namespace ravenemu::nds::geometry {
 
 class PolygonAssembler {
@@ -74,6 +80,8 @@ public:
     void vertex(unsigned command, std::uint32_t first, std::uint32_t second, const Matrix& clip, const Matrix& texture);
     // POS_TEST remplace les coordonnées du dernier sommet.
     void set_position(std::int32_t x, std::int32_t y, std::int32_t z) noexcept { position_ = {x, y, z}; }
+    // BOX_TEST, ses trois paramètres : X, Y, Z, largeur, hauteur, profondeur.
+    [[nodiscard]] bool box_visible(std::span<const std::uint32_t> parameters, const Matrix& clip) noexcept;
 
     // SWAP_BUFFERS au V-Blank : le jeu rempli passe au rendu, l'autre est vidé.
     void swap(std::uint32_t parameters);
@@ -85,6 +93,9 @@ public:
 private:
     void add_vertex(const Matrix& clip, const Matrix& texture);
     void complete(std::span<const ClipVertex> polygon, bool flip, std::size_t shared);
+    using ScreenVertices = std::array<Vertex, std::tuple_size_v<decltype(Polygon::vertices)>>;
+    // Le polygone découpé, à l'écran, dans `screen` ; vide s'il n'en reste rien.
+    [[nodiscard]] std::span<const Vertex> project(const ClipResult& result, ScreenVertices& screen) const noexcept;
     [[nodiscard]] Vertex to_vertex(const ClipVertex& vertex) const noexcept;
     [[nodiscard]] bool hidden_one_dot(std::span<const Vertex> vertices) const noexcept;
 

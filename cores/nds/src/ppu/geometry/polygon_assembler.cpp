@@ -209,18 +209,45 @@ bool PolygonAssembler::hidden_one_dot(std::span<const Vertex> vertices) const no
     return one_point && far;
 }
 
+std::span<const Vertex> PolygonAssembler::project(const ClipResult& result, ScreenVertices& screen) const noexcept {
+    if (result.crosses_far && (attributes_ & 0x1000U) == 0) return {};
+    // Un quadrilatère croisé, forme « interdite » pour GBATEK (« Prohibited Quad
+    // shapes »), peut dépasser une fois découpé les 10 sommets d'un polygone.
+    // GBATEK ne dit pas ce que fait la console ; RavenCore ne le garde pas.
+    if (result.vertices.size() > screen.size()) return {};
+    for (std::size_t index = 0; index < result.vertices.size(); ++index) screen[index] = to_vertex(result.vertices[index]);
+    return {screen.data(), result.vertices.size()};
+}
+
+bool PolygonAssembler::box_visible(std::span<const std::uint32_t> parameters, const Matrix& clip) noexcept {
+    const auto value = [&](unsigned index) {
+        return std::int64_t{static_cast<std::int16_t>((parameters[index / 2] >> ((index & 1U) * 16U)) & 0xffffU)};
+    };
+    std::array<ClipVertex, 8> corners;  // bits 0, 1 et 2 : largeur, hauteur et profondeur ajoutées
+    for (unsigned corner = 0; corner < corners.size(); ++corner) {
+        std::array<std::int32_t, 4> position{0, 0, 0, one};
+        for (unsigned axis = 0; axis < 3; ++axis)
+            position[axis] = wrap16(value(axis) + (((corner >> axis) & 1U) != 0 ? value(3 + axis) : 0));
+        const auto transformed = transform(position, clip);
+        std::copy(transformed.begin(), transformed.end(), corners[corner].position.begin());
+    }
+    constexpr std::array<std::array<std::size_t, 4>, 6> faces{
+        {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}}};
+    return std::any_of(faces.begin(), faces.end(), [&](const auto& face) {
+        const std::array<ClipVertex, 4> polygon{corners[face[0]], corners[face[1]], corners[face[2]], corners[face[3]]};
+        ScreenVertices screen;
+        const auto vertices = project(clipper_.clip(polygon), screen);
+        return !vertices.empty() && !hidden_one_dot(vertices);
+    });
+}
+
 void PolygonAssembler::complete(std::span<const ClipVertex> polygon, bool flip, std::size_t shared) {
     const auto stored_before = previous_stored_whole_;
     previous_stored_whole_ = false;
     const auto result = clipper_.clip(polygon);
-    if (result.vertices.empty() || (result.crosses_far && (attributes_ & 0x1000U) == 0)) return;
-    // Un quadrilatère croisé, forme « interdite » pour GBATEK (« Prohibited Quad
-    // shapes »), peut dépasser une fois découpé les 10 sommets d'un polygone.
-    // GBATEK ne dit pas ce que fait la console ; RavenCore ne le garde pas.
-    std::array<Vertex, std::tuple_size_v<decltype(Polygon::vertices)>> screen;
-    if (result.vertices.size() > screen.size()) return;
-    for (std::size_t index = 0; index < result.vertices.size(); ++index) screen[index] = to_vertex(result.vertices[index]);
-    const std::span<const Vertex> vertices{screen.data(), result.vertices.size()};
+    ScreenVertices screen;
+    const auto vertices = project(result, screen);
+    if (vertices.empty()) return;
     auto turn = turning(polygon);
     if (turn == 0) turn = turning(vertices);
     const auto back = (turn < 0) != flip;

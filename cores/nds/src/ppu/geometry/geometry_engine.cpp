@@ -143,7 +143,7 @@ void GeometryEngine::execute(std::uint8_t command, const std::array<std::uint32_
         swap_parameters_ = p[0];
         busy_until_ = time_;
         break;
-    case 0x70: box_result_ = true; break;
+    case 0x70: box_result_ = assembler_.box_visible(p.first(3), matrices_.clip()); break;
     case 0x71: {  // POS_TEST : (x, y, z, 1) × matrice de découpage ; remplace le dernier sommet
         const auto x = sign_extend(p[0], 16);
         const auto y = sign_extend(p[0] >> 16U, 16);
@@ -215,7 +215,7 @@ std::uint32_t GeometryEngine::read(std::uint32_t offset, Cycles now) {
 
 std::uint32_t GeometryEngine::status() const noexcept {
     const auto count = static_cast<std::uint32_t>(fifo_.fifo_count());
-    const auto testing = executing_ >= 0x70 && executing_ <= 0x72 && busy_until_ > time_;
+    const auto testing = fifo_.holds_test() || (executing_ >= 0x70 && executing_ <= 0x72 && busy_until_ > time_);
     const auto stacking = (executing_ == 0x11 || executing_ == 0x12) && busy_until_ > time_;
     std::uint32_t value = (testing ? 1U : 0U) | (box_result_ ? 2U : 0U);
     value |= (matrices_.coordinate_level() & 31U) << 8U;

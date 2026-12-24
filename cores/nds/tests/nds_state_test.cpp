@@ -323,6 +323,26 @@ void geometry_checks_test() {
     check(throws(geometry_queue({}, {0x10}), fifo), "file de la géométrie : FIFO derrière un tube vide");
 }
 
+// Un test qui attend derrière SWAP_BUFFERS : GXSTAT le dit occupé après la
+// lecture comme avant, puis libre une fois sa réponse donnée.
+void queued_test_test() {
+    const auto rom = small_rom();
+    const auto busy = [](Machine& machine) { return (machine.bus9.read32(0x0400'0600U) & 1U) != 0; };
+    Machine source{rom};
+    source.bus9.write32(0x0400'0540U, 0);
+    for (unsigned parameter = 0; parameter < 3; ++parameter) source.bus9.write32(0x0400'05c0U, 0);
+    const auto saved = source.save_state();
+    Machine target{rom};
+    check(busy(source) && !busy(target), "BOX_TEST derrière SWAP_BUFFERS : occupé");
+    target.load_state(saved);
+    check(busy(target), "état relu : le test attend toujours");
+    target.run_frame();
+    target.run_frame();
+    check(!busy(target) && (target.bus9.read32(0x0400'0600U) & 2U) != 0, "après le V-Blank : la réponse, et le moteur libre");
+    target.load_state(Machine{rom}.save_state());
+    check(!busy(target), "état sans test en file : libre");
+}
+
 void timing_checks_test() {
     InterruptController irq9{irq::arm9_bits};
     Timers timers{irq9};
@@ -464,6 +484,7 @@ int main() {
     field_checks_test();
     index_width_test();
     geometry_checks_test();
+    queued_test_test();
     timing_checks_test();
     layouts_test();
     dates_test();
