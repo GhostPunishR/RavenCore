@@ -1,6 +1,7 @@
 #include "ppu/geometry/polygon_assembler.hpp"
 
 #include <algorithm>
+#include <bit>
 
 namespace ravenemu::nds::geometry {
 
@@ -23,6 +24,45 @@ constexpr std::int16_t wrap16(std::int64_t value) noexcept { return static_cast<
 constexpr std::int64_t divide_rounding_up(std::int64_t numerator, std::int64_t divisor) noexcept {
     const auto quotient = numerator / divisor;
     return numerator % divisor > 0 ? quotient + 1 : quotient;
+}
+
+constexpr int sign(std::int64_t value) noexcept { return (value > 0) - (value < 0); }
+
+// Sens des trois premiers sommets avant le découpage, vus de face : signe du
+// déterminant de leurs (x, y, w), positif dans le sens inverse des aiguilles
+// d'une montre. Exact tant que les coordonnées tiennent sur 31 bits : le
+// produit vectoriel des deux premiers se coupe en deux moitiés.
+int turning(std::span<const ClipVertex> polygon) noexcept {
+    constexpr std::array<std::size_t, 3> axes{0, 1, 3};
+    std::uint64_t largest = 0;
+    for (const auto& vertex : polygon.first(3))
+        for (const auto axis : axes) {
+            const auto coordinate = vertex.position[axis];
+            largest = std::max(largest, static_cast<std::uint64_t>(coordinate < 0 ? ~coordinate : coordinate));
+        }
+    const auto shift = std::max(0, static_cast<int>(std::bit_width(largest)) - 30);
+    const auto at = [&](std::size_t vertex, std::size_t axis) { return polygon[vertex].position[axes[axis % 3]] >> shift; };
+    std::int64_t high = 0;
+    std::int64_t low = 0;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const auto product = at(0, axis + 1) * at(1, axis + 2) - at(0, axis + 2) * at(1, axis + 1);
+        high += (product >> 31) * at(2, axis);
+        low += (product & 0x7fff'ffff) * at(2, axis);
+    }
+    high += low >> 31;
+    return high != 0 ? sign(high) : sign(low & 0x7fff'ffff);
+}
+
+// Le même sens d'après l'aire signée à l'écran (y vers le haut), quand les
+// trois premiers sommets sont alignés ; nul pour un segment.
+int turning(std::span<const Vertex> vertices) noexcept {
+    std::int64_t area = 0;
+    for (std::size_t index = 0; index < vertices.size(); ++index) {
+        const auto& a = vertices[index];
+        const auto& b = vertices[(index + 1) % vertices.size()];
+        area += std::int64_t{a.screen_x} * b.screen_y - std::int64_t{b.screen_x} * a.screen_y;
+    }
+    return sign(area);
 }
 
 } // namespace
@@ -181,16 +221,10 @@ void PolygonAssembler::complete(std::span<const ClipVertex> polygon, bool flip, 
     if (result.vertices.size() > screen.size()) return;
     for (std::size_t index = 0; index < result.vertices.size(); ++index) screen[index] = to_vertex(result.vertices[index]);
     const std::span<const Vertex> vertices{screen.data(), result.vertices.size()};
-    // Aire signée à l'écran (y vers le haut) : positive dans le sens inverse
-    // des aiguilles d'une montre, la face avant ; nulle pour un segment.
-    std::int64_t area = 0;
-    for (std::size_t index = 0; index < vertices.size(); ++index) {
-        const auto& a = vertices[index];
-        const auto& b = vertices[(index + 1) % vertices.size()];
-        area += std::int64_t{a.screen_x} * b.screen_y - std::int64_t{b.screen_x} * a.screen_y;
-    }
-    const auto back = (area < 0) != flip && area != 0;
-    if (area != 0 && (attributes_ & (back ? 0x40U : 0x80U)) == 0) return;
+    auto turn = turning(polygon);
+    if (turn == 0) turn = turning(vertices);
+    const auto back = (turn < 0) != flip;
+    if (turn != 0 && (attributes_ & (back ? 0x40U : 0x80U)) == 0) return;
     if (hidden_one_dot(vertices)) return;
 
     const auto reuse = shared > 0 && stored_before && !result.clipped ? shared : 0;
@@ -204,7 +238,7 @@ void PolygonAssembler::complete(std::span<const ClipVertex> polygon, bool flip, 
     stored.texture = texture_;
     stored.palette = palette_;
     stored.count = static_cast<unsigned>(vertices.size());
-    stored.back_face = back;
+    stored.clockwise = turn < 0;
     for (std::size_t index = 0; index < vertices.size(); ++index) {
         if (index < reuse) {
             stored.vertices[index] = previous_shared_[index];

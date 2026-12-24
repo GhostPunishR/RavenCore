@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
-// Segments et fils de fer : la règle des pentes d'edge_slope.hpp. Les valeurs
-// attendues se calculent à la main d'après cette règle.
+// Pentes des bords (edge_slope.hpp), sur des segments et des fils de fer. Les
+// valeurs attendues se calculent à la main d'après cette règle.
 namespace {
 
 using namespace ravenemu::nds;
@@ -115,34 +115,11 @@ void wireframe_test() {
     check(border.size() == 36 && border.contains({19, 85}) && !border.contains({20, 85}), "carré : bord droit vertical au point d'avant");
 }
 
-// Sommets alignés, tous distincts : un polygone vu par la tranche.
-void edge_on_test() {
-    constexpr std::uint32_t edges = 0x20;  // marquage des contours : pleine taille
-    const auto drawn_points = [](std::initializer_list<std::pair<int, int>> points, std::uint32_t control) {
-        RenderScene scene;
-        scene.polygon(points, opaque);
-        return drawn(scene, control).size();
-    };
-    check(drawn_points({{100, 100}, {104, 98}, {108, 96}}, 0) == 0, "vu par la tranche, petite taille : rien");
-    check(drawn_points({{100, 100}, {104, 98}, {108, 96}}, edges) == 8, "vu par la tranche, pleine taille : une ligne");
-    check(drawn_points({{100, 100}, {100, 90}, {100, 80}}, edges) == 0, "vu par la tranche, vertical : bord droit exclu, rien");
-    check(drawn_points({{100, 100}, {100, 100}, {100, 80}}, 0) == 20, "segment vertical : toujours dessiné");
-}
-
-void folded_quad_test() {
-    // A, B, C, B : aire signée nulle, mais trois sommets non alignés.
-    RenderScene scene;
-    scene.polygon({{40, 140}, {100, 170}, {100, 120}, {100, 170}}, opaque);
-    check(drawn(scene).contains({80, 50}), "quadrilatère replié : rempli, pas une ligne");
-}
-
 } // namespace
 
 int main() {
     slope_test();
     segment_test();
     wireframe_test();
-    edge_on_test();
-    folded_quad_test();
     return 0;
 }

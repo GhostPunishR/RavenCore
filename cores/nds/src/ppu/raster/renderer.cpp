@@ -58,7 +58,6 @@ void Renderer::clear(const Frame& frame, unsigned row_begin, unsigned row_end) n
 }
 
 void Renderer::begin(const geometry::PolygonRam& ram, std::uint32_t display_control, const RenderRegisters& registers, const Vram& vram) {
-    ++image_;
     ram_ = &ram;
     frame_.emplace(Frame{vram, registers, display_control});
     drawn_ = 0;
@@ -88,16 +87,9 @@ unsigned Renderer::advance(unsigned end) {
 }
 
 void Renderer::trace(Tracer& tracer, unsigned row_begin, unsigned row_end) {
-    if (tracer.image_ != image_) {
-        tracer.rows_.assign(order_.size(), std::nullopt);
-        tracer.image_ = image_;
-    }
     clear(*frame_, row_begin, row_end);
-    for (std::size_t index = 0; index < order_.size(); ++index) {
-        const auto& entry = order_[index];
-        if (entry.bottom >= static_cast<int>(row_begin) && entry.top < static_cast<int>(row_end))
-            draw(entry, tracer, tracer.rows_[index], row_begin, row_end);
-    }
+    for (const auto& entry : order_)
+        if (entry.bottom >= static_cast<int>(row_begin) && entry.top < static_cast<int>(row_end)) draw(entry, tracer, row_begin, row_end);
 }
 
 unsigned Renderer::finish(unsigned traced) {
@@ -115,13 +107,12 @@ unsigned Renderer::finish(unsigned traced) {
     return finished_;
 }
 
-void Renderer::draw(const Entry& entry, Tracer& tracer, std::optional<OutlineRows>& rows, unsigned row_begin, unsigned row_end) {
+void Renderer::draw(const Entry& entry, Tracer& tracer, unsigned row_begin, unsigned row_end) {
     const RenderTarget target{pixels_, stencil_, translucent_ids_, covered_};
     PolygonPainter painter{*frame_, *entry.polygon, target, tracer.texels_};
     const PolygonOutline outline{*ram_, *entry.polygon, painter.full_size()};
-    if (!rows) rows = outline.rows();
     const RasterMode mode{(ram_->swap_parameters & 2U) != 0, painter.covering()};
-    each_row(outline, *rows, mode, static_cast<int>(row_begin), static_cast<int>(row_end), tracer.points_,
+    each_row(outline, mode, static_cast<int>(row_begin), static_cast<int>(row_end), tracer.points_,
              [&](SpanPoints& points) { painter.paint(points); });
 }
 

@@ -104,8 +104,6 @@ public:
     // Tampons de travail d'un fil qui trace, réutilisés d'une image à l'autre.
     class Tracer {
         friend class Renderer;
-        std::uint64_t image_{};                         // celle de `rows_`
-        std::vector<std::optional<OutlineRows>> rows_;  // lignes couvertes par chaque polygone, cherchées à sa première bande
         SpanPoints points_;
         TextureRow texels_;
     };
@@ -134,7 +132,7 @@ private:
     };
 
     void clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept;
-    void draw(const Entry& entry, Tracer& tracer, std::optional<OutlineRows>& rows, unsigned row_begin, unsigned row_end);
+    void draw(const Entry& entry, Tracer& tracer, unsigned row_begin, unsigned row_end);
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
@@ -153,7 +151,6 @@ private:
     std::optional<Frame> frame_;
     std::vector<Entry> order_;
     std::vector<std::pair<std::pair<int, int>, Entry>> translucents_;
-    std::uint64_t image_{};  // rendus commencés
     unsigned drawn_{};
     unsigned finished_{};
 };

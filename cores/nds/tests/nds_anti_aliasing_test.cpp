@@ -36,25 +36,41 @@ std::map<int, unsigned> coverage(const RenderScene& scene, int row, bool with_co
     return result;
 }
 
+// Couvertures des points d'un bord, puis pleine de `first` à `last`.
+std::map<int, unsigned> run(std::map<int, unsigned> edge, int first, int last) {
+    for (int x = first; x <= last; ++x) edge[x] = full_coverage;
+    return edge;
+}
+
 void coverage_test() {
     RenderScene slanted;
     diagonal(slanted, opaque_attributes(0));
     const auto row = coverage(slanted, 3);
     check(row.at(3) == 16 && row.at(4) == 31 && row.at(39) == 31, "bord à 45° par le centre du point : moitié (16), puis plein");
     check(coverage(slanted, 3, false).at(3) == full_coverage, "sans anticrénelage : couverture pleine");
-    // Bord gauche de x = 0 (ligne 0) à x = 5 (ligne 10) : en x = 0,75 à la
-    // ligne 1, dans le point 0, que trace aussi le triangle voisin à sa gauche.
+    // Bord gauche de x = 0 (ligne 0) à x = 5 (ligne 10) : au milieu de la ligne
+    // 1, en x = 0,75, dans le point 0, que trace aussi le triangle voisin.
     RenderScene quarter;
     quarter.polygon({{0, 192}, {20, 192}, {20, 182}, {5, 182}}, opaque_attributes(0));
     RenderScene neighbour;
     neighbour.polygon({{0, 192}, {5, 182}, {0, 182}}, opaque_attributes(0));
     const auto inside = coverage(quarter, 1);
     const auto outside = coverage(neighbour, 1);
-    check(inside.at(0) == 10 && inside.at(1) == 31 && outside.at(0) == 21, "point traversé par un bord : les deux voisins se le partagent (10 + 21)");
-    RenderScene shallow;  // bord gauche en pente de 4 points par ligne : passe en x = 4r + 2, entre deux points
+    check(inside.at(0) == 8 && inside.at(1) == 31 && outside.at(0) == 24, "bord plus haut que large : les deux voisins se partagent son point (8 + 24)");
+    // Bord en pente de 4 points par ligne : au centre de ses quatre points de la
+    // ligne 2, il passe à 1/8, 3/8, 5/8 et 7/8 de la hauteur du point.
+    RenderScene shallow;
     shallow.polygon({{0, 192}, {60, 192}, {60, 182}, {40, 182}}, opaque_attributes(0));
-    const auto between = coverage(shallow, 2);
-    check(between.at(10) == 31 && between.at(11) == 31, "bord qui passe entre deux points : couverture pleine (le voisin ne trace pas ce point)");
+    RenderScene below;
+    below.polygon({{0, 192}, {40, 182}, {0, 182}}, opaque_attributes(0));
+    check(coverage(shallow, 2) == run({{8, 4}, {9, 12}, {10, 20}, {11, 28}}, 12, 59), "bord en pente douce : la couverture monte le long de ses points");
+    check(coverage(below, 2) == run({{8, 28}, {9, 20}, {10, 12}, {11, 4}}, 0, 7), "son voisin : le reste de chaque point");
+    // Bords croisés sous la ligne 9 : le bord vertical x = 20 passe à gauche, et
+    // le point d'avant, hors du polygone, n'a aucune couverture.
+    RenderScene crossed;
+    crossed.polygon({{10, 192}, {20, 192}, {20, 172}, {30, 172}}, opaque_attributes(0));
+    const auto after = coverage(crossed, 15);
+    check(after.at(19) == 0 && after.at(20) == 31 && after.at(25) == 16, "bords croisés : couverture nulle avant le bord vertical");
     RenderScene square;  // bords verticaux et horizontaux sur les limites des points
     square.rectangle(10, 172, 20, 182, opaque_attributes(0));
     const auto straight = coverage(square, 15);

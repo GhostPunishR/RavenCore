@@ -9,7 +9,7 @@ std::vector<Fragment> rasterize(const geometry::PolygonRam& ram, const geometry:
     std::vector<Fragment> fragments;
     const PolygonOutline outline{ram, polygon, full_size};
     SpanPoints points;
-    each_row(outline, outline.rows(), {w_buffer, with_coverage}, row_begin, row_end, points, [&](SpanPoints& row) {
+    each_row(outline, {w_buffer, with_coverage}, row_begin, row_end, points, [&](SpanPoints& row) {
         row.interpolate(0, row.count);
         for (unsigned index = 0; index < row.count; ++index) {
             Fragment fragment;

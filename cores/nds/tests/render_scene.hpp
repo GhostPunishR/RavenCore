@@ -5,9 +5,10 @@
 #include "ppu/vram.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <utility>
+#include <vector>
 
 // Scène de rendu des tests des effets 3D : polygones posés à la main dans la
 // RAM de rendu, coordonnées de l'écran 3D ((0, 0) en bas à gauche), lus en
@@ -18,6 +19,22 @@ using Color = std::array<std::uint8_t, 3>;
 
 constexpr std::uint32_t opaque_attributes(unsigned id) { return 0xc0U | (31U << 16U) | (id << 24U); }
 
+// Sens que le moteur de géométrie donne aux sommets : celui des trois premiers,
+// ou de tous s'ils sont alignés (signe de l'aire).
+inline bool clockwise(const std::vector<std::pair<int, int>>& points) {
+    const auto area = [&](std::size_t count) {
+        int sum = 0;
+        for (std::size_t index = 0; index < count; ++index) {
+            const auto& a = points[index];
+            const auto& b = points[(index + 1) % count];
+            sum += a.first * b.second - b.first * a.second;
+        }
+        return sum;
+    };
+    const auto first = area(3);
+    return (first != 0 ? first : area(points.size())) < 0;
+}
+
 struct RenderScene {
     geometry::PolygonRam ram;
     RenderRegisters registers;
@@ -26,9 +43,10 @@ struct RenderScene {
 
     RenderScene() { registers.write(0x354 - 0x320, 0x7fff, 0xffffU); }
 
-    void polygon(std::initializer_list<std::pair<int, int>> points, std::uint32_t attributes, Color color = {63, 63, 63}, std::int32_t z = 0) {
+    void polygon(const std::vector<std::pair<int, int>>& points, std::uint32_t attributes, Color color = {63, 63, 63}, std::int32_t z = 0) {
         geometry::Polygon polygon;
         polygon.attributes = attributes;
+        polygon.clockwise = clockwise(points);
         for (const auto& [x, y] : points) {
             geometry::Vertex vertex;
             vertex.screen_x = x;

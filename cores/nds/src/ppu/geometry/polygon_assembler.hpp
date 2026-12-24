@@ -22,11 +22,12 @@
 //   quadrilatères, et applique POLYGON_ATTR ; END_VTXS n'a pas d'effet. Un
 //   VTX hors d'une liste est ignoré ;
 // - chaque polygone complet est découpé (clipper.hpp). Coupant le plan
-//   lointain, il est caché si POLYGON_ATTR bit 12 est à 0. Sa face visible
-//   vient du signe du déterminant de ses trois premiers sommets (x, y, w),
-//   dans l'ordre inverse des aiguilles d'une montre pour la face avant ; une
-//   bande de triangles sur deux est retournée. Une face cachée par les bits 6
-//   et 7 n'est pas gardée ;
+//   lointain, il est caché si POLYGON_ATTR bit 12 est à 0. Son sens vient du
+//   signe du déterminant de ses trois premiers sommets (x, y, w), avant le
+//   découpage et l'arrondi à l'écran, ou de son aire à l'écran s'ils sont
+//   alignés. La face avant est dans le sens inverse des aiguilles d'une montre ;
+//   une bande de triangles sur deux est retournée. Une face cachée par les bits
+//   6 et 7 n'est pas gardée ;
 // - écran (viewport) : x = (xx + ww) × largeur / (2 × ww) + x1, de même en y,
 //   (0, 0) en bas à gauche, largeur = x2 - x1 + 1 ;
 // - polygone d'un point (tous ses sommets au même endroit de l'écran) : caché
@@ -35,7 +36,9 @@
 //   sommets communs dans la RAM ; coupé, il les y écrit tous ;
 // - RAM pleine (2048 polygones, 6144 sommets) : le polygone est perdu et le
 //   débordement signalé (DISP3DCNT bit 13).
-// Choix de RavenCore, faute de détail dans GBATEK : le test de face, le
+// Le sens des trois premiers sommets vient de captures d'une console
+// (docs/nds_test_roms.md) : il décide aussi des bords gauche et droit du tracé.
+// Choix de RavenCore, faute de détail dans GBATEK : le sens de sommets alignés, le
 // stockage des polygones cachés par leur face hors de la RAM, et l'abandon
 // d'un polygone de plus de 10 sommets une fois découpé (quadrilatère croisé,
 // forme interdite).
