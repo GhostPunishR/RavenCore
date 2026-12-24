@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
@@ -719,6 +720,14 @@ void spi_devices_test() {
               *std::max_element(sound_tables::volume_table.begin(), sound_tables::volume_table.end()) == 0x7f &&
               sound_tables::volume_table.size() == 0x2d4,
           "tables du son : bornes de GBATEK");
+    // Volume une fois divisé par le diviseur que le pilote des jeux associe à
+    // l'index : 0,1 dB par pas, à l'arrondi de la table près.
+    for (std::size_t index = 0; index < sound_tables::volume_table.size(); ++index) {
+        const auto divider = index < 483 ? 16.0 : (index < 603 ? 4.0 : (index < 663 ? 2.0 : 1.0));
+        const auto expected = std::pow(10.0, (static_cast<double>(index) - 723.0) / 200.0) * 127.0;
+        check(std::abs(sound_tables::volume_table[index] / divider - expected) <= 0.5 / divider + 1e-9,
+              "table du volume : 0,1 dB par pas, diviseur compris");
+    }
 }
 
 void extended_palettes_test() {
