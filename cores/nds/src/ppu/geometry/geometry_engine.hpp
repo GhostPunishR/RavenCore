@@ -24,9 +24,10 @@
 //   attendre ici l'affichage), et GXSTAT compte au plus 256 entrées ;
 // - GXSTAT (0x04000600) : bit 0 test en cours, ou qui attend dans le FIFO
 //   (GBATEK demande de guetter ce bit après l'envoi : à 0 trop tôt, il ferait
-//   lire la réponse du test d'avant), bit 1 résultat de BOX_TEST, bits 8-13 niveaux des piles, bit 14 PUSH ou POP en cours, bit 15 erreur
-//   de pile, bits 16-26 état du FIFO, bit 27 moteur occupé, bits 30-31 IRQ
-//   du FIFO (1 : moins de la moitié, 2 : vide), lue comme un niveau ;
+//   lire la réponse du test d'avant), bit 1 résultat de BOX_TEST, bits 8-13
+//   niveaux des piles, bit 14 PUSH ou POP en cours, bit 15 erreur de pile,
+//   bits 16-26 état du FIFO, bit 27 moteur occupé, bits 30-31 IRQ du FIFO
+//   (1 : moins de la moitié, 2 : vide), lue comme un niveau ;
 // - BOX_TEST : polygon_assembler.hpp ;
 // - POS_TEST et VEC_TEST rendent leurs résultats (0x04000620, 0x04000630) ;
 //   CLIPMTX_RESULT et VECMTX_RESULT (0x04000640, 0x04000680) relisent les
