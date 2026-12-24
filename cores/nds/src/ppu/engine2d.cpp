@@ -46,7 +46,7 @@ auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
     const auto mode = control & 7U;
     switch (bg) {
     case 0:
-        if (main_ && ((control & 8U) != 0 || mode == 6)) return Layer::three_d;
+        if (shows_three_d()) return Layer::three_d;
         return mode != 6 ? Layer::text : Layer::none;
     case 1: return mode <= 5 ? Layer::text : Layer::none;
     case 2:
@@ -61,8 +61,7 @@ auto Engine2d::layer_kind(unsigned bg) const noexcept -> Layer {
     }
 }
 
-void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
-                           const std::uint16_t* layer3d, const std::uint8_t* alpha3d) {
+void Engine2d::start_line(unsigned line) noexcept {
     if (line == 0) {
         reload_reference(2);
         reload_reference(3);
@@ -71,8 +70,6 @@ void Engine2d::render_line(unsigned line, const Vram& vram, const Memory& memory
         mosaic_x_ = reference_x_;
         mosaic_y_ = reference_y_;
     }
-    compose_line(line, vram, memory, out, layer3d, alpha3d);
-    advance_references();
 }
 
 void Engine2d::compose_line(unsigned line, const Vram& vram, const Memory& memory, std::span<std::uint16_t, width> out,
@@ -107,13 +104,7 @@ void Engine2d::compose_layers(unsigned line, const Vram& vram, const Memory& mem
         layers.present[bg] = true;
         if (kind == Layer::three_d) {
             layers.three_d = true;
-            const auto scroll = bg_offset(0, false);
-            for (unsigned x = 0; x < width; ++x) {
-                const auto source = (x + scroll) & 511U;
-                const auto inside = layer3d != nullptr && source < width;
-                layers.colors[0][x] = inside ? layer3d[source] : std::uint16_t{0x8000};
-                layers.alpha[x] = inside && alpha3d != nullptr ? alpha3d[source] : std::uint8_t{31};
-            }
+            place_three_d(bg_offset(0, false), layer3d, alpha3d, layers);
             continue;
         }
         if (kind == Layer::text) draw_text_layer(bg, line, vram, memory, layers.colors[bg]);
@@ -125,6 +116,32 @@ void Engine2d::compose_layers(unsigned line, const Vram& vram, const Memory& mem
     const auto use_objects = (control & 0x9000U) != 0;
     if (use_objects) draw_objects(main_, control, half(0x4c), line, vram, memory, objects);
     compose_pixels(line, layers, use_objects ? &objects : nullptr, palette_color(memory, main_ ? 0x000U : 0x400U), out);
+}
+
+// La ligne du rendu 3D occupe les points 0 à 255 d'un plan de 512 que BG0HOFS
+// fait défiler ; le reste est vide.
+void Engine2d::place_three_d(std::uint32_t scroll, const std::uint16_t* layer3d, const std::uint8_t* alpha3d, Layers& layers) noexcept {
+    auto& colors = layers.colors[0];
+    colors.fill(transparent);
+    layers.alpha.fill(31);
+    if (layer3d == nullptr) return;
+    // Défilement de 0 à 255 : la fin de la ligne, à gauche ; de 257 à 511 : son
+    // début, à droite.
+    const auto source = scroll < width ? scroll : 0U;
+    const auto target = scroll < width ? 0U : 512U - scroll;
+    if (target >= width) return;
+    const auto count = width - std::max(source, target);
+    std::copy_n(layer3d + source, count, colors.begin() + target);
+    if (alpha3d != nullptr) std::copy_n(alpha3d + source, count, layers.alpha.begin() + target);
+}
+
+auto Engine2d::background_palette(const Memory& memory, bool colors256) const noexcept -> Palette {
+    Palette palette;
+    const auto* const entries = &memory.palette[main_ ? 0x000U : 0x400U];
+    for (unsigned index = 0; index < palette.size(); ++index)
+        palette[index] = static_cast<std::uint16_t>(load(entries + index * 2U, 2) & 0x7fffU);
+    for (unsigned index = 0; index < palette.size(); index += colors256 ? 256U : 16U) palette[index] = transparent;
+    return palette;
 }
 
 std::uint16_t Engine2d::extended_color(const Vram& vram, unsigned slot, std::uint32_t entry) const noexcept {
@@ -149,43 +166,47 @@ void Engine2d::draw_text_layer(unsigned bg, unsigned line, const Vram& vram, con
     const auto wide = (size & 1U) != 0;
     const auto tall = (size & 2U) != 0;
     const auto colors256 = (control & 0x80U) != 0;
-    const auto palette = main_ ? 0x000U : 0x400U;
     const auto extended = colors256 && (display & 0x4000'0000U) != 0;
     const auto slot = bg < 2 && (control & 0x2000U) != 0 ? bg + 2U : bg;
     const auto row = (control & 0x40U) != 0 ? line - line % bg_mosaic_height() : line;
     const auto y = (row + bg_offset(bg, true)) & (tall ? 511U : 255U);
     const auto hofs = bg_offset(bg, false);
     const auto x_mask = wide ? 511U : 255U;
-    // Une tuile à la fois : son entrée dans la carte et sa ligne (4 octets, ou
-    // 8 en 256 couleurs, alignés) servent à tous ses points de la ligne. Une
-    // ligne de tuile nulle ne donne que des points vides.
-    for (unsigned x = 0; x < width;) {
-        const auto px = (x + hofs) & x_mask;
-        const auto count = std::min(8U - (px & 7U), width - x);
-        const auto block = (px >> 8U) + (y >> 8U) * (wide ? 2U : 1U);
-        const auto entry_address = screen_base + block * 0x800U + ((y & 255U) >> 3U) * 64U + ((px & 255U) >> 3U) * 2U;
-        const auto entry = vram.read(area, entry_address & area_mask, 2);
+    const auto map_row = screen_base + (y >> 8U) * (wide ? 0x1000U : 0x800U) + ((y & 255U) >> 3U) * 64U;
+    const auto palette = background_palette(memory, colors256);
+    // Une tuile entière à la fois, depuis celle que le défilement entame : son
+    // entrée dans la carte, puis sa ligne (4 octets, ou 8 en 256 couleurs,
+    // alignés), un quartet ou un octet par point. Une ligne de tuile nulle ne
+    // donne que des points vides.
+    const auto skipped = hofs & 7U;
+    std::array<std::uint16_t, width + 8> points;
+    for (unsigned x = 0; x < width + skipped; x += 8) {
+        const auto px = (x + hofs - skipped) & x_mask;
+        const auto entry = vram.read(area, (map_row + (px >> 8U) * 0x800U + ((px & 255U) >> 3U) * 2U) & area_mask, 2);
         const auto ty = (entry & 0x800U) != 0 ? 7U - (y & 7U) : y & 7U;
         const auto tile = entry & 0x3ffU;
         const auto row_address = (colors256 ? char_base + tile * 64U + ty * 8U : char_base + tile * 32U + ty * 4U) & area_mask;
         std::uint64_t tile_row = vram.read(area, row_address, 4);
         if (colors256) tile_row |= std::uint64_t{vram.read(area, row_address + 4U, 4)} << 32U;
-        const auto out = colors.subspan(x, count);
-        x += count;
+        auto* const out = &points[x];
         if (tile_row == 0) {
-            std::fill(out.begin(), out.end(), transparent);
+            std::fill_n(out, 8, transparent);
             continue;
         }
-        const auto flip = (entry & 0x400U) != 0;
-        for (unsigned i = 0; i < count; ++i) {
-            const auto tx = flip ? 7U - ((px & 7U) + i) : (px & 7U) + i;
-            auto index = static_cast<std::uint32_t>(colors256 ? (tile_row >> (tx * 8U)) & 0xffU : (tile_row >> (tx * 4U)) & 15U);
-            if (index != 0 && !colors256) index += (entry >> 12U) * 16U;
-            if (index == 0) out[i] = transparent;
-            else if (extended) out[i] = extended_color(vram, slot, (entry >> 12U) * 256U + index);
-            else out[i] = palette_color(memory, palette + index * 2U);
+        const auto flip = (entry & 0x400U) != 0 ? 7U : 0U;
+        if (!colors256) {
+            const auto* const colors16 = &palette[(entry >> 12U) * 16U];
+            for (unsigned i = 0; i < 8; ++i) out[i] = colors16[(tile_row >> ((i ^ flip) * 4U)) & 15U];
+        } else if (!extended) {
+            for (unsigned i = 0; i < 8; ++i) out[i] = palette[(tile_row >> ((i ^ flip) * 8U)) & 0xffU];
+        } else {
+            for (unsigned i = 0; i < 8; ++i) {
+                const auto index = static_cast<std::uint32_t>((tile_row >> ((i ^ flip) * 8U)) & 0xffU);
+                out[i] = index == 0 ? transparent : extended_color(vram, slot, (entry >> 12U) * 256U + index);
+            }
         }
     }
+    std::copy_n(points.begin() + skipped, width, colors.begin());
 }
 
 BrightnessTable brightness_table(std::uint32_t master_brightness) noexcept {
@@ -199,6 +220,22 @@ BrightnessTable brightness_table(std::uint32_t master_brightness) noexcept {
         table[five] = static_cast<std::uint8_t>((six << 2U) | (six >> 4U));
     }
     return table;
+}
+
+void to_argb(std::span<const std::uint16_t, Engine2d::width> colors, std::uint32_t master_brightness,
+             std::span<std::uint32_t, Engine2d::width> out) noexcept {
+    if ((master_brightness & 0xc000U) != 0) {
+        const auto table = brightness_table(master_brightness);
+        for (unsigned x = 0; x < Engine2d::width; ++x) out[x] = to_argb(colors[x], table);
+        return;
+    }
+    // Sans luminosité maîtresse : les 5 bits de chaque composante, puis ceux
+    // que leurs passages à 6 et à 8 bits répètent en bas (4, 4 et 3).
+    for (unsigned x = 0; x < Engine2d::width; ++x) {
+        const std::uint32_t color = colors[x];
+        const auto fives = ((color & 31U) << 16U) | ((color & 0x3e0U) << 3U) | ((color >> 10U) & 31U);
+        out[x] = 0xff00'0000U | (fives << 3U) | ((fives & 0x0010'1010U) >> 2U) | ((fives >> 3U) & 0x0003'0303U);
+    }
 }
 
 std::uint32_t to_argb(std::uint16_t color, std::uint32_t master_brightness) noexcept {

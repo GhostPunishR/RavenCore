@@ -14,8 +14,35 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - En local, sur Pokémon Argent SoulSilver (le jeu active l'anticrénelage), 120 images depuis cinq états : de 700 à 1 800 points changent par image, le long des silhouettes du décor, des personnages et de la Poké Ball. Vitesse inchangée au village de Bourg Geon (120 images/s avec ou sans) ; `valgrind --tool=lackey` y compte 1,8 % d'instructions de plus sur 30 images.
   - Test : `nds_raven_anti_aliasing`, couverture des bords (diagonale, quart de point, bord entre deux points, carré, point, segment), mélange sur le plan d'effacement et sur une surface cachée tracée avant ou après, translucides, maillage sans couture, marquage des bords, ombre d'alpha 31 et rendu par bandes.
 
+### Modifié
+
+- **RavenNDS environ trois fois moins coûteux**, avec les mêmes images, le même son et les mêmes états. En local, sur Pokémon Argent SoulSilver, 14 parties et 6 200 images sont identiques octet pour octet avant et après. Instructions exécutées par image (`valgrind --tool=callgrind`, en millions) :
+
+  | Scène | Fil principal avant | Après | 3D avant | Après |
+  | --- | --- | --- | --- | --- |
+  | Village | 98,2 | 32,9 | 64,3 | 19,3 |
+  | Village, un autre état | 95,8 | 30,5 | 54,9 | 17,3 |
+  | Combat | 51,5 | 8,9 | 7,2 | 1,5 |
+  | Introduction | 72,7 | 20,2 | 20,5 | 8,3 |
+
+  Le fil principal décide de la vitesse. Aucune mesure n'a encore été faite sur un téléphone.
+  - **Processeurs** (`cores/common/arm/`, `memory/`) : instructions décodées à la compilation, boucle d'exécution sans détour, chemins directs vers la RAM principale et la DTCM, blocs de mots pour `LDM`, `STM`, `PUSH` et `POP`.
+  - **Matériel** : timers, ordonnanceur, FIFO et DMA de géométrie ne calculent plus que ce qui change.
+  - **2D et 3D** : lignes composées et tracées entières plutôt que point par point.
+  - **Ce qui n'a pas changé n'est pas redessiné** (`machine/drawn_lines.hpp`, `ppu/raster/render_thread.hpp`) : beaucoup de jeux tournent à 30 images/s, et la moitié de leurs images répètent la précédente.
+  - **Lignes 2D sur leur propre fil** (`ppu/line_thread.hpp`), et **deux fils pour la 3D** si l'appareil a au moins quatre cœurs. La machine attend les lignes confiées avant toute écriture qu'elles pourraient lire. Sur une scène de test faite presque toute de 3D, le second fil passe de 69 à 119 images/s.
+  - L'option « Rendu 3D sur un second fil » devient **« Image sur d'autres fils »** ; sa clé, `ravenemu_nds_render_thread`, ne change pas.
+  - Tests : `nds_raven_drawn_lines` (réutilisation, écritures en milieu d'image), `nds_raven_direct_access` (chemins directs et blocs de mots), file des commandes dans `nds_raven_geometry`, bandes tracées dans le désordre dans `nds_raven_anti_aliasing`. ThreadSanitizer ne signale rien sur `nds_raven_drawn_lines` et `nds_raven_render_thread`.
+
 ### Corrigé
 
+- **3D NDS : les lignes suivent les pentes de la console** (`ppu/raster/edge_slope.hpp`). Les segments sortaient environ deux fois trop épais, et les fils de fer en pointillés sur les pentes douces. GBATEK ne donne pas la règle : RavenCore la déduit de relevés publics faits sur une console ([docs/nds_test_roms.md](docs/nds_test_roms.md)), sans en reprendre ni le code ni les données.
+  - Segments : sommet du bas exclu, un point par ligne de l'écran ou des paliers sans recouvrement, et rien hors de l'écran au lieu d'un point ramené au bord. Les 198 404 segments relevés sont identiques, contre 1 092 avant.
+  - Fils de fer : chaque bord est d'un seul tenant.
+  - Un polygone vu par la tranche (sommets alignés, tous distincts) n'est plus dessiné en petite taille, ni s'il est vertical : GBATEK n'excepte que les vrais segments de l'exclusion des bords droits verticaux. Un quadrilatère replié sur lui-même est rempli, au lieu d'être pris pour une ligne.
+  - polyrastertest : 1 243 points faux au lieu de 2 586 sur les 37 tests utilisables. Les bords des polygones pleins ne suivent pas encore cette règle.
+  - En local, sur Pokémon Argent SoulSilver, 120 images depuis neuf états : jusqu'à 1 181 points changent au laboratoire (murs et meubles vus par la tranche), 0 à 274 en extérieur, aucun en combat ni dans l'introduction. Le tracé des polygones compte 3 à 47 % d'instructions de moins selon la scène (`valgrind --tool=lackey`) : une ligne ne se calcule plus en entier pour chaque bande. Le format des états ne change pas.
+  - Test : `nds_raven_edge_slope` (nouveau), règle des pentes, segments, bandes, fils de fer, polygones vus par la tranche et quadrilatère replié. Chaque règle retirée fait échouer le test.
 - **3D NDS : deux translucides du même identifiant ne se mêlent plus deux fois.** GBATEK (« Anti-Aliasing ») rappelle que le même identifiant de polygone (POLYGON_ATTR bits 24-29) empêche normalement de mêler deux fois un point translucide. RavenCore les mêlait l'un sur l'autre. Chaque point garde désormais l'identifiant du dernier point translucide dessiné : un point translucide du même identifiant n'y est plus dessiné, avec ou sans mélange, et un point opaque l'efface. Les ombres gardent leur propre règle. Ce tampon reste hors de l'état instantané, comme le pochoir : le format des états ne change pas.
   - En local, sur Pokémon Argent SoulSilver, 120 images depuis huit états : une centaine de points changent au village de Bourg Geon (raccords des traînées de vent et de l'eau), 34 sur la machine du choix du starter, 5 à 11 au laboratoire et sur la Route 29, aucun en combat.
   - Test : `nds_raven_render`, deux translucides superposés, du même identifiant ou non, avec et sans mélange, sur deux images de suite. Les tests qui superposaient deux translucides pour vérifier la profondeur ou le tri leur donnent des identifiants différents.

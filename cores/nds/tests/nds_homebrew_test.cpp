@@ -40,7 +40,7 @@ unsigned number_at(const Machine& machine, unsigned row) {
     return static_cast<unsigned>(std::stoul(text.substr(12)));
 }
 
-void write_screenshot(const Machine& machine, const char* path) {
+void write_screenshot(Machine& machine, const char* path) {
     std::ofstream out{path, std::ios::binary};
     out << "P6\n256 384\n255\n";
     for (const auto argb : machine.frame()) {

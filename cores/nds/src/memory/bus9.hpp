@@ -4,6 +4,7 @@
 #include "bios/bios_image.hpp"
 #include "machine/hardware.hpp"
 #include "memory/bus_hooks.hpp"
+#include "memory/code_window.hpp"
 #include "memory/memory_timing.hpp"
 
 #include <cstdint>
@@ -25,24 +26,37 @@ public:
     explicit Bus9(Hardware& hardware) : hw_(hardware), bios_(bios_image(arm9_bios_code, arm9_bios_size)) {}
 
     std::uint32_t code32(std::uint32_t address) {
-        Region region{};
-        const auto* at = locate(address, false, true, region);
-        hw_.arm9_cycles += static_cast<Cycles>(code_cost(region));
-        return at != nullptr ? load(at, 4) : other_read(address, 4, region);
+        const auto offset = code_.offset(address);
+        if (offset >= code_.size) return fetch_elsewhere(address, 4);
+        hw_.arm9_cycles += code_.costs.word;
+        return load<4>(code_.at + offset);
     }
-    // Un demi-mot Thumb coûte la moitié du mot lu par l'ARM9.
     std::uint32_t code16(std::uint32_t address) {
-        Region region{};
-        const auto* at = locate(address, false, true, region);
-        hw_.arm9_cycles += static_cast<Cycles>((code_cost(region) + 1) / 2);
-        return at != nullptr ? load(at, 2) : other_read(address, 2, region);
+        const auto offset = code_.offset(address);
+        if (offset >= code_.size) return fetch_elsewhere(address, 2);
+        hw_.arm9_cycles += code_.costs.half;
+        return load<2>(code_.at + offset);
     }
-    std::uint32_t read8(std::uint32_t address) { return read(address, 1); }
-    std::uint32_t read16(std::uint32_t address) { return read(address, 2); }
-    std::uint32_t read32(std::uint32_t address) { return read(address, 4); }
-    void write8(std::uint32_t address, std::uint32_t value) { write(address, value, 1); }
-    void write16(std::uint32_t address, std::uint32_t value) { write(address, value, 2); }
-    void write32(std::uint32_t address, std::uint32_t value) { write(address, value, 4); }
+    std::uint32_t read8(std::uint32_t address) { return read<1>(address); }
+    std::uint32_t read16(std::uint32_t address) { return read<2>(address); }
+    std::uint32_t read32(std::uint32_t address) { return read<4>(address); }
+    void write8(std::uint32_t address, std::uint32_t value) { write<1>(address, value); }
+    void write16(std::uint32_t address, std::uint32_t value) { write<2>(address, value); }
+    void write32(std::uint32_t address, std::uint32_t value) { write<4>(address, value); }
+    // `count` mots consécutifs de la DTCM ou de la RAM principale, leur temps
+    // d'accès compté comme mot par mot ; vide ailleurs.
+    WordBlock read_block(std::uint32_t address, unsigned count) noexcept {
+        auto& cp = hw_.cp15;
+        const auto last = address + (count - 1) * 4;
+        if (cp.reads_itcm(address) || last < address) return {};
+        return block(address, last, count, cp.reads_dtcm(address), cp.reads_dtcm(last), (cp.control() & Cp15::data_cache) != 0);
+    }
+    WordBlock write_block(std::uint32_t address, unsigned count) noexcept {
+        auto& cp = hw_.cp15;
+        const auto last = address + (count - 1) * 4;
+        if (cp.in_itcm(address) || last < address) return {};
+        return block(address, last, count, cp.in_dtcm(address), cp.in_dtcm(last), false);
+    }
     void internal(int cycles) noexcept { hw_.arm9_cycles += static_cast<Cycles>(cycles); }
 
     std::optional<std::uint32_t> coprocessor_read(arm::CoprocessorAccess access) const noexcept {
@@ -51,8 +65,10 @@ public:
     }
     bool coprocessor_write(arm::CoprocessorAccess access, std::uint32_t value) noexcept {
         if (access.coprocessor != 15) return false;
-        if (hw_.cp15.write(access, value)) hw_.arm9_halted = true;
+        if (hw_.cp15.write(access, value)) hw_.halt_arm9();
         cp15_changed = true;
+        hw_.arm9_limit = 0;
+        code_.close();
         return true;
     }
     bool software_interrupt(std::uint32_t comment, bool thumb) {
@@ -61,27 +77,20 @@ public:
     // Rechargement du pipeline : deux mots en ARM ; en Thumb, les deux
     // demi-mots viennent d'une seule lecture de 32 bits.
     void refill(std::uint32_t address, bool thumb) {
-        Region region{};
-        static_cast<void>(locate(address, false, true, region));
-        hw_.arm9_cycles += static_cast<Cycles>(code_cost(region) * (thumb ? 1 : 2));
+        if (code_.offset(address) >= code_.size) refill_elsewhere(address, thumb);
+        else hw_.arm9_cycles += thumb ? code_.costs.word : code_.costs.word * 2;
     }
+    // Referme le bloc de code : la carte mémoire a pu changer.
+    void close_code() noexcept { code_.close(); }
 
     // Lecture sans coût ni effet sur les E/S, pour l'hôte (tests, débogage).
-    [[nodiscard]] std::uint32_t peek(std::uint32_t address, unsigned width) {
-        Region region{};
-        const auto* at = locate(address, false, false, region);
-        return at != nullptr ? load(at, width) : 0U;
-    }
+    [[nodiscard]] std::uint32_t peek(std::uint32_t address, unsigned width);
 
     // Accès de la DMA : par le bus, sans les TCM (GBATEK, « DS DMA Transfers »).
-    std::uint32_t dma_read16(std::uint32_t address) { return dma_access([&] { return read(address, 2); }); }
-    std::uint32_t dma_read32(std::uint32_t address) { return dma_access([&] { return read(address, 4); }); }
-    void dma_write16(std::uint32_t address, std::uint32_t value) {
-        dma_access([&] { write(address, value, 2); return 0U; });
-    }
-    void dma_write32(std::uint32_t address, std::uint32_t value) {
-        dma_access([&] { write(address, value, 4); return 0U; });
-    }
+    std::uint32_t dma_read16(std::uint32_t address) { return dma_read<2>(address); }
+    std::uint32_t dma_read32(std::uint32_t address) { return dma_read<4>(address); }
+    void dma_write16(std::uint32_t address, std::uint32_t value) { dma_write<2>(address, value); }
+    void dma_write32(std::uint32_t address, std::uint32_t value) { dma_write<4>(address, value); }
     // DMA de géométrie (mode 7) : tant que le FIFO est à moins de la moitié,
     // un canal actif y envoie jusqu'à 112 mots (GBATEK, « GXFIFO Access via
     // DMA »). Les écritures de la DMA n'en relancent pas d'autre.
@@ -118,70 +127,115 @@ public:
     bool cp15_changed{};
 
 private:
-    // Octet visé par l'accès, ou nullptr pour les E/S, le slot GBA, la VRAM et
-    // les zones vides. La DTCM ne sert pas au code.
-    std::uint8_t* locate(std::uint32_t address, bool write, bool code, Region& region) noexcept {
-        auto& cp = hw_.cp15;
-        if (dma_) {
-            // la DMA ne voit pas les TCM
-        } else if (cp.in_itcm(address) && (write || cp.itcm_reads())) {
-            region = Region::tcm;
-            return cp.itcm(address);
-        }
-        if (!dma_ && !code && cp.in_dtcm(address) && (write || cp.dtcm_reads())) {
-            region = Region::tcm;
-            return cp.dtcm(address);
-        }
-        switch (address >> 24U) {
-        case 0x02: region = Region::main_ram; return hw_.memory.main(address);
-        case 0x03: region = Region::wram; return hw_.memory.wram9(address);
-        case 0x04: region = Region::io; return nullptr;
-        case 0x05: region = Region::palette; return &hw_.memory.palette[address & 0x7ffU];
-        case 0x06: region = Region::vram; return nullptr;
-        case 0x07: region = Region::oam; return &hw_.memory.oam[address & 0x7ffU];
-        case 0x08:
-        case 0x09: region = Region::gba_rom; return nullptr;
-        case 0x0a: region = Region::gba_ram; return nullptr;
-        case 0xff:
-            if (address >= 0xffff'0000U) {
-                region = Region::bios;
-                return write ? nullptr : &bios_[address & (arm9_bios_size - 1)];
-            }
-            [[fallthrough]];
-        default: region = Region::none; return nullptr;
-        }
-    }
+    // Temps de lecture du code. Un demi-mot Thumb coûte la moitié du mot lu par
+    // l'ARM9.
+    struct CodeCosts {
+        Cycles word{};
+        Cycles half{};
+    };
 
-    [[nodiscard]] int code_cost(Region region) const noexcept {
-        const auto cached = (hw_.cp15.control() & Cp15::instruction_cache) != 0;
-        if (cached && (region == Region::main_ram || region == Region::bios)) return 1;
-        return arm9_code_cost(region);
-    }
-    void charge_data(Region region, std::uint32_t address, unsigned width, bool write) noexcept {
-        const auto sequential = region == last_region_ && address == last_address_ + last_width_;
-        auto cost = arm9_data_costs(region).cost(sequential, width);
-        if (!write && region == Region::main_ram && (hw_.cp15.control() & Cp15::data_cache) != 0) cost = 1;
+    // GXFIFO et les ports des commandes : la cible habituelle de la DMA de géométrie.
+    static constexpr std::uint32_t geometry_ports = 0x0400'0400U;
+    static constexpr std::uint32_t geometry_ports_size = 0x200;
+
+    static constexpr bool in_main_ram(std::uint32_t address) noexcept { return (address >> 24U) == 0x02U; }
+
+    std::uint8_t* locate(std::uint32_t address, bool write, bool code, Region& region) noexcept;
+    [[nodiscard]] CodeCosts code_costs(Region region) const noexcept;
+    void open_code(std::uint32_t address) noexcept;
+    std::uint32_t fetch_elsewhere(std::uint32_t address, unsigned width);
+    void refill_elsewhere(std::uint32_t address, bool thumb);
+
+    void charge(Region region, std::uint32_t address, unsigned width, int cost) noexcept {
         hw_.arm9_cycles += static_cast<Cycles>(cost);
         last_region_ = region;
         last_address_ = address;
         last_width_ = width;
     }
-
-    std::uint32_t read(std::uint32_t address, unsigned width) {
-        Region region{};
-        const auto* at = locate(address, false, false, region);
-        charge_data(region, address, width, false);
-        return at != nullptr ? load(at, width) : other_read(address, width, region);
+    void charge_data(Region region, std::uint32_t address, unsigned width, bool write) noexcept {
+        const auto sequential = region == last_region_ && address == last_address_ + last_width_;
+        auto cost = arm9_data_costs(region).cost(sequential, width);
+        if (!write && region == Region::main_ram && (hw_.cp15.control() & Cp15::data_cache) != 0) cost = 1;
+        charge(region, address, width, cost);
     }
-    void write(std::uint32_t address, std::uint32_t value, unsigned width) {
-        Region region{};
-        auto* at = locate(address, true, false, region);
-        charge_data(region, address, width, true);
-        // Palettes, VRAM et OAM ignorent les écritures de 8 bits (GBATEK).
-        if (width == 1 && (region == Region::palette || region == Region::vram || region == Region::oam)) return;
-        if (at != nullptr) store(at, value, width);
-        else if (region == Region::io) io_write(address, value, width);
-        else if (region == Region::vram) vram_write(address, value, width);
+
+    // Une DTCM fait au moins 4 Kio : quand elle ne contient ni le premier ni le
+    // dernier mot d'un bloc, elle n'en contient aucun.
+    WordBlock block(std::uint32_t address, std::uint32_t last, unsigned count, bool starts_in_dtcm, bool ends_in_dtcm,
+                    bool cached) noexcept {
+        if (starts_in_dtcm != ends_in_dtcm) return {};
+        const auto size = starts_in_dtcm ? Cp15::dtcm_size : Memory::main_ram_size;
+        auto* const at = starts_in_dtcm ? hw_.cp15.dtcm(address) : hw_.memory.main(address);
+        if (starts_in_dtcm) {
+            if (((address - hw_.cp15.dtcm_base()) & (size - 1U)) + count * 4 > size) return {};
+            charge(Region::tcm, last, 4, static_cast<int>(count));
+            return WordBlock{at};
+        }
+        if (!in_main_ram(address) || (address & (size - 1U)) + count * 4 > size) return {};
+        constexpr auto costs = arm9_data_costs(Region::main_ram);
+        const auto sequential = last_region_ == Region::main_ram && address == last_address_ + last_width_;
+        charge(Region::main_ram, last, 4,
+               cached ? static_cast<int>(count) : costs.cost(sequential, 4) + static_cast<int>(count - 1) * costs.cost(true, 4));
+        return WordBlock{at};
+    }
+
+    // Accès aux données. Presque tous visent la DTCM ou la RAM principale : ils
+    // ont ici leur chemin direct, les autres passent par `locate`.
+    template <unsigned Width>
+    std::uint32_t read(std::uint32_t address) {
+        auto& cp = hw_.cp15;
+        if (!cp.reads_itcm(address)) {
+            if (cp.reads_dtcm(address)) {
+                charge(Region::tcm, address, Width, 1);
+                return load<Width>(cp.dtcm(address));
+            }
+            if (in_main_ram(address)) return read_main_ram<Width>(address);
+        }
+        return read_elsewhere(address, Width);
+    }
+    template <unsigned Width>
+    void write(std::uint32_t address, std::uint32_t value) {
+        auto& cp = hw_.cp15;
+        if (!cp.in_itcm(address)) {
+            if (cp.in_dtcm(address)) {
+                charge(Region::tcm, address, Width, 1);
+                return store<Width>(cp.dtcm(address), value);
+            }
+            if (in_main_ram(address)) return write_main_ram<Width>(address, value);
+        }
+        write_elsewhere(address, value, Width);
+    }
+    template <unsigned Width>
+    std::uint32_t read_main_ram(std::uint32_t address) {
+        charge_data(Region::main_ram, address, Width, false);
+        return load<Width>(hw_.memory.main(address));
+    }
+    template <unsigned Width>
+    void write_main_ram(std::uint32_t address, std::uint32_t value) {
+        charge_data(Region::main_ram, address, Width, true);
+        store<Width>(hw_.memory.main(address), value);
+    }
+    std::uint32_t read_elsewhere(std::uint32_t address, unsigned width);
+    void write_elsewhere(std::uint32_t address, std::uint32_t value, unsigned width);
+
+    template <unsigned Width>
+    std::uint32_t dma_read(std::uint32_t address) {
+        if (in_main_ram(address)) return read_main_ram<Width>(address);
+        dma_ = true;
+        const auto value = read_elsewhere(address, Width);
+        dma_ = false;
+        return value;
+    }
+    template <unsigned Width>
+    void dma_write(std::uint32_t address, std::uint32_t value) {
+        if (in_main_ram(address)) return write_main_ram<Width>(address, value);
+        if (Width == 4 && address - geometry_ports < geometry_ports_size) {
+            charge_data(Region::io, address, Width, true);
+            return write_geometry(address - geometry_ports, value, 0xffff'ffffU);
+        }
+        dma_ = true;
+        write_elsewhere(address, value, Width);
+        dma_ = false;
     }
 
     std::uint32_t other_read(std::uint32_t address, unsigned width, Region region);
@@ -189,17 +243,11 @@ private:
     std::uint32_t io_word(std::uint32_t address);
     void io_write(std::uint32_t address, std::uint32_t value, unsigned width);
     void io_write_word(std::uint32_t address, std::uint32_t value, std::uint32_t mask);
-
-    template <typename Access>
-    std::uint32_t dma_access(Access access) {
-        dma_ = true;
-        const auto value = access();
-        dma_ = false;
-        return value;
-    }
+    void write_geometry(std::uint32_t offset, std::uint32_t value, std::uint32_t mask);
 
     Hardware& hw_;
     std::vector<std::uint8_t> bios_;
+    CodeWindow<CodeCosts> code_;
     bool dma_{};
     bool feeding_geometry_{};
     Region last_region_{Region::none};

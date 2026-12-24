@@ -48,7 +48,7 @@ std::uint32_t texel(unsigned x, unsigned y, unsigned pattern) noexcept {
 class Scene {
 public:
     explicit Scene(bool threaded) {
-        machine.hw.render_thread.set_threaded(threaded);
+        machine.set_threaded(threaded);
         auto& bus = machine.bus9;
         write_texture(0);
         bus.write32(0x0400'0000U, 0x0001'0108U);  // DISPCNT : affichage normal, BG0 en 3D
@@ -192,7 +192,7 @@ void toggle_test() {
             scene->submit(frame);
             scene->machine.run_for(into_render);
         }
-        toggled.machine.hw.render_thread.set_threaded(frame % 2 == 1);
+        toggled.machine.set_threaded(frame % 2 == 1);
         check(!toggled.machine.hw.render_thread.busy(), "fil changé : le rendu en cours attendu d'abord");
         for (auto* scene : {&toggled, &direct}) scene->machine.run_frame();
         check(toggled.machine.frame() == direct.machine.frame(), "fil coupé ou rendu : image identique");

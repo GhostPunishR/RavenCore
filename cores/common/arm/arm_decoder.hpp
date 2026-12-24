@@ -1,10 +1,11 @@
 #pragma once
 
 #include <array>
+#include <utility>
 
-// Décodage des instructions ARM : une table de 4 096 entrées, indexée par les
+// Décodage des instructions ARM : une table de 4 096 fonctions, indexée par les
 // bits 27-20 et 7-4 de l'instruction, calculée à la compilation pour chaque
-// architecture. Classement d'après GBATEK, « ARM Instruction Summary ».
+// processeur. Classement d'après GBATEK, « ARM Instruction Summary ».
 // Inclus par cpu.hpp.
 namespace ravenemu::arm {
 
@@ -81,54 +82,67 @@ constexpr ArmOp decode_arm(std::uint32_t high, std::uint32_t low, bool armv5) no
     }
 }
 
-template <bool Armv5>
-inline constexpr auto arm_table = [] {
-    std::array<ArmOp, 4096> table{};
-    for (std::uint32_t index = 0; index < table.size(); ++index) table[index] = decode_arm(index >> 4U, index & 15U, Armv5);
-    return table;
-}();
+// Bits de l'instruction que sa fonction connaît à la compilation : code et S des
+// calculs, P, U, B (ou S), W et L des accès, lien des sauts, type de décalage ou
+// d'accès. Les entrées qui n'en diffèrent pas partagent la même fonction.
+constexpr std::uint32_t arm_known_bits(ArmOp op) noexcept {
+    switch (op) {
+    case ArmOp::data_immediate: return 0x03f0'0000U;
+    case ArmOp::data_shift_immediate:
+    case ArmOp::data_shift_register: return 0x03f0'0070U;
+    case ArmOp::halfword_transfer:
+    case ArmOp::single_transfer_register: return 0x01f0'0060U;
+    case ArmOp::single_transfer_immediate:
+    case ArmOp::block_transfer: return 0x01f0'0000U;
+    case ArmOp::branch: return 0x0100'0000U;
+    default: return 0;
+    }
+}
 
 } // namespace detail
 
 template <Architecture Arch, Bus BusType>
+template <ArmOp Op, std::uint32_t Bits>
 void Cpu<Arch, BusType>::execute_arm(std::uint32_t opcode) {
-    const auto index = ((opcode >> 16U) & 0xff0U) | ((opcode >> 4U) & 15U);
-    switch (detail::arm_table<armv5>[index]) {
-    case ArmOp::data_immediate: arm_data_immediate(opcode); break;
-    case ArmOp::data_shift_immediate: arm_data_shift_immediate(opcode); break;
-    case ArmOp::data_shift_register: arm_data_shift_register(opcode); break;
-    case ArmOp::status_read: arm_status_read(opcode); break;
-    case ArmOp::status_write_register: arm_status_write(opcode, regs.r[opcode & 15U]); break;
-    case ArmOp::status_write_immediate:
+    if constexpr (Op == ArmOp::data_immediate) arm_data_immediate<Bits>(opcode);
+    else if constexpr (Op == ArmOp::data_shift_immediate) arm_data_shift_immediate<Bits>(opcode);
+    else if constexpr (Op == ArmOp::data_shift_register) arm_data_shift_register<Bits>(opcode);
+    else if constexpr (Op == ArmOp::status_read) arm_status_read(opcode);
+    else if constexpr (Op == ArmOp::status_write_register) arm_status_write(opcode, regs.r[opcode & 15U]);
+    else if constexpr (Op == ArmOp::status_write_immediate)
         arm_status_write(opcode, std::rotr(opcode & 0xffU, static_cast<int>(((opcode >> 8U) & 15U) * 2U)));
-        break;
-    case ArmOp::branch_exchange: branch_exchange(regs.r[opcode & 15U]); break;
-    case ArmOp::branch_link_exchange: {
+    else if constexpr (Op == ArmOp::branch_exchange) branch_exchange(regs.r[opcode & 15U]);
+    else if constexpr (Op == ArmOp::branch_link_exchange) {
         const auto target = regs.r[opcode & 15U];
         regs.r[14] = current_ + 4;
         branch_exchange(target);
-        break;
-    }
-    case ArmOp::count_leading_zeros:
+    } else if constexpr (Op == ArmOp::count_leading_zeros)
         write_register((opcode >> 12U) & 15U, static_cast<std::uint32_t>(std::countl_zero(regs.r[opcode & 15U])));
-        break;
-    case ArmOp::saturating: arm_saturating(opcode); break;
-    case ArmOp::breakpoint: breakpoint(); break;
-    case ArmOp::signed_multiply: arm_signed_multiply(opcode); break;
-    case ArmOp::multiply: arm_multiply(opcode); break;
-    case ArmOp::multiply_long: arm_multiply_long(opcode); break;
-    case ArmOp::swap: arm_swap(opcode); break;
-    case ArmOp::halfword_transfer: arm_halfword_transfer(opcode); break;
-    case ArmOp::single_transfer_immediate: arm_single_transfer(opcode, opcode & 0xfffU); break;
-    case ArmOp::single_transfer_register:
-        arm_single_transfer(opcode, shift_by_immediate(regs.r[opcode & 15U], opcode >> 5U, (opcode >> 7U) & 31U).value);
-        break;
-    case ArmOp::block_transfer: arm_block_transfer(opcode); break;
-    case ArmOp::branch: arm_branch(opcode); break;
-    case ArmOp::coprocessor_register: arm_coprocessor_register(opcode); break;
-    case ArmOp::software_interrupt: software_interrupt(opcode & 0x00ff'ffffU); break;
-    case ArmOp::undefined: undefined_instruction(); break;
-    }
+    else if constexpr (Op == ArmOp::saturating) arm_saturating(opcode);
+    else if constexpr (Op == ArmOp::breakpoint) breakpoint();
+    else if constexpr (Op == ArmOp::signed_multiply) arm_signed_multiply(opcode);
+    else if constexpr (Op == ArmOp::multiply) arm_multiply(opcode);
+    else if constexpr (Op == ArmOp::multiply_long) arm_multiply_long(opcode);
+    else if constexpr (Op == ArmOp::swap) arm_swap(opcode);
+    else if constexpr (Op == ArmOp::halfword_transfer) arm_halfword_transfer<Bits>(opcode);
+    else if constexpr (Op == ArmOp::single_transfer_immediate) arm_single_transfer<Bits>(opcode, opcode & 0xfffU);
+    else if constexpr (Op == ArmOp::single_transfer_register)
+        arm_single_transfer<Bits>(opcode, shift_by_immediate<(Bits >> 5U) & 3U>(regs.r[opcode & 15U], (opcode >> 7U) & 31U).value);
+    else if constexpr (Op == ArmOp::block_transfer) arm_block_transfer<Bits>(opcode);
+    else if constexpr (Op == ArmOp::branch) arm_branch<Bits>(opcode);
+    else if constexpr (Op == ArmOp::coprocessor_register) arm_coprocessor_register(opcode);
+    else if constexpr (Op == ArmOp::software_interrupt) software_interrupt(opcode & 0x00ff'ffffU);
+    else undefined_instruction();
 }
+
+template <Architecture Arch, Bus BusType>
+constexpr std::array<typename Cpu<Arch, BusType>::Handler, 4096> Cpu<Arch, BusType>::arm_handlers =
+    []<std::uint32_t... Index>(std::integer_sequence<std::uint32_t, Index...>) {
+        return std::array<Handler, sizeof...(Index)>{[] {
+            constexpr auto op = detail::decode_arm(Index >> 4U, Index & 15U, armv5);
+            constexpr auto bits = (((Index >> 4U) << 20U) | ((Index & 15U) << 4U)) & detail::arm_known_bits(op);
+            return &call<&Cpu::template execute_arm<op, bits>>;
+        }()...};
+    }(std::make_integer_sequence<std::uint32_t, 4096>{});
 
 } // namespace ravenemu::arm

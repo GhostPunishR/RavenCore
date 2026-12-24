@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace ravenemu::nds {
 
@@ -37,16 +38,23 @@ void Machine::take_memory_of(Machine& previous) noexcept {
     std::copy(ram.begin(), ram.end(), previous.hw.memory.main_ram.begin());
     ram.swap(previous.hw.memory.main_ram);
     hw.cp15.take_dtcm_of(previous.hw.cp15);
+    bus9.close_code();
+    bus7.close_code();
 }
 
 void Machine::run_until(Cycles target) {
     while (hw.now < target && !sleeping()) {
-        const auto end = std::min({target, hw.scheduler.next(), hw.now + max_slice});
+        // Les deux CPU arrêtés : rien ne change avant le prochain événement.
+        const auto idle = hw.arm9_halted && !hw.irq9.line() && hw.arm7_halted && !hw.irq7.pending();
+        const auto end = std::min({target, hw.scheduler.next(), idle ? target : hw.now + max_slice});
         run_arm9(end);
         run_arm7(end);
         hw.now = end;
         settle(end);
     }
+    // L'état instantané attend des timers à l'heure.
+    hw.timers9.advance(hw.now);
+    hw.timers7.advance(hw.now);
 }
 
 // Pour l'hôte, une image dure LcdTiming::frame_cycles : la console qui
@@ -108,8 +116,8 @@ void Machine::run_arm9(Cycles end) {
             }
             hw.arm9_halted = false;
         }
-        arm9.set_irq_line(hw.irq9.line());
-        arm9.step();
+        hw.arm9_limit = limit;
+        arm9.run([this] { return hw.arm9_cycles < hw.arm9_limit; }, [this] { return hw.irq9.line(); });
         if (bus9.cp15_changed) sync_cp15();
     }
 }
@@ -117,6 +125,7 @@ void Machine::run_arm9(Cycles end) {
 // L'ARM7 sort de Halt, et de la veille, dès que IE ET IF n'est plus nul,
 // quel que soit IME.
 void Machine::run_arm7(Cycles end) {
+    if (std::exchange(hw.wram_moved, false)) bus7.close_code();
     while (hw.arm7_cycles < end) {
         if (hw.arm7_halted) {
             if (!hw.irq7.pending()) {
@@ -126,14 +135,14 @@ void Machine::run_arm7(Cycles end) {
             hw.arm7_halted = false;
             hw.asleep = false;
         }
-        arm7.set_irq_line(hw.irq7.line());
-        arm7.step();
+        hw.arm7_limit = end;
+        arm7.run([this] { return hw.arm7_cycles < hw.arm7_limit; }, [this] { return hw.irq7.line(); });
     }
 }
 
 void Machine::settle(Cycles now) {
-    hw.timers9.advance(now);
-    hw.timers7.advance(now);
+    if (hw.timers9.due(now)) hw.timers9.advance(now);
+    if (hw.timers7.due(now)) hw.timers7.advance(now);
     hw.sound.run(now);
     while (const auto event = hw.scheduler.take_due(now)) {
         if (*event == Event::lcd) on_lcd_event(hw.lcd.on_event(hw.scheduler, now), now);
@@ -145,8 +154,8 @@ void Machine::settle(Cycles now) {
             bus9.feed_geometry();
         }
     }
-    hw.scheduler.schedule(Event::timers9, hw.timers9.next_overflow());
-    hw.scheduler.schedule(Event::timers7, hw.timers7.next_overflow());
+    if (hw.timers9.due(now)) hw.scheduler.schedule(Event::timers9, hw.timers9.plan_overflow());
+    if (hw.timers7.due(now)) hw.scheduler.schedule(Event::timers7, hw.timers7.plan_overflow());
 }
 
 // Débuts de ligne : rendu et DMA de V-Blank ; H-Blank : DMA de H-Blank de
@@ -168,6 +177,7 @@ void Machine::on_lcd_event(LcdTiming::Phase phase, Cycles now) {
             hw.display_capture.end_frame();
             bus9.trigger_dma(DmaTiming::vblank);
             bus7.trigger_dma(DmaTiming::vblank);
+            hw.line_thread.finish();    // l'image est entière
             hw.render_thread.finish();  // avant de remplacer la RAM de rendu
             hw.geometry.on_vblank(now);  // SWAP_BUFFERS libéré
             hw.geometry_changed();
@@ -218,36 +228,53 @@ void Machine::feed_main_memory_display() {
 }
 
 // Chaque moteur dessine la ligne au début de celle-ci ; POWCNT1 bit 15 place
-// le moteur A sur l'écran du haut.
+// le moteur A sur l'écran du haut. Une ligne inchangée est encore à l'écran ;
+// les autres vont au fil des lignes (line_thread.hpp).
 void Machine::render_line(unsigned line) {
-    std::array<std::uint16_t, Engine2d::width> a{};
-    std::array<std::uint16_t, Engine2d::width> b{};
-    std::array<std::uint16_t, Engine2d::width> layer3d{};
-    std::array<std::uint8_t, Engine2d::width> alpha3d{};
+    const auto a_on_top = (hw.power_control9 & 0x8000U) != 0;
+    const auto screen_line = [&](bool top) {
+        const auto start = line * Engine2d::width + (top ? 0U : Hardware::screen_pixels);
+        return LineThread::Pixels{&hw.frame[start], Engine2d::width};
+    };
+    auto& a = hw.engine_a;
+    a.start_line(line);
+    // Ce qu'une capture ou un autre mode d'affichage lit ou écrit n'attend pas.
+    if (((a.display_control() >> 16U) & 3U) >= 2 || hw.display_capture.active()) {
+        hw.drawn_a.forget(line);
+        render_captured_line(line, screen_line(a_on_top));
+    } else {
+        const auto image = a.shows_three_d() ? hw.render_thread.image() : 0U;
+        if (!hw.drawn_a.holds(line, {a.line_source(), hw.vram.screen_revision(true) + hw.memory.screen_revision + image, a_on_top}))
+            hw.line_thread.push(true, line, hw.drawn_a.engine(line), screen_line(a_on_top));
+    }
+    a.advance_references();
+    auto& b = hw.engine_b;
+    b.start_line(line);
+    if (!hw.drawn_b.holds(line, {b.line_source(), hw.vram.screen_revision(false) + hw.memory.screen_revision, !a_on_top}))
+        hw.line_thread.push(false, line, hw.drawn_b.engine(line), screen_line(!a_on_top));
+    b.advance_references();
+}
+
+// Ligne du moteur A dessinée sur-le-champ : la capture en écrit l'image dans
+// la VRAM, et les modes 2 et 3 montrent la VRAM ou la FIFO.
+void Machine::render_captured_line(unsigned line, std::span<std::uint32_t, Engine2d::width> out) {
+    auto& engine = hw.engine_a;
+    std::array<std::uint16_t, Engine2d::width> colors;
+    std::array<std::uint16_t, Engine2d::width> layer3d;
+    std::array<std::uint8_t, Engine2d::width> alpha3d;
     hw.render_thread.wait_line(line);
     hw.renderer.line(line, layer3d, alpha3d);
-    hw.engine_a.render_line(line, hw.vram, hw.memory, a, layer3d.data(), alpha3d.data());
-    hw.engine_b.render_line(line, hw.vram, hw.memory, b);
+    engine.compose_line(line, hw.vram, hw.memory, colors, layer3d.data(), alpha3d.data());
     // La FIFO de la RAM principale sert à l'affichage (mode 3) et à la capture.
-    const auto fifo_display = ((hw.engine_a.display_control() >> 16U) & 3U) == 3;
+    const auto fifo_display = ((engine.display_control() >> 16U) & 3U) == 3;
     std::array<std::uint16_t, Engine2d::width> fifo{};
     if (fifo_display || hw.display_capture.reads_fifo(line)) {
         feed_main_memory_display();
         fifo = hw.main_memory_display.take_line();
     }
-    if (fifo_display) a = fifo;
-    hw.display_capture.capture_line(line, hw.engine_a.graphics_line(), layer3d, fifo, hw.vram, hw.engine_a.display_control());
-    const auto a_on_top = (hw.power_control9 & 0x8000U) != 0;
-    auto* top = &hw.frame[line * Engine2d::width];
-    auto* bottom = &hw.frame[Hardware::screen_pixels + line * Engine2d::width];
-    const auto brightness_a = brightness_table(hw.engine_a.master_brightness());
-    const auto brightness_b = brightness_table(hw.engine_b.master_brightness());
-    for (unsigned x = 0; x < Engine2d::width; ++x) {
-        const auto pixel_a = to_argb(a[x], brightness_a);
-        const auto pixel_b = to_argb(b[x], brightness_b);
-        top[x] = a_on_top ? pixel_a : pixel_b;
-        bottom[x] = a_on_top ? pixel_b : pixel_a;
-    }
+    if (fifo_display) colors = fifo;
+    hw.display_capture.capture_line(line, engine.graphics_line(), layer3d, fifo, hw.vram, engine.display_control());
+    to_argb(colors, engine.master_brightness(), out);
 }
 
 void Machine::sync_cp15() noexcept {

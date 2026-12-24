@@ -222,6 +222,7 @@ void PolygonAssembler::complete(std::span<const ClipVertex> polygon, bool flip, 
 
 void PolygonAssembler::swap(std::uint32_t parameters) {
     rendering_ = std::move(building_);
+    rendering_.revision = ++swaps_;
     building_ = PolygonRam{};
     building_.swap_parameters = parameters & 3U;
     previous_stored_whole_ = false;  // ses sommets sont dans l'autre jeu

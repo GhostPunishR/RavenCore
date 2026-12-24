@@ -100,9 +100,19 @@ public:
     // puis les reprend : leurs adresses restent celles que l'hôte connaît.
     // `previous`, qui garde les anciens tampons de celle-ci, ne sert plus.
     void take_memory_of(Machine& previous) noexcept;
+    // Dessin sur des fils à part, la 3D (render_thread.hpp) et les lignes 2D
+    // (line_thread.hpp), ou sur celui de l'appelant : l'image est la même.
+    void set_threaded(bool threaded) {
+        hw.line_thread.set_threaded(threaded);
+        hw.render_thread.set_threaded(threaded);
+    }
     // Les deux écrans de la dernière image, en ARGB8888 : 256 × 192 en haut,
-    // puis 256 × 192 en bas.
-    [[nodiscard]] const std::vector<std::uint32_t>& frame() const noexcept { return hw.frame; }
+    // puis 256 × 192 en bas. Attend les lignes confiées à leur fil : entre deux
+    // run_frame, il n'y en a plus.
+    [[nodiscard]] const std::vector<std::uint32_t>& frame() {
+        hw.line_thread.finish();
+        return hw.frame;
+    }
 
     Hardware hw;
     Bus9 bus9{hw};
@@ -133,6 +143,7 @@ private:
     void run_arm7(Cycles end);
     void settle(Cycles now);
     void render_line(unsigned line);
+    void render_captured_line(unsigned line, std::span<std::uint32_t, Engine2d::width> out);
     void arm_main_memory_display() noexcept;
     void feed_main_memory_display();
     void on_lcd_event(LcdTiming::Phase phase, Cycles now);

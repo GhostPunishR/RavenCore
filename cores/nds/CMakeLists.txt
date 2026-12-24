@@ -14,18 +14,25 @@ add_library(nds_raven_core STATIC
     src/ppu/geometry/matrix_unit.cpp
     src/ppu/geometry/polygon_assembler.cpp
     src/ppu/engine2d.cpp
+    src/ppu/line_thread.cpp
     src/ppu/object_renderer.cpp
     src/ppu/display_capture.cpp
     src/ppu/raster/anti_aliasing.cpp
     src/ppu/raster/edge_marking.cpp
     src/ppu/raster/fog.cpp
+    src/ppu/raster/polygon_outline.cpp
+    src/ppu/raster/polygon_painter.cpp
     src/ppu/raster/rasterizer.cpp
     src/ppu/raster/renderer.cpp
     src/ppu/raster/render_thread.cpp
+    src/ppu/raster/span_points.cpp
+    src/ppu/raster/texture_row.cpp
     src/ppu/raster/texture_sampler.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
     src/machine/machine_state.cpp
+    src/memory/bus7.cpp
+    src/memory/bus9.cpp
     src/memory/io7.cpp
     src/memory/io9.cpp
     src/rtc/real_time_clock.cpp
@@ -83,6 +90,19 @@ if(BUILD_TESTING)
     target_link_libraries(nds_raven_render_thread_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_render_thread COMMAND nds_raven_render_thread_tests)
 
+    # Lignes et rendus 3D réutilisés : images et états identiques à ceux d'une
+    # machine qui redessine tout.
+    add_executable(nds_raven_drawn_lines_tests tests/nds_drawn_lines_test.cpp)
+    target_include_directories(nds_raven_drawn_lines_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_drawn_lines_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_drawn_lines COMMAND nds_raven_drawn_lines_tests)
+
+    # Bus de l'ARM9 : mots en bloc, et code qui suit la carte mémoire.
+    add_executable(nds_raven_direct_access_tests tests/nds_direct_access_test.cpp)
+    target_include_directories(nds_raven_direct_access_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_direct_access_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_direct_access COMMAND nds_raven_direct_access_tests)
+
     # Horloge temps réel, pilotée bit par bit.
     add_executable(nds_raven_rtc_tests tests/nds_rtc_test.cpp)
     target_include_directories(nds_raven_rtc_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
@@ -118,6 +138,11 @@ if(BUILD_TESTING)
     target_include_directories(nds_raven_render_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_render_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_render COMMAND nds_raven_render_tests)
+    # Segments et fils de fer : pentes des bords.
+    add_executable(nds_raven_edge_slope_tests tests/nds_edge_slope_test.cpp)
+    target_include_directories(nds_raven_edge_slope_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_edge_slope_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_edge_slope COMMAND nds_raven_edge_slope_tests)
     add_executable(nds_raven_texture_tests tests/nds_texture_test.cpp)
     target_include_directories(nds_raven_texture_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
     target_link_libraries(nds_raven_texture_tests PRIVATE nds_raven_core)

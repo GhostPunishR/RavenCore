@@ -103,12 +103,12 @@ nds::DateTime host_date_time() {
     return date;
 }
 
-// Une machine neuve sur la ROM, dans la langue choisie, avec ou sans le fil du
-// rendu 3D, la puce de sauvegarde adossée à SAVE_RAM, l'horloge à l'heure de
+// Une machine neuve sur la ROM, dans la langue choisie, avec ou sans les fils
+// du dessin, la puce de sauvegarde adossée à SAVE_RAM, l'horloge à l'heure de
 // l'appareil.
 std::unique_ptr<nds::Machine> new_machine(nds::SharedRom rom, const std::vector<std::uint8_t>& save_ram) {
     auto machine = std::make_unique<nds::Machine>(std::move(rom), nds_options::user_settings());
-    machine->hw.render_thread.set_threaded(nds_options::render_thread());
+    machine->set_threaded(nds_options::render_thread());
     machine->hw.card.save().set_backing(save_ram);
     machine->set_date_time(host_date_time());
     return machine;
@@ -197,7 +197,7 @@ retro_game_geometry geometry(const Screens& screens) {
 // géométrie va au frontend.
 void update_options() {
     if (!nds_options::updated()) return;
-    game->machine->hw.render_thread.set_threaded(nds_options::render_thread());
+    game->machine->set_threaded(nds_options::render_thread());
     const auto layout = nds_options::screen_layout();
     if (layout == game->screens.layout()) return;
     game->screens.set_layout(layout);

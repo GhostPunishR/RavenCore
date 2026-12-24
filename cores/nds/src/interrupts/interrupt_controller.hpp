@@ -36,16 +36,23 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(master_, enable_, flags_);
+        if constexpr (Archive::loading) refresh();
     }
     explicit InterruptController(std::uint32_t valid_bits) noexcept : valid_(valid_bits) {}
 
-    void request(unsigned bit) noexcept { flags_ |= (1U << bit) & valid_; }
+    void request(unsigned bit) noexcept {
+        flags_ |= (1U << bit) & valid_;
+        refresh();
+    }
     // Une interruption permise attend : fin de Halt.
-    [[nodiscard]] bool pending() const noexcept { return (enable_ & flags_) != 0; }
+    [[nodiscard]] bool pending() const noexcept { return pending_; }
     // Ligne IRQ du CPU : IME, puis IE ET IF.
-    [[nodiscard]] bool line() const noexcept { return master_ && pending(); }
+    [[nodiscard]] bool line() const noexcept { return line_; }
     [[nodiscard]] bool master() const noexcept { return master_; }
-    void set_master(bool enabled) noexcept { master_ = enabled; }
+    void set_master(bool enabled) noexcept {
+        master_ = enabled;
+        refresh();
+    }
     [[nodiscard]] std::uint32_t enabled() const noexcept { return enable_; }
     [[nodiscard]] std::uint32_t flags() const noexcept { return flags_; }
 
@@ -68,13 +75,23 @@ public:
         case 0x214: flags_ &= ~(value & mask); break;
         default: break;
         }
+        refresh();
     }
 
 private:
+    void refresh() noexcept {
+        pending_ = (enable_ & flags_) != 0;
+        line_ = master_ && pending_;
+    }
+
     std::uint32_t valid_;
     bool master_{};
     std::uint32_t enable_{};
     std::uint32_t flags_{};
+    // Déduits des trois précédents à chaque changement, hors état : la machine
+    // les lit avant chaque instruction.
+    bool pending_{};
+    bool line_{};
 };
 
 } // namespace ravenemu::nds

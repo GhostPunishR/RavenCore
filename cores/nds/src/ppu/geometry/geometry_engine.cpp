@@ -62,7 +62,7 @@ Cycles GeometryEngine::duration(std::uint8_t command) const noexcept {
     return base_duration(command) + (extra ? 30U : 0U);
 }
 
-void GeometryEngine::run(Cycles now) {
+void GeometryEngine::run_commands(Cycles now) {
     while (true) {
         if (busy_until_ > time_) {
             if (busy_until_ > now) break;
@@ -73,7 +73,8 @@ void GeometryEngine::run(Cycles now) {
         const auto command = fifo_.front().command;
         const auto count = entries_of(command);
         if (fifo_.total() < count) break;  // paramètres encore attendus
-        std::array<std::uint32_t, 32> parameters{};
+        std::array<std::uint32_t, 32> parameters;  // seuls ceux de la commande sont lus…
+        parameters[1] = 0;                         // … ou deux, pour toutes les commandes de sommet
         for (std::size_t index = 0; index < count; ++index) {
             parameters[index] = fifo_.front().parameter;
             fifo_.pop();
@@ -164,8 +165,8 @@ void GeometryEngine::execute(std::uint8_t command, const std::array<std::uint32_
     }
 }
 
+// Le moteur est déjà à l'heure `now`.
 void GeometryEngine::push(Entry entry, Cycles now) {
-    run(now);
     fifo_.push(entry);
     run(now);
 }
@@ -229,10 +230,9 @@ std::uint32_t GeometryEngine::status() const noexcept {
 }
 
 bool GeometryEngine::irq_condition() const noexcept {
-    const auto count = fifo_.fifo_count();
     switch (irq_mode_ >> 30U) {
-    case 1: return count < CommandFifo::fifo_capacity / 2;
-    case 2: return count == 0;
+    case 1: return fifo_.fifo_count() < CommandFifo::fifo_capacity / 2;
+    case 2: return fifo_.fifo_count() == 0;
     default: return false;
     }
 }

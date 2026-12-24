@@ -2,10 +2,12 @@
 
 #include "ppu/geometry/polygon_ram.hpp"
 #include "ppu/raster/anti_aliasing.hpp"
-#include "ppu/raster/rasterizer.hpp"
+#include "ppu/raster/polygon_outline.hpp"
+#include "ppu/raster/polygon_painter.hpp"
 #include "ppu/raster/render_pixel.hpp"
 #include "ppu/raster/render_registers.hpp"
-#include "ppu/raster/texture_blend.hpp"
+#include "ppu/raster/span_points.hpp"
+#include "ppu/raster/texture_row.hpp"
 #include "ppu/vram.hpp"
 
 #include <array>
@@ -68,9 +70,10 @@
 // chaque point vient du plan arrière (CLEAR_COLOR bit 15, ou bit 15 du bitmap
 // de profondeur), puis de POLYGON_ATTR bit 15, remplacé par un point opaque,
 // et en ET logique pour un point translucide.
-// Le rendu se fait d'un bloc (render) ou par bandes de lignes (begin, puis
-// advance), aux mêmes points : chaque point reçoit les mêmes fragments, dans
-// le même ordre des polygones.
+// Le rendu se fait d'un bloc (render), par bandes de lignes (begin, puis
+// advance), ou par bandes tracées en même temps par plusieurs fils (begin, puis
+// trace et finish), aux mêmes points : chaque point reçoit les mêmes fragments,
+// dans le même ordre des polygones.
 namespace ravenemu::nds {
 
 class Renderer {
@@ -97,6 +100,23 @@ public:
     // nombre de lignes finies, contours et brouillard compris : une de moins
     // que les lignes tracées tant que la suivante ne l'est pas.
     unsigned advance(unsigned end);
+
+    // Tampons de travail d'un fil qui trace, réutilisés d'une image à l'autre.
+    class Tracer {
+        friend class Renderer;
+        std::uint64_t image_{};                         // celle de `rows_`
+        std::vector<std::optional<OutlineRows>> rows_;  // lignes couvertes par chaque polygone, cherchées à sa première bande
+        SpanPoints points_;
+        TextureRow texels_;
+    };
+    // Trace les lignes [row_begin, row_end[, sans contours ni brouillard. Des
+    // bandes distinctes se tracent dans n'importe quel ordre, et en même temps
+    // avec chacune son Tracer.
+    void trace(Tracer& tracer, unsigned row_begin, unsigned row_end);
+    // Finit ce qui peut l'être quand les lignes jusqu'à `traced` exclue sont
+    // tracées, et rend le nombre de lignes finies, comme `advance` ; un seul
+    // fil à la fois.
+    unsigned finish(unsigned traced);
     // Ligne en BGR555 ; `transparent` là où l'alpha est nul.
     void line(unsigned row, std::span<std::uint16_t, width> out) const noexcept;
     // Ligne en BGR555 et alpha de ses points (0 à 31).
@@ -104,12 +124,7 @@ public:
     [[nodiscard]] const Pixel& pixel(unsigned x, unsigned y) const noexcept { return pixels_[y * width + x]; }
 
 private:
-    // Ce que le rendu d'une image lit, hors de la RAM des polygones.
-    struct Frame {
-        const Vram& vram;
-        const RenderRegisters& registers;
-        std::uint32_t display_control;
-    };
+    using Frame = RenderFrame;
 
     // Un polygone dans l'ordre du tracé, et ses lignes à l'écran.
     struct Entry {
@@ -119,22 +134,18 @@ private:
     };
 
     void clear(const Frame& frame, unsigned row_begin, unsigned row_end) noexcept;
-    void draw(const geometry::PolygonRam& ram, const geometry::Polygon& polygon, const Frame& frame, unsigned row_begin, unsigned row_end);
-    // `texel` : celui du point, ou nullptr sans texture.
-    [[nodiscard]] static Shade shade(const geometry::Polygon& polygon, const Fragment& fragment, unsigned alpha,
-                                     const Frame& frame, const Texel* texel) noexcept;
+    void draw(const Entry& entry, Tracer& tracer, std::optional<OutlineRows>& rows, unsigned row_begin, unsigned row_end);
 
     std::array<Pixel, width * height> pixels_{};
     std::array<std::uint8_t, width * height> stencil_{};  // tampon de pochoir des ombres
     // Identifiant du dernier point translucide de chaque point, ou
-    // `no_translucent_id` ; hors état instantané, comme le pochoir : l'état
+    // RenderTarget::no_translucent_id ; hors état instantané, comme le pochoir : l'état
     // attend la fin du rendu (render_thread.hpp).
-    static constexpr std::uint8_t no_translucent_id = 0xff;
     std::array<std::uint8_t, width * height> translucent_ids_{};
     // Anticrénelage, hors état instantané : alloué une fois, au premier rendu
     // qui l'active, pour ne pas alourdir le rendu des jeux qui s'en passent.
     std::vector<CoveredPixel> covered_;
-    std::vector<Fragment> fragments_;  // tampon du tracé, réutilisé ; hors état instantané
+    Tracer tracer_;  // du rendu sans fils ; hors état instantané
     // Image en cours, hors état instantané : RAM de rendu, ce que lit le
     // rendu, ordre du tracé (opaques dans l'ordre de la RAM, puis
     // translucides triés), lignes tracées et finies.
@@ -142,6 +153,7 @@ private:
     std::optional<Frame> frame_;
     std::vector<Entry> order_;
     std::vector<std::pair<std::pair<int, int>, Entry>> translucents_;
+    std::uint64_t image_{};  // rendus commencés
     unsigned drawn_{};
     unsigned finished_{};
 };

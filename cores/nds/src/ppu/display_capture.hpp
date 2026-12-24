@@ -45,6 +45,8 @@ public:
         if (active_) control_ &= ~enable;
         active_ = false;
     }
+    // Une capture est en cours sur cette image.
+    [[nodiscard]] bool active() const noexcept { return active_; }
     // La ligne lit-elle la FIFO de la RAM principale ?
     [[nodiscard]] bool reads_fifo(unsigned line) const noexcept;
 

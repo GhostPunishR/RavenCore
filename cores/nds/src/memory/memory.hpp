@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 // Mémoires partagées par les deux CPU (GBATEK, « DS Memory Maps » et « DS
@@ -31,6 +32,9 @@ public:
     // WRAMCNT, 0 à 3 : 32/0 Kio, 2e/1er 16 Kio, 1er/2e 16 Kio, 0/32 Kio
     // (ARM9/ARM7).
     std::uint8_t wram_control{3};
+    // Écritures dans les palettes et l'OAM, comptées par le bus de l'ARM9
+    // (drawn_lines.hpp) ; hors état instantané.
+    std::uint64_t screen_revision{};
 
     std::uint8_t* main(std::uint32_t address) noexcept { return &main_ram[address & (main_ram_size - 1)]; }
 
@@ -64,5 +68,31 @@ inline std::uint32_t load(const std::uint8_t* at, unsigned size) noexcept {
     return value;
 }
 inline void store(std::uint8_t* at, std::uint32_t value, unsigned size) noexcept { std::memcpy(at, &value, size); }
+
+// Les mêmes, taille connue à la compilation : une seule instruction de l'hôte.
+template <unsigned Size>
+std::uint32_t load(const std::uint8_t* at) noexcept {
+    std::uint32_t value = 0;
+    std::memcpy(&value, at, Size);
+    return value;
+}
+template <unsigned Size>
+void store(std::uint8_t* at, std::uint32_t value) noexcept {
+    std::memcpy(at, &value, Size);
+}
+
+// Mots consécutifs d'une mémoire directe, pour les transferts en bloc du CPU
+// (LDM, STM) ; vide quand les adresses n'en désignent pas.
+class WordBlock {
+public:
+    WordBlock() = default;
+    explicit WordBlock(std::uint8_t* at) noexcept : at_(at) {}
+    explicit operator bool() const noexcept { return at_ != nullptr; }
+    std::uint32_t read() noexcept { return load<4>(std::exchange(at_, at_ + 4)); }
+    void write(std::uint32_t value) noexcept { store<4>(std::exchange(at_, at_ + 4), value); }
+
+private:
+    std::uint8_t* at_{};
+};
 
 } // namespace ravenemu::nds

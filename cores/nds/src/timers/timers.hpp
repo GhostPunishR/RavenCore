@@ -8,7 +8,8 @@
 
 // Les quatre timers d'un CPU, à 0x04000100 : comme ceux du GBA, cadencés par
 // l'horloge système de 33 MHz sur les deux CPU (GBATEK, « DS Timers » et
-// « GBA Timers »). Ils avancent par rattrapage, jusqu'à la date demandée.
+// « GBA Timers »). Ils avancent par rattrapage, jusqu'à la date demandée :
+// à chaque accès d'un CPU et à chaque débordement (`due`).
 namespace ravenemu::nds {
 
 class Timers {
@@ -17,12 +18,14 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(timers_, last_);
+        if constexpr (Archive::loading) due_ = 0;
     }
     explicit Timers(InterruptController& irq) noexcept : irq_(irq) {}
 
     // Avance jusqu'à `now`, débordements et cascades compris.
     void advance(Cycles now) noexcept {
         if (now <= last_) return;
+        if (now >= due_) due_ = 0;
         const auto elapsed = now - last_;
         last_ = now;
         for (unsigned index = 0; index < 4; ++index) {
@@ -34,6 +37,12 @@ public:
             add_ticks(index, total >> shift);
         }
     }
+
+    // Un débordement est échu à `now`, ou un accès a pu changer la date du
+    // prochain : la machine fait avancer les timers et le reprogramme.
+    [[nodiscard]] bool due(Cycles now) const noexcept { return now >= due_; }
+    // Date du prochain débordement, retenue comme rendez-vous.
+    Cycles plan_overflow() noexcept { return due_ = next_overflow(); }
 
     // Date jusqu'où les timers ont avancé.
     [[nodiscard]] Cycles last() const noexcept { return last_; }
@@ -64,6 +73,7 @@ public:
     // le timer le démarre sur la nouvelle valeur.
     void write(std::uint32_t offset, std::uint32_t value, std::uint32_t mask, Cycles now) noexcept {
         advance(now);
+        due_ = 0;
         auto& timer = timers_[(offset >> 2U) & 3U];
         const auto reload_mask = mask & 0xffffU;
         timer.reload = static_cast<std::uint16_t>((timer.reload & ~reload_mask) | (value & reload_mask));
@@ -117,6 +127,7 @@ private:
     InterruptController& irq_;
     std::array<Timer, 4> timers_{};
     Cycles last_{};
+    Cycles due_{};  // rendez-vous de `due` ; 0 : à revoir. Hors état
 };
 
 } // namespace ravenemu::nds

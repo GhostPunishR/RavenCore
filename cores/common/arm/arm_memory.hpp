@@ -37,17 +37,18 @@ std::uint32_t Cpu<Arch, BusType>::load_signed_byte(std::uint32_t address) {
 
 // LDR, STR, LDRB, STRB. R15 stocké vaut PC + 12.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_single_transfer(std::uint32_t opcode, std::uint32_t offset) {
-    const auto pre = ((opcode >> 24U) & 1U) != 0;
-    const auto up = ((opcode >> 23U) & 1U) != 0;
-    const auto byte = ((opcode >> 22U) & 1U) != 0;
-    const auto write_back = !pre || ((opcode >> 21U) & 1U) != 0;
+    constexpr auto pre = ((Bits >> 24U) & 1U) != 0;
+    constexpr auto up = ((Bits >> 23U) & 1U) != 0;
+    constexpr auto byte = ((Bits >> 22U) & 1U) != 0;
+    constexpr auto write_back = !pre || ((Bits >> 21U) & 1U) != 0;
     const auto rn = (opcode >> 16U) & 15U;
     const auto rd = (opcode >> 12U) & 15U;
     const auto base = regs.r[rn];
     const auto target = up ? base + offset : base - offset;
     const auto address = pre ? target : base;
-    if (((opcode >> 20U) & 1U) != 0) {
+    if (((Bits >> 20U) & 1U) != 0) {
         const auto value = byte ? static_cast<std::uint32_t>(bus_.read8(address)) & 0xffU : load_word(address);
         bus_.internal(1);
         // La valeur lue l'emporte sur la réécriture de la base quand Rn = Rd.
@@ -65,15 +66,16 @@ void Cpu<Arch, BusType>::arm_single_transfer(std::uint32_t opcode, std::uint32_t
 // LDRH, STRH, LDRSB, LDRSH ; LDRD et STRD sur l'ARMv5TE. Sur l'ARMv4, les
 // codes de LDRD et STRD écrivent un demi-mot, comme le cœur GBA.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_halfword_transfer(std::uint32_t opcode) {
-    const auto pre = ((opcode >> 24U) & 1U) != 0;
-    const auto up = ((opcode >> 23U) & 1U) != 0;
-    const auto immediate = ((opcode >> 22U) & 1U) != 0;
-    const auto write_back = !pre || ((opcode >> 21U) & 1U) != 0;
-    const auto load = ((opcode >> 20U) & 1U) != 0;
+    constexpr auto pre = ((Bits >> 24U) & 1U) != 0;
+    constexpr auto up = ((Bits >> 23U) & 1U) != 0;
+    constexpr auto immediate = ((Bits >> 22U) & 1U) != 0;
+    constexpr auto write_back = !pre || ((Bits >> 21U) & 1U) != 0;
+    constexpr auto load = ((Bits >> 20U) & 1U) != 0;
     const auto rn = (opcode >> 16U) & 15U;
     const auto rd = (opcode >> 12U) & 15U;
-    const auto kind = (opcode >> 5U) & 3U;
+    constexpr auto kind = (Bits >> 5U) & 3U;
     const auto offset = immediate ? ((opcode >> 4U) & 0xf0U) | (opcode & 15U) : regs.r[opcode & 15U];
     const auto base = regs.r[rn];
     const auto target = up ? base + offset : base - offset;
@@ -83,7 +85,7 @@ void Cpu<Arch, BusType>::arm_halfword_transfer(std::uint32_t opcode) {
             undefined_instruction();
             return;
         }
-        arm_doubleword_transfer(opcode, address);
+        arm_doubleword_transfer<Bits>(opcode, address);
         const auto second = rd + 1;
         if (write_back && (kind == 3 || (rn != rd && rn != second))) write_register(rn, target);
         return;
@@ -105,10 +107,11 @@ void Cpu<Arch, BusType>::arm_halfword_transfer(std::uint32_t opcode) {
 // LDRD (code 2) et STRD (code 3) : Rd pair, deux mots consécutifs. L'adresse
 // alignée sur 4 suffit sur DS (GBATEK).
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_doubleword_transfer(std::uint32_t opcode, std::uint32_t address) {
     const auto rd = (opcode >> 12U) & 15U;
     const auto aligned = address & ~3U;
-    if (((opcode >> 5U) & 3U) == 2) {
+    if (((Bits >> 5U) & 3U) == 2) {
         const auto low = static_cast<std::uint32_t>(bus_.read32(aligned));
         const auto high = static_cast<std::uint32_t>(bus_.read32(aligned + 4));
         bus_.internal(1);
@@ -138,13 +141,42 @@ void Cpu<Arch, BusType>::arm_swap(std::uint32_t opcode) {
     write_register((opcode >> 12U) & 15U, value);
 }
 
+template <Architecture Arch, Bus BusType>
+template <typename Set>
+void Cpu<Arch, BusType>::load_registers(std::uint32_t list, std::uint32_t address, Set&& set) {
+    address &= ~3U;
+    if constexpr (requires { bus_.read_block(address, 1U); }) {
+        if (auto block = bus_.read_block(address, static_cast<unsigned>(std::popcount(list)))) {
+            for (; list != 0; list &= list - 1U) set(static_cast<unsigned>(std::countr_zero(list)), block.read());
+            return;
+        }
+    }
+    for (; list != 0; list &= list - 1U, address += 4)
+        set(static_cast<unsigned>(std::countr_zero(list)), static_cast<std::uint32_t>(bus_.read32(address)));
+}
+
+template <Architecture Arch, Bus BusType>
+template <typename Get>
+void Cpu<Arch, BusType>::store_registers(std::uint32_t list, std::uint32_t address, Get&& get) {
+    address &= ~3U;
+    if constexpr (requires { bus_.write_block(address, 1U); }) {
+        if (auto block = bus_.write_block(address, static_cast<unsigned>(std::popcount(list)))) {
+            for (; list != 0; list &= list - 1U) block.write(get(static_cast<unsigned>(std::countr_zero(list))));
+            return;
+        }
+    }
+    for (; list != 0; list &= list - 1U, address += 4)
+        bus_.write32(address, get(static_cast<unsigned>(std::countr_zero(list))));
+}
+
 // LDM, STM. Les registres vont toujours aux adresses croissantes, le plus
 // petit à l'adresse la plus basse. Liste vide : R15 seul sur l'ARMv4, rien
 // sur l'ARMv5, et la base avance de 0x40 dans les deux cas.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_block_transfer(std::uint32_t opcode) {
-    const auto pre = ((opcode >> 24U) & 1U) != 0;
-    const auto up = ((opcode >> 23U) & 1U) != 0;
+    constexpr auto pre = ((Bits >> 24U) & 1U) != 0;
+    constexpr auto up = ((Bits >> 23U) & 1U) != 0;
     const auto rn = (opcode >> 16U) & 15U;
     auto list = opcode & 0xffffU;
     const auto empty = list == 0;
@@ -155,33 +187,32 @@ void Cpu<Arch, BusType>::arm_block_transfer(std::uint32_t opcode) {
     const auto address = pre == up ? lowest + 4 : lowest;
     const auto new_base = up ? base + bytes : base - bytes;
     if (list == 0) {
-        if (((opcode >> 21U) & 1U) != 0 && rn != 15) regs.r[rn] = new_base;
+        if (((Bits >> 21U) & 1U) != 0 && rn != 15) regs.r[rn] = new_base;
         return;
     }
-    if (((opcode >> 20U) & 1U) != 0) arm_block_load(opcode, list, address, new_base);
-    else arm_block_store(opcode, list, address, new_base);
+    if (((Bits >> 20U) & 1U) != 0) arm_block_load<Bits>(opcode, list, address, new_base);
+    else arm_block_store<Bits>(opcode, list, address, new_base);
 }
 
 // STM. Base réécrite et présente dans la liste : l'ARMv4 stocke l'ancienne
 // base si elle est le premier registre, la nouvelle sinon ; l'ARMv5 stocke
 // toujours l'ancienne.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_block_store(std::uint32_t opcode, std::uint32_t list, std::uint32_t address,
                                          std::uint32_t new_base) {
     const auto rn = (opcode >> 16U) & 15U;
-    const auto write_back = ((opcode >> 21U) & 1U) != 0 && rn != 15;
-    const auto user_bank = ((opcode >> 22U) & 1U) != 0;
+    const auto write_back = ((Bits >> 21U) & 1U) != 0 && rn != 15;
+    constexpr auto user_bank = ((Bits >> 22U) & 1U) != 0;
     bool first = true;
-    for (unsigned index = 0; index < 16; ++index) {
-        if ((list & (1U << index)) == 0) continue;
+    store_registers(list, address, [&](unsigned index) {
         std::uint32_t value{};
         if (index == 15) value = regs.r[15] + 4;
         else value = user_bank ? regs.user_register(index) : regs.r[index];
-        bus_.write32(address & ~3U, value);
-        address += 4;
         if (first && write_back && !armv5) regs.r[rn] = new_base;
         first = false;
-    }
+        return value;
+    });
     if (write_back && armv5) regs.r[rn] = new_base;
 }
 
@@ -189,13 +220,14 @@ void Cpu<Arch, BusType>::arm_block_store(std::uint32_t opcode, std::uint32_t lis
 // sur l'ARMv5, réécrite si elle est le seul registre ou pas le dernier.
 // Avec « ^ » : banque utilisateur, ou CPSR = SPSR si R15 est chargé.
 template <Architecture Arch, Bus BusType>
+template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::arm_block_load(std::uint32_t opcode, std::uint32_t list, std::uint32_t address,
                                         std::uint32_t new_base) {
     const auto rn = (opcode >> 16U) & 15U;
-    const auto psr_bit = ((opcode >> 22U) & 1U) != 0;
+    constexpr auto psr_bit = ((Bits >> 22U) & 1U) != 0;
     const auto loads_pc = (list & 0x8000U) != 0;
     const auto user_bank = psr_bit && !loads_pc;
-    auto write_back = ((opcode >> 21U) & 1U) != 0 && rn != 15;
+    auto write_back = ((Bits >> 21U) & 1U) != 0 && rn != 15;
     if ((list & (1U << rn)) != 0) {
         if constexpr (armv5) {
             const auto last = 31U - static_cast<unsigned>(std::countl_zero(list));
@@ -206,14 +238,11 @@ void Cpu<Arch, BusType>::arm_block_load(std::uint32_t opcode, std::uint32_t list
     }
     bus_.internal(1);
     std::uint32_t pc_value{};
-    for (unsigned index = 0; index < 16; ++index) {
-        if ((list & (1U << index)) == 0) continue;
-        const auto value = static_cast<std::uint32_t>(bus_.read32(address & ~3U));
-        address += 4;
+    load_registers(list, address, [&](unsigned index, std::uint32_t value) {
         if (index == 15) pc_value = value;
         else if (user_bank) regs.set_user_register(index, value);
         else regs.r[index] = value;
-    }
+    });
     if (write_back) regs.r[rn] = new_base;
     if (!loads_pc) return;
     if (psr_bit) {

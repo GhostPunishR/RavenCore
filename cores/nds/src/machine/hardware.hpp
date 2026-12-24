@@ -5,6 +5,7 @@
 #include "dma/dma_channel.hpp"
 #include "ppu/engine2d.hpp"
 #include "ppu/geometry/geometry_engine.hpp"
+#include "ppu/line_thread.hpp"
 #include "ppu/raster/render_registers.hpp"
 #include "ppu/raster/renderer.hpp"
 #include "ppu/raster/render_thread.hpp"
@@ -15,6 +16,7 @@
 #include "ppu/lcd_timing.hpp"
 #include "interrupts/interrupt_controller.hpp"
 #include "ipc/ipc.hpp"
+#include "machine/drawn_lines.hpp"
 #include "machine/scheduler.hpp"
 #include "math/divider.hpp"
 #include "math/square_root.hpp"
@@ -94,8 +96,11 @@ struct Hardware {
         if ((cpus & 1U) != 0 && keypad_interrupt(keys, key_control[0])) irq9.request(irq::keypad);
         if ((cpus & 2U) != 0 && keypad_interrupt(keys, key_control[1])) irq7.request(irq::keypad);
     }
-    void geometry_changed() noexcept {
+    void request_geometry_irq() noexcept {
         if (geometry.irq_condition()) irq9.request(irq::geometry_fifo);
+    }
+    void geometry_changed() noexcept {
+        request_geometry_irq();
         auto next = geometry.next_event();
         // Moteur au repos, FIFO à moins de la moitié, et une DMA de géométrie
         // que feed_geometry (bus9.hpp) a laissée en route après ses huit envois
@@ -115,6 +120,10 @@ struct Hardware {
     // celui du bas. POWCNT1 bit 15 met le moteur A en haut.
     static constexpr std::size_t screen_pixels = 256 * 192;
     std::vector<std::uint32_t> frame = std::vector<std::uint32_t>(2 * screen_pixels, 0xff00'0000U);
+    DrawnLines drawn_a;  // lignes de `frame` dessinées par chaque moteur ; hors état
+    DrawnLines drawn_b;
+    // Après tout ce que ses lignes lisent et écrivent, pour être détruit avant ; hors état.
+    LineThread line_thread{vram, memory, renderer, render_thread};
 
     // Temps : `now` en cycles système ; chaque CPU compte les siens et
     // avance jusqu'à la fin de la tranche en cours.
@@ -123,6 +132,20 @@ struct Hardware {
     Cycles arm7_cycles{};
     bool arm9_halted{};
     bool arm7_halted{};
+    // Où s'arrête la tranche en cours de chaque CPU ; à 0, elle s'interrompt
+    // après l'instruction en cours (Halt, CP15). Hors état.
+    Cycles arm9_limit{};
+    Cycles arm7_limit{};
+    // WRAMCNT écrit par l'ARM9 : la carte de l'ARM7 a changé. Hors état.
+    bool wram_moved{};
+    void halt_arm9() noexcept {
+        arm9_halted = true;
+        arm9_limit = 0;
+    }
+    void halt_arm7() noexcept {
+        arm7_halted = true;
+        arm7_limit = 0;
+    }
     // Veille (HALTCNT mode 3) : toute la machine s'arrête jusqu'à ce que IE
     // ET IF de l'ARM7 ne soit plus nul. Hors de `serialize` : la machine ne
     // l'écrit que dans les versions 2 et 3 de l'état (machine_state.cpp).
@@ -132,7 +155,7 @@ struct Hardware {
     // rien, et 1 (mode GBA) n'est pas modélisé.
     void power_down(std::uint32_t haltcnt) noexcept {
         const auto mode = (haltcnt >> 6U) & 3U;
-        if (mode >= 2) arm7_halted = true;
+        if (mode >= 2) halt_arm7();
         if (mode == 3) asleep = true;
     }
 
