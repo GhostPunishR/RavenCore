@@ -17,8 +17,8 @@
 #include "check.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <array>
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -494,8 +494,8 @@ void windows_and_effects_test() {
     check(line[20] == 0x3de0 && line[30] == 0x03e0, "objet mélangé à BG0 sous un BG1 transparent");
 }
 
-// Calque 3D en première cible (GBATEK, « Special Effects ») : EVA = alpha / 2,
-// EVB = 16 - alpha / 2, sans BLDALPHA.
+// Calque 3D devant une seconde cible (GBATEK, « Special Effects ») : EVA =
+// alpha / 2, EVB = 16 - alpha / 2, sans BLDALPHA ; un point opaque le reste.
 void three_d_blend_test() {
     Vram vram;
     Memory memory;
@@ -507,11 +507,11 @@ void three_d_blend_test() {
     layer.fill(0x8000);
     layer[0] = layer[1] = 0x001f;  // rouge
     alpha[0] = 16;                 // EVA 8, EVB 8
-    alpha[1] = 31;                 // EVA 15, EVB 1
+    alpha[1] = 31;                 // opaque
     engine.write(0x50, 0x2041U | (16U << 16U), all);  // transparence, BG0 sur le fond ; BLDALPHA 16 / 0
     std::array<std::uint16_t, 256> line{};
     engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
-    check(line[0] == 0x3c0f && line[1] == 0x041d && line[2] == 0x7c00, "point 3D mêlé au fond par son alpha, pas par BLDALPHA");
+    check(line[0] == 0x3c0f && line[1] == 0x001f && line[2] == 0x7c00, "point 3D mêlé au fond par son alpha, pas par BLDALPHA");
     // BG1, au-dessus du calque 3D, première cible : BLDALPHA, pas l'alpha 3D.
     store(&memory.palette[2], 0x03e0, 2);
     vram.set_control(0, 0x81);
@@ -526,9 +526,24 @@ void three_d_blend_test() {
     check(line[1] == 0x01ef, "calque 3D dessous : BLDALPHA pour le calque du dessus");
     engine.write(0x08, 0, 0xffff'ffffU);
     engine.write(0x00, 0x0001'0108U, all);
-    engine.write(0x50, 0x2040U, 0xffffU);  // BG0 n'est plus première cible
+    // Un point translucide se mélange sans être désigné, dans tous les modes et
+    // même où la fenêtre interdit les effets, si une seconde cible est dessous.
+    for (const std::uint32_t control : {0x2040U, 0x2000U, 0x2081U, 0x20c1U}) {
+        engine.write(0x50, control, 0xffffU);
+        engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+        check(line[0] == 0x3c0f, "point 3D translucide mélangé sans être première cible");
+    }
+    engine.write(0x50, 0x2040U, 0xffffU);
     engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
-    check(line[0] == 0x001f, "sans BG0 en première cible : pas de mélange");
+    check(line[1] == 0x001f && line[2] == 0x7c00, "point 3D opaque inchangé");
+    engine.write(0x00, 0x0001'2108U, all);  // WIN0 active, vide
+    engine.write(0x48, 0x01U << 16U, 0xffff'0000U);  // WINOUT : BG0, sans effets
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x3c0f, "point 3D translucide mélangé malgré la fenêtre");
+    engine.write(0x00, 0x0001'0108U, all);
+    engine.write(0x50, 0x0040U, 0xffffU);
+    engine.render_line(0, vram, memory, line, layer.data(), alpha.data());
+    check(line[0] == 0x001f, "sans seconde cible dessous : pas de mélange");
     engine.write(0x50, 0x00c1U, 0xffffU);  // assombrir BG0
     engine.write(0x54, 8, 0xffffU);
     engine.render_line(0, vram, memory, line, layer.data(), alpha.data());

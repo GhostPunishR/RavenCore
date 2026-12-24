@@ -36,6 +36,11 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **2D NDS : la 3D translucide se mélange au décor sans être désignée** (`ppu/compositor.cpp`). RavenCore attendait que BLDCNT désigne BG0 en première cible. Or Pokémon SoulSilver règle BLDCNT à `3F40h` en combat, sans première cible, et compte sur ce mélange : le halo de la montée de niveau sortait en disque bleu opaque, les étincelles des attaques et les herbes d'entrée en combat ne s'estompaient pas. Un point 3D d'alpha 1 à 30 se mélange maintenant dès qu'une seconde cible est dessous, dans tous les modes de BLDCNT.
+  - Il se mélange aussi là où une fenêtre interdit les effets : GBATEK cite cette règle sans en être sûr, et aucun relevé sur console ne la confirme ici.
+  - Un point opaque (alpha 31) le reste. En première cible, il prenait 1/16 de la couleur du dessous.
+  - En local, sur 14 parties et 6 200 images, 190 images changent, toutes pendant une attaque ou une entrée en combat.
+- Tests : `nds_raven_hardware`, mélange du calque 3D (modes, fenêtre, point opaque, sans seconde cible).
 - **3D NDS : les lignes suivent les pentes de la console** (`ppu/raster/edge_slope.hpp`). Les segments sortaient environ deux fois trop épais, et les fils de fer en pointillés sur les pentes douces. GBATEK ne donne pas la règle : RavenCore la déduit de relevés publics faits sur une console ([docs/nds_test_roms.md](docs/nds_test_roms.md)), sans en reprendre ni le code ni les données.
   - Segments : sommet du bas exclu, un point par ligne de l'écran ou des paliers sans recouvrement, et rien hors de l'écran au lieu d'un point ramené au bord. Les 198 404 segments relevés sont identiques, contre 1 092 avant.
   - Fils de fer : chaque bord est d'un seul tenant.
