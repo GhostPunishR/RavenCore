@@ -229,12 +229,4 @@ std::uint32_t GeometryEngine::status() const noexcept {
     return value | irq_mode_;
 }
 
-bool GeometryEngine::irq_condition() const noexcept {
-    switch (irq_mode_ >> 30U) {
-    case 1: return fifo_.fifo_count() < CommandFifo::fifo_capacity / 2;
-    case 2: return fifo_.fifo_count() == 0;
-    default: return false;
-    }
-}
-
 } // namespace ravenemu::nds::geometry

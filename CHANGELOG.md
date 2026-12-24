@@ -34,6 +34,13 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - L'option « Rendu 3D sur un second fil » devient **« Image sur d'autres fils »** ; sa clé, `ravenemu_nds_render_thread`, ne change pas.
   - Tests : `nds_raven_drawn_lines` (réutilisation, écritures en milieu d'image), `nds_raven_direct_access` (chemins directs et blocs de mots), file des commandes dans `nds_raven_geometry`, bandes tracées dans le désordre dans `nds_raven_anti_aliasing`. ThreadSanitizer ne signale rien sur `nds_raven_drawn_lines` et `nds_raven_render_thread`.
 
+- **RavenNDS : boucle des processeurs plus directe**, avec les mêmes images, le même son et les mêmes états. En local, sur Pokémon Argent SoulSilver, une image coûte de 3 à 4 % d'instructions de moins (`valgrind --tool=callgrind`, 3D et 2D comprises), dont environ 6 % de moins sur le fil principal. Rien n'a été mesuré sur un téléphone.
+  - La ligne d'IRQ ne se relit plus avant chaque instruction : quand elle change, le contrôleur d'interruptions arrête la tranche en cours, et l'IRQ part avant l'instruction suivante, comme avant. `MSR` et les retours d'exception font de même quand ils permettent une IRQ en attente.
+  - Une boucle par état du processeur, ARM ou Thumb, au lieu d'un choix à chaque instruction.
+  - L'ordonnanceur ne cherche la date la plus proche que si elle sert ; la racine carrée se calcule d'un coup, exacte autour des carrés parfaits jusqu'à 2^64 - 1.
+  - Preuves, en local : 14 parties identiques octet pour octet, 80 millions d'instructions tirées au hasard au même résultat que l'ancien interpréteur (ARMv4T et ARMv5TE), 8 parties au hasard de 3 200 images finies dans le même état.
+  - Tests : `nds_raven_interrupt` (nouveau), instant des IRQ sur les deux processeurs ; ordonnanceur et racine carrée dans `nds_raven_hardware`.
+
 ### Corrigé
 
 - **2D NDS : la 3D translucide se mélange au décor sans être désignée** (`ppu/compositor.cpp`). RavenCore attendait que BLDCNT désigne BG0 en première cible. Or Pokémon SoulSilver règle BLDCNT à `3F40h` en combat, sans première cible, et compte sur ce mélange : le halo de la montée de niveau sortait en disque bleu opaque, les étincelles des attaques et les herbes d'entrée en combat ne s'estompaient pas. Un point 3D d'alpha 1 à 30 se mélange maintenant dès qu'une seconde cible est dessous, dans tous les modes de BLDCNT.

@@ -40,6 +40,10 @@ public:
     }
     explicit InterruptController(std::uint32_t valid_bits) noexcept : valid_(valid_bits) {}
 
+    // La fin de tranche du CPU, mise à 0 quand la ligne change : il s'arrête
+    // après l'instruction en cours et la relit (Cpu::run).
+    void interrupt_slice(std::uint64_t& limit) noexcept { limit_ = &limit; }
+
     void request(unsigned bit) noexcept {
         flags_ |= (1U << bit) & valid_;
         refresh();
@@ -81,15 +85,17 @@ public:
 private:
     void refresh() noexcept {
         pending_ = (enable_ & flags_) != 0;
-        line_ = master_ && pending_;
+        const auto line = master_ && pending_;
+        if (line != line_ && limit_ != nullptr) *limit_ = 0;
+        line_ = line;
     }
 
     std::uint32_t valid_;
     bool master_{};
     std::uint32_t enable_{};
     std::uint32_t flags_{};
-    // Déduits des trois précédents à chaque changement, hors état : la machine
-    // les lit avant chaque instruction.
+    std::uint64_t* limit_{};
+    // Déduits de IME, IE et IF à chaque changement, hors état.
     bool pending_{};
     bool line_{};
 };

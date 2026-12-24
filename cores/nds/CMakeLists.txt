@@ -78,6 +78,12 @@ if(BUILD_TESTING)
     target_link_libraries(nds_raven_cheats_tests PRIVATE nds_raven_core)
     add_test(NAME nds_raven_cheats COMMAND nds_raven_cheats_tests)
 
+    # Instant des IRQ : avant l'instruction suivante, en cours de tranche.
+    add_executable(nds_raven_interrupt_tests tests/nds_interrupt_test.cpp)
+    target_include_directories(nds_raven_interrupt_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(nds_raven_interrupt_tests PRIVATE nds_raven_core)
+    add_test(NAME nds_raven_interrupt COMMAND nds_raven_interrupt_tests)
+
     # Veille : HALTCNT, Sleep et CustomHalt, réveil, horloge, état.
     add_executable(nds_raven_sleep_tests tests/nds_sleep_test.cpp)
     target_include_directories(nds_raven_sleep_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)

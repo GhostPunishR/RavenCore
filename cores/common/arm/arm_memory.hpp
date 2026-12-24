@@ -246,7 +246,7 @@ void Cpu<Arch, BusType>::arm_block_load(std::uint32_t opcode, std::uint32_t list
     if (write_back) regs.r[rn] = new_base;
     if (!loads_pc) return;
     if (psr_bit) {
-        regs.set_cpsr(regs.spsr(), 0xffff'ffffU);
+        write_cpsr(regs.spsr(), 0xffff'ffffU);
         branch(pc_value);
     } else {
         load_pc(pc_value);

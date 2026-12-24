@@ -67,7 +67,7 @@ public:
         if (access.coprocessor != 15) return false;
         if (hw_.cp15.write(access, value)) hw_.halt_arm9();
         cp15_changed = true;
-        hw_.arm9_limit = 0;
+        end_slice();
         code_.close();
         return true;
     }
@@ -80,6 +80,7 @@ public:
         if (code_.offset(address) >= code_.size) refill_elsewhere(address, thumb);
         else hw_.arm9_cycles += thumb ? code_.costs.word : code_.costs.word * 2;
     }
+    void end_slice() noexcept { hw_.arm9_limit = 0; }
     // Referme le bloc de code : la carte mémoire a pu changer.
     void close_code() noexcept { code_.close(); }
 
@@ -153,10 +154,10 @@ private:
         last_width_ = width;
     }
     void charge_data(Region region, std::uint32_t address, unsigned width, bool write) noexcept {
+        // Lecture par le cache : un cycle, sans regarder l'accès précédent.
+        if (!write && region == Region::main_ram && (hw_.cp15.control() & Cp15::data_cache) != 0) return charge(region, address, width, 1);
         const auto sequential = region == last_region_ && address == last_address_ + last_width_;
-        auto cost = arm9_data_costs(region).cost(sequential, width);
-        if (!write && region == Region::main_ram && (hw_.cp15.control() & Cp15::data_cache) != 0) cost = 1;
-        charge(region, address, width, cost);
+        charge(region, address, width, arm9_data_costs(region).cost(sequential, width));
     }
 
     // Une DTCM fait au moins 4 Kio : quand elle ne contient ni le premier ni le

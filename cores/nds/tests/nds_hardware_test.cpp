@@ -43,6 +43,13 @@ void scheduler_test() {
     check(scheduler.next() == 20 && !scheduler.take_due(19), "prochain événement");
     check(scheduler.take_due(60) == Event::lcd && scheduler.take_due(60) == Event::timers7 && !scheduler.take_due(60),
           "événements échus, du plus ancien au plus récent");
+    scheduler.schedule(Event::lcd, 70);
+    scheduler.schedule(Event::timers7, 80);
+    scheduler.schedule(Event::lcd, 90);  // la plus proche, repoussée
+    check(scheduler.next() == 80, "date la plus proche repoussée : la suivante prend sa place");
+    scheduler.schedule(Event::timers7, 100);
+    scheduler.schedule(Event::timers9, 85);
+    check(!scheduler.take_due(84) && scheduler.take_due(85) == Event::timers9 && scheduler.next() == 90, "repoussée, puis devancée");
 }
 
 void ipc_test() {
@@ -110,6 +117,15 @@ void square_root_test() {
     check(root.read(0x2b4, 13) == 65543, "mode 64 bits : racine de 2^32 + 10^6");
     check(integer_square_root(0xffff'ffff'ffff'ffffULL) == 0xffff'ffffU && integer_square_root(15) == 3,
           "racine entière exacte");
+    // Autour des carrés parfaits, là où la racine flottante s'arrondit à côté.
+    auto exact = true;
+    for (const std::uint64_t base : {1ULL, 2ULL, 3ULL, 0xffffULL, 0x1'0000ULL, 0x5a8'2799ULL, 0x7fff'ffffULL, 0x8000'0000ULL, 0xb504'f333ULL,
+                                     0xffff'fffeULL, 0xffff'ffffULL}) {
+        const auto square = base * base;
+        exact = exact && integer_square_root(square) == base && integer_square_root(square - 1) == base - 1 &&
+                integer_square_root(square + 2 * base) == base;
+    }
+    check(exact && integer_square_root(0) == 0, "racine exacte autour des carrés parfaits, jusqu'à 2^64 - 1");
 }
 
 void timers_test() {

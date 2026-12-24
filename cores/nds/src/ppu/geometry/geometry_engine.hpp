@@ -69,7 +69,13 @@ public:
     // que le FIFO plein a fait attendre.
     [[nodiscard]] Cycles time() const noexcept { return time_; }
     // IRQ 21 (niveau) et départ de la DMA de géométrie (moins de la moitié).
-    [[nodiscard]] bool irq_condition() const noexcept;
+    [[nodiscard]] bool irq_condition() const noexcept {
+        switch (irq_mode_ >> 30U) {
+        case 1: return wants_dma();
+        case 2: return fifo_.fifo_count() == 0;
+        default: return false;
+        }
+    }
     [[nodiscard]] bool wants_dma() const noexcept { return fifo_.fifo_count() < CommandFifo::fifo_capacity / 2; }
 
     [[nodiscard]] const MatrixUnit& matrices() const noexcept { return matrices_; }

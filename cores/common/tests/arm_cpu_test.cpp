@@ -40,6 +40,7 @@ public:
     long cycles = 0;
     bool has_cp15 = false;
     bool hle_swi = false;
+    int ended_slices = 0;
     std::vector<CoprocessorWrite> cp_writes;
     std::vector<SoftwareInterrupt> swis;
 
@@ -77,6 +78,7 @@ public:
     void internal(int count) { cycles += count; }
     // Rechargement du pipeline : deux lectures de code à la cible.
     void refill(std::uint32_t, bool) { cycles += 2; }
+    void end_slice() { ++ended_slices; }
     std::optional<std::uint32_t> coprocessor_read(CoprocessorAccess access) {
         if (!has_cp15 || access.coprocessor != 15) return std::nullopt;
         return 0x4105'9461U;  // identifiant de l'ARM946E-S
@@ -542,6 +544,17 @@ void interrupt_test() {
     f.cpu.set_irq_line(false);
     f.run();
     check(f.r(0) == 1 && f.r(1) == 2, "l'instruction interrompue s'exécute au retour");
+    // Ligne levée, IRQ masquées puis permises par MSR : le bus arrête la tranche.
+    f.arm({0xe321f09fU, 0xe321f09fU, 0xe321f01fU});  // msr cpsr_c, #0x9f (deux fois) ; msr cpsr_c, #0x1f
+    f.cpu.step();
+    f.cpu.set_irq_line(true);
+    f.bus.ended_slices = 0;
+    f.cpu.step();
+    check(f.bus.ended_slices == 0, "MSR sans permettre les IRQ : la tranche continue");
+    f.cpu.step();
+    check(f.bus.ended_slices == 1 && f.cpu.pc() == arm_code + 12, "MSR qui permet une IRQ en attente : fin de tranche");
+    f.cpu.step();
+    check(f.cpu.regs.mode == mode::irq, "l'IRQ part avant l'instruction suivante");
 }
 
 void never_condition_test() {

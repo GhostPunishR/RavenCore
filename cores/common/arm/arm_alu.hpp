@@ -133,7 +133,7 @@ void Cpu<Arch, BusType>::arm_data(std::uint32_t opcode, Shifted operand) {
         regs.c = operand.carry;
     }
     if (!writes) return;
-    if (restores_cpsr) regs.set_cpsr(regs.spsr(), 0xffff'ffffU);
+    if (restores_cpsr) write_cpsr(regs.spsr(), 0xffff'ffffU);
     write_register(rd, result);
 }
 
@@ -158,7 +158,7 @@ void Cpu<Arch, BusType>::arm_status_write(std::uint32_t opcode, std::uint32_t va
         return;
     }
     const auto control = regs.mode == mode::user ? 0U : 0xffU & ~psr::thumb;
-    regs.set_cpsr(value, fields & (flags | control));
+    write_cpsr(value, fields & (flags | control));
 }
 
 } // namespace ravenemu::arm
