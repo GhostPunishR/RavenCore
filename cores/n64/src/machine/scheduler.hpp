@@ -21,7 +21,7 @@ enum class Event : std::uint8_t {
     signal_processor, // prochaine tranche du programme du RSP
     timer,            // Count atteint Compare
     video_interrupt,  // la ligne demandée par VI_V_INTR
-    video_field,      // fin d'une trame
+    video_field,      // fin de l'image visible, puis fin de la trame
     cartridge_dma,    // fin d'un DMA du PI
     cartridge_write,  // fin d'une écriture du processeur sur le bus du PI
     serial_dma,       // fin d'un DMA du SI

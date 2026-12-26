@@ -89,6 +89,20 @@ void framebuffer_is_shown() {
     check(machine.frame().pixels[320] == 0, "image coupée : noir");
 }
 
+// Un programme redessine souvent son image dès que la dernière ligne visible est
+// passée : la trame montrée est celle d'avant.
+void picture_is_taken_after_its_last_line() {
+    Machine machine{build_rom({mips::lui(8, 0xA440), mips::lui(10, 0xA010), mips::addiu(11, 0, -1), // registres vidéo, image, blanc
+                               mips::lw(9, 8, 0x10), mips::immediate(0x0A, 9, 9, 0x202), mips::immediate(0x05, 0, 9, -3), mips::nop, // ligne >= 0x202
+                               mips::sw(11, 10, 0), mips::beq(0, 0, -1), mips::nop})};
+    configure_picture(machine, 2);
+    machine.run_field();
+    check(machine.rdram().read<std::uint32_t>(0x00100000) == 0xFFFFFFFF, "le programme a redessiné en bas de l'écran");
+    check(machine.frame().pixels[0] == 0, "l'image était déjà passée");
+    machine.run_field();
+    check(machine.frame().pixels[0] == 0xFFFFFF, "la suivante montre le changement");
+}
+
 void interlaced_fields_are_woven() {
     Machine machine{build_rom()};
     configure_picture(machine, 0x40 | 2);
@@ -178,6 +192,7 @@ int main() {
         every_byte_order_is_accepted();
         boot_runs_the_cartridge_program();
         framebuffer_is_shown();
+        picture_is_taken_after_its_last_line();
         interlaced_fields_are_woven();
         video_timing_follows_the_standard();
         controllers_answer_through_the_peripheral_chip();

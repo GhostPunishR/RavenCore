@@ -96,14 +96,36 @@ void program_drives_the_console() {
     bench.unit.set_reg(2, 0x2008);
     bench.unit.set_reg(3, 7);
     bench.unit.set_reg(4, 0x00100000);
-    bench.run({mips::mtc0(1, 0), mips::mtc0(2, 1), mips::mfc0(5, 0), mips::mtc0(3, 2), mips::mfc0(6, 0), mips::mtc0(3, 3),
-               mips::mfc0(7, 1), mips::mfc0(8, 7), mips::mfc0(9, 7), mips::mtc0(4, 8), mips::mfc0(10, 8), mips::mfc0(11, 6)});
+    bench.run({mips::mtc0(1, 0), mips::mtc0(2, 1), mips::mfc0(5, 0), mips::mtc0(3, 2), mips::mfc0(12, 0), mips::mfc0(11, 6),
+               mips::mfc0(6, 0), mips::mtc0(3, 3), mips::mfc0(13, 6), mips::mfc0(7, 1), mips::mfc0(8, 7), mips::mfc0(9, 7),
+               mips::mtc0(4, 8), mips::mfc0(10, 8)});
     const auto& unit = bench.unit;
     check(bench.data(0x100) == 0xCAFEBABE, "DMA demandé par le programme");
     check(unit.reg(5) == 0 && unit.reg(6) == 0x108, "l'adresse écrite n'est visible qu'une fois le transfert lancé");
+    check(unit.reg(12) == 0x100, "un transfert qui vient de partir n'a pas encore avancé");
     check(unit.reg(7) == 0x2010, "un second transfert repart des adresses écrites, pas de la fin du premier");
     check(unit.reg(8) == 0 && unit.reg(9) == 1, "sémaphore partagé avec le processeur");
     check(unit.reg(10) == 0x00100000 && unit.reg(11) == 0, "registres du RDP ; DMA fini");
+}
+
+// Des programmes commencent à calculer dès que l'adresse du DMA a dépassé ce
+// dont ils ont besoin, sans attendre la fin.
+void program_follows_its_transfer() {
+    SignalBench bench;
+    const auto address_after = [&](Cycles time) {
+        bench.scheduler.now = 1000 + time;
+        return bench.signal.read_from_program(0x04040000);
+    };
+    bench.scheduler.now = 1000;
+    bench.signal.write(0x04040000, 0);
+    bench.signal.write(0x04040004, 0x3000);
+    bench.signal.write(0x04040008, 0x010011FF); // deux rangées de 512 octets, 16 sautés entre elles
+    const std::uint32_t early = address_after(100);
+    check(early > 0 && early < 0x200 && (early & 7U) == 0, "l'adresse avance pendant le transfert");
+    check(bench.signal.read(0x04040000) == 0x400, "le processeur, lui, le voit fini");
+    check(address_after(200) > early, "et continue d'avancer");
+    check(address_after(100'000) == 0x400, "jusqu'à la fin");
+    check(bench.signal.read_from_program(0x04040004) == 0x3410, "rien n'est sauté après la dernière rangée");
 }
 
 void runs_beside_the_processor() {
@@ -135,6 +157,7 @@ int main() {
         branches_keep_their_delay_slot();
         break_stops_the_program();
         program_drives_the_console();
+        program_follows_its_transfer();
         runs_beside_the_processor();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

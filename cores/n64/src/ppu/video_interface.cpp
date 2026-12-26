@@ -55,8 +55,10 @@ double VideoInterface::field_rate() const noexcept {
     return static_cast<double>(cpu_frequency) / static_cast<double>(half_line_date(half_lines()) - field_start_);
 }
 
+std::uint32_t VideoInterface::image_end() const noexcept { return std::min(registers_[vertical_video] & 0x3FFU, half_lines()); }
+
 void VideoInterface::schedule() noexcept {
-    scheduler_.at(Event::video_field, half_line_date(half_lines()));
+    scheduler_.at(Event::video_field, half_line_date(image_shown_ ? half_lines() : image_end()));
     const auto line = registers_[interrupt_line] & ~1U;
     const auto date = half_line_date(line);
     if (line < half_lines() && date > scheduler_.now) scheduler_.at(Event::video_interrupt, date);
@@ -83,15 +85,22 @@ void VideoInterface::write(std::uint32_t address, std::uint32_t value) noexcept 
     const auto masked = value & write_masks[index];
     if (registers_[index] == masked) return;
     registers_[index] = masked;
-    if (index == interrupt_line || index == vertical_sync || index == horizontal_sync) schedule();
+    if (index == interrupt_line || index == vertical_sync || index == horizontal_sync || index == vertical_video) schedule();
 }
 
-void VideoInterface::finish_field() {
-    scan_out();
+bool VideoInterface::advance() {
+    if (!image_shown_) {
+        scan_out();
+        image_shown_ = true;
+        schedule();
+        return false;
+    }
+    image_shown_ = false;
     field_start_ = half_line_date(half_lines());
     field_ = interlaced() ? field_ ^ 1U : 0U;
     schedule();
     if ((registers_[interrupt_line] & ~1U) == 0) reach_interrupt_line();
+    return true;
 }
 
 // Relève l'image à sa propre résolution, point pour point : agrandir ces points

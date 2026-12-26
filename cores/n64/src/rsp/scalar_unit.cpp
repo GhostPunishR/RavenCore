@@ -145,7 +145,7 @@ void ScalarUnit::execute_system(std::uint32_t code) noexcept {
     const std::uint32_t address = (index & 7U) * 4U;
     auto& rt = registers_[rt_of(code)];
     switch (rs_of(code)) {
-    case 0x00: rt = index < 8 ? signal_.read(address) : display_.read(address); break;
+    case 0x00: rt = index < 8 ? signal_.read_from_program(address) : display_.read(address); break;
     case 0x04: index < 8 ? signal_.write(address, rt) : display_.write(address, rt); break;
     default: break;
     }

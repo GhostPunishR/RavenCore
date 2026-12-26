@@ -28,8 +28,7 @@ void Machine::handle(Event event) {
     case Event::timer: cpu_.system().reach_compare(); break;
     case Event::video_interrupt: video_.reach_interrupt_line(); break;
     case Event::video_field:
-        video_.finish_field();
-        field_finished_ = true;
+        if (video_.advance()) field_finished_ = true;
         break;
     case Event::cartridge_dma: peripheral_.finish_dma(); break;
     case Event::cartridge_write: peripheral_.finish_write(); break;
