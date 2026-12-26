@@ -35,6 +35,8 @@ add_subdirectory(gbc)
 add_subdirectory(gba)
 # Nintendo DS : en construction, hors de `ravencore` tant qu'il n'a pas d'API.
 add_subdirectory(nds)
+# Nintendo 64 : en construction, hors de `ravencore` elle aussi.
+add_subdirectory(n64)
 
 # Les deux moteurs ensemble : RavenCore::ravencore une fois installés.
 add_library(ravencore INTERFACE)
