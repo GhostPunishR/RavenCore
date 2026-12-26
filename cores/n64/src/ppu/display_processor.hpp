@@ -1,55 +1,79 @@
 #pragma once
 
-#include <array>
-#include <cstdint>
+#include "interrupts/mips_interface.hpp"
+#include "machine/scheduler.hpp"
+#include "memory/rdram.hpp"
+#include "ppu/command_queue.hpp"
+#include "ppu/raster/command_processor.hpp"
 
-// DP (0x04100000 et 0x04200000) : les registres du RDP, le processeur de dessin.
-// Le dessin lui-même n'est pas encore émulé : les adresses d'une liste de
-// commandes se relisent, mais la liste n'est pas exécutée.
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+// DP (0x04100000 et 0x04200000) : le RDP, processeur de dessin, vu de ses
+// registres. Il lit une liste de commandes, en mémoire centrale ou dans la
+// DMEM du RSP, entre l'adresse START et l'adresse END, et l'exécute.
+//
+// Une liste s'allonge en réécrivant END seul. Une nouvelle liste donnée avant
+// que la précédente soit entièrement lue attend son tour ; il n'y a de place
+// que pour une.
 namespace ravenemu::n64 {
 
 class DisplayProcessor {
 public:
-    [[nodiscard]] std::uint32_t read(std::uint32_t address) const noexcept {
-        switch (address & 0x1CU) {
-        case 0x00: return start_;
-        case 0x04: return end_;
-        case 0x08: return current_;
-        case 0x0C: return status_ | ready;
-        default: return 0;
-        }
-    }
+    DisplayProcessor(Rdram& ram, std::span<const std::uint8_t> signal_memory, MipsInterface& mips, Scheduler& scheduler) noexcept
+        : ram_(ram), signal_memory_(signal_memory), mips_(mips), scheduler_(scheduler), commands_(ram) {}
 
-    void write(std::uint32_t address, std::uint32_t value) noexcept {
-        switch (address & 0x1CU) {
-        case 0x00: start_ = value & address_mask; break;
-        case 0x04: end_ = current_ = value & address_mask; break;
-        case 0x0C: write_status(value); break;
-        default: break;
-        }
-    }
+    [[nodiscard]] std::uint32_t read(std::uint32_t address) const noexcept;
+    void write(std::uint32_t address, std::uint32_t value) noexcept;
 
     [[nodiscard]] std::uint32_t read_span(std::uint32_t address) const noexcept { return span_[(address >> 2U) & 3U]; }
     void write_span(std::uint32_t address, std::uint32_t value) noexcept { span_[(address >> 2U) & 3U] = value; }
 
+    // Event::display_processor.
+    void advance() noexcept;
+
 private:
     static constexpr std::uint32_t address_mask = 0x00FFFFF8;
-    static constexpr std::uint32_t ready = 0x80;
 
-    void write_status(std::uint32_t value) noexcept {
-        // Trois drapeaux, chacun avec un bit pour le baisser et un pour le
-        // lever : commandes prises en DMEM, gel, vidage.
-        for (unsigned flag = 0; flag < 3; ++flag) {
-            if (((value >> (flag * 2U)) & 1U) != 0) status_ &= ~(1U << flag);
-            if (((value >> (flag * 2U + 1U)) & 1U) != 0) status_ |= 1U << flag;
-        }
-    }
+    enum Status : std::uint32_t {
+        from_signal_memory = 0x001,
+        frozen = 0x002,
+        clock_running = 0x008,
+        pipe_busy = 0x020,
+        command_busy = 0x040,
+        ready = 0x080,
+        reading = 0x100, // il reste des commandes à lire
+        end_valid = 0x200,
+        start_valid = 0x400,
+    };
+
+    void write_status(std::uint32_t value) noexcept;
+    void set_end(std::uint32_t address) noexcept;
+    // Lit la suite de la liste, puis de celle qui attend, même gelé.
+    void read_ahead() noexcept;
+    void take_waiting_list() noexcept;
+    [[nodiscard]] std::uint64_t fetch() noexcept;
+    // Exécute ce qui est lu, une tranche de temps à la fois.
+    void run() noexcept;
+
+    Rdram& ram_;
+    std::span<const std::uint8_t> signal_memory_;
+    MipsInterface& mips_;
+    Scheduler& scheduler_;
+    CommandProcessor commands_;
 
     std::uint32_t start_ = 0;
     std::uint32_t end_ = 0;
     std::uint32_t current_ = 0;
+    std::uint32_t waiting_end_ = 0;
     std::uint32_t status_ = 0;
     std::array<std::uint32_t, 4> span_{};
+
+    CommandQueue queue_;
+    Cycles busy_until_ = 0;
+    bool syncing_ = false; // SYNC_FULL attend la fin des tracés
 };
 
 } // namespace ravenemu::n64

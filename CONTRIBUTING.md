@@ -56,7 +56,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `dma/` | DMA | ✓ | ✓ | ✓ | ✓ |
 | `interrupts/` | interruptions | ✓ | ✓ | ✓ | ✓ |
 | `timers/` | timers | ✓ | ✓ | ✓ | |
-| `ppu/` | image : 2D, et 3D du DS | ✓ | ✓ | ✓ | ✓ |
+| `ppu/` | image : 2D, et 3D du DS et du N64 (`ppu/raster/`) | ✓ | ✓ | ✓ | ✓ |
 | `apu/` | son | ✓ | ✓ | ✓ | ✓ |
 | `cartridge/` | cartouche, avec ses puces de sauvegarde et son horloge | ✓ | ✓ | ✓ | ✓ |
 | `input/` | boutons | ✓ | ✓ | ✓ | ✓ |

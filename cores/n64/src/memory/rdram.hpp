@@ -3,14 +3,20 @@
 #include "support/big_endian.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <vector>
 
 // La mémoire centrale : 4 Mio, ou 8 Mio avec l'Expansion Pak. Au-delà, le
 // circuit ne répond pas : les lectures donnent zéro et les écritures se
 // perdent, sans miroir.
+//
+// Ses puces gardent neuf bits par octet. Le neuvième ne se voit que du RDP et
+// de la sortie vidéo : deux bits de plus par mot de 16 bits, où vont la
+// couverture des bords et la pente de la profondeur.
 namespace ravenemu::n64 {
 
 class Rdram {
@@ -18,7 +24,7 @@ public:
     static constexpr std::size_t standard_size = 4U * 1024U * 1024U;
     static constexpr std::size_t expanded_size = 8U * 1024U * 1024U;
 
-    explicit Rdram(std::size_t size = expanded_size) : bytes_(size, 0) {}
+    explicit Rdram(std::size_t size = expanded_size) : bytes_(size, 0), hidden_(size / 2U, 0) {}
 
     [[nodiscard]] std::size_t size() const noexcept { return bytes_.size(); }
     [[nodiscard]] std::span<std::uint8_t> bytes() noexcept { return bytes_; }
@@ -32,6 +38,28 @@ public:
     template <std::unsigned_integral T>
     void write(std::uint32_t address, T value) noexcept {
         if (address < bytes_.size()) store_big_endian<T>(bytes_.data() + address, value);
+    }
+
+    // Les deux bits cachés du mot de 16 bits à cette adresse.
+    [[nodiscard]] std::uint8_t hidden(std::uint32_t address) const noexcept {
+        return address < bytes_.size() ? hidden_[address / 2U] : std::uint8_t{0};
+    }
+    void write_hidden(std::uint32_t address, std::uint8_t bits) noexcept {
+        if (address < bytes_.size()) hidden_[address / 2U] = bits;
+    }
+
+    // Répète un mot de 32 bits, comme le fait un remplissage du RDP : les bits
+    // cachés de chaque moitié répètent son dernier bit.
+    void fill(std::uint32_t address, std::uint32_t word, std::size_t count) noexcept {
+        if (address >= bytes_.size()) return;
+        count = std::min(count, (bytes_.size() - address) / 4U);
+        std::array<std::uint8_t, 4> pattern;
+        store_big_endian(pattern.data(), word);
+        const std::array<std::uint8_t, 2> hidden{static_cast<std::uint8_t>(((word >> 16U) & 1U) * 3U), static_cast<std::uint8_t>((word & 1U) * 3U)};
+        std::uint8_t* bytes = bytes_.data() + address;
+        for (std::size_t i = 0; i < count; ++i) std::memcpy(bytes + i * 4U, pattern.data(), 4);
+        std::uint8_t* bits = hidden_.data() + address / 2U;
+        for (std::size_t i = 0; i < count; ++i) std::memcpy(bits + i * 2U, hidden.data(), 2);
     }
 
     // Octets d'un DMA, un par un hors des limites, en bloc sinon.
@@ -48,6 +76,7 @@ public:
 
 private:
     std::vector<std::uint8_t> bytes_;
+    std::vector<std::uint8_t> hidden_;
 };
 
 } // namespace ravenemu::n64

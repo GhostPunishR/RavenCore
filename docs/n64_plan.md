@@ -14,6 +14,7 @@ Le code est écrit pour RavenCore, comme les autres cœurs ([CONTRIBUTING.md](..
 | --- | --- |
 | [n64docs](https://n64.readthedocs.io/) | Carte mémoire, registres du RCP, PIF, démarrage |
 | Architecture MIPS III, telle que publiée | Instructions, exceptions, TLB |
+| Documentation publique du RDP : celle de [libdragon](https://github.com/DragonMinded/libdragon), les commentaires des macros et des ROMs de Peter Lemon | Commandes, formats de textures, combineur, mélange, profondeur |
 | Résultats de tests mesurés sur console (n64-systemtest, nemu64-test) | Cas limites : masques des registres, arrondis, copies mal alignées. La règle en est déduite et réécrite ; ni leur code ni leurs données n'entrent dans le dépôt |
 
 ## Organisation
@@ -30,44 +31,82 @@ L'espace de noms est `ravenemu::n64`, la cible CMake `n64_raven_core`. Les dossi
 | `dma/` | Interface périphérique (PI) : bus et copies de la cartouche |
 | `serial/` | Interface série (SI), RAM de la PIF, dialogue avec les manettes |
 | `input/` | État d'une manette |
-| `ppu/` | Interface vidéo (VI) ; registres du RDP |
+| `ppu/` | Interface vidéo (VI) ; registres du RDP et commandes lues d'avance (`display_processor`, `command_queue`) |
+| `ppu/raster/` | Tracé du RDP : commandes (`command_processor`), réglages (`render_modes`, `render_state`, `tile`), bords et couverture (`primitive`, `edge_walker`), assemblage (`rasterizer`), textures (`texture_memory`, `texel_reader`, `texture_coordinates`, `texture_unit`), combineur (`color_combiner`), profondeur (`depth_unit`, `depth_format`), mélange (`blender`), image en mémoire (`color_image`), copie (`copy_painter`) |
 | `apu/` | Interface audio (AI) |
-| `rsp/` | Mémoires, registres et DMA du RSP |
+| `rsp/` | RSP : mémoires, registres et DMA (`signal_processor`), unité scalaire (`scalar_unit`), unité vectorielle (`vector_unit` et ses opérations par famille : `vector_multiply`, `vector_arithmetic`, `vector_select`, `vector_divide`, `vector_memory`), huit voies calculées ensemble sur l'hôte (`lane_vector`) |
 
 Quelques choix :
 
 - **Temps en cycles du VR4300** (93,75 MHz). L'ordonnanceur tient une date par événement ; le processeur s'exécute jusqu'à la plus proche.
 - **Mémoires dans l'ordre d'octets de la console** (gros-boutiste). Une copie DMA est une copie d'octets ; le processeur convertit à la lecture.
 - **Flottants exacts sans toucher au mode d'arrondi de l'hôte** : l'opération se fait au plus près, son erreur exacte est retrouvée, et l'arrondi demandé s'en déduit. Le résultat est le même sur tous les compilateurs. La compilation interdit donc les multiplications-additions fusionnées (`-ffp-contract=off`).
+- **RSP par tranches de 128 instructions**, une par cycle du RCP, placées par l'ordonnanceur entre celles du processeur. Le déroulement est le même à chaque exécution.
+- **Accumulateur du RSP en trois tiers de 16 bits**, comme le lit `VSAR`. Une opération sur huit voies devient quelques instructions vectorielles de l'hôte (SSE2 ou NEON), écrites avec les vecteurs de GCC et de Clang ; les autres compilateurs prennent une boucle qui donne les mêmes résultats.
+- **Table des inverses du RSP calculée à la compilation**, d'après sa définition (1/x et 1/√x) : aucune table n'est recopiée.
+- **RDP par lots de 64 points.** Les points d'une même primitive traversent ensemble chaque étape : bords et couverture, profondeur, texture, combineur, mélange, écriture. Un point caché sort du lot avant la texture. Chaque étape est une boucle simple, que le compilateur vectorise. Les réglages (équation du combineur, mode de mélange) sont décodés une fois par lot, pas par point.
+- **Effacer et copier ont leur propre chemin** : le remplissage écrit des mots entiers.
+- **Listes du RDP par tranches de 20 000 cycles du RCP**, placées par l'ordonnanceur. L'interruption de fin arrive quand la durée estimée du tracé est écoulée. Comme la console, le RDP lit jusqu'à 240 octets de commandes d'avance.
 
 ## Étapes
 
 | Étape | Contenu | État |
 | --- | --- | --- |
 | 1. Fondations | VR4300, TLB, flottants, mémoire, interfaces du RCP, démarrage direct, image non accélérée, manettes | Fait |
-| 2. RSP | Unité scalaire, unité vectorielle, synchronisation avec le processeur | À faire |
-| 3. RDP | Rendu logiciel : rectangles, triangles, textures, combineur, mélange, profondeur | À faire |
+| 2. RSP | Unité scalaire, unité vectorielle, synchronisation avec le processeur | Fait |
+| 3. RDP | Rendu logiciel : rectangles, triangles, textures, combineur, mélange, profondeur | Fait |
 | 4. Jeux | Sauvegardes (EEPROM, SRAM, FlashRAM, Controller Pak), états instantanés, cœur Libretro d'essai | À faire |
 | 5. Vitesse | Mesures sur téléphone, puis recompilation dynamique et rendu sur plusieurs fils si nécessaire | À faire |
 
-**La vitesse est le principal risque.** Une Nintendo 64 demande bien plus de calcul qu'un DS : un processeur à 93,75 MHz, un processeur vectoriel et un rendu 3D texturé. Un interpréteur et un rendu logiciel peuvent ne pas suffire sur un téléphone. Pour l'instant, une trame coûte de 5 à 10 ms sur la machine de développement (x86-64), processeur seul, sans RSP ni RDP. Rien n'a été mesuré sur un téléphone.
+**La vitesse est le principal risque.** Une Nintendo 64 demande bien plus de calcul qu'un DS : un processeur à 93,75 MHz, un processeur vectoriel et un rendu 3D texturé. Un interpréteur et un rendu logiciel peuvent ne pas suffire sur un téléphone. Une trame dure 16,7 ms. Sur la machine de développement (x86-64), le processeur seul en prend de 5 à 10. Le RSP en ajoute environ 6 s'il ne s'arrête jamais, sur un mélange d'instructions de toutes les familles :
 
-## Limites connues de l'étape 1
+| Instructions du RSP | Clang, ns par instruction | GCC |
+| --- | ---: | ---: |
+| Scalaires | 3,1 | 4,4 |
+| Produits | 8,6 | 12,9 |
+| Sommes et logique | 6,0 | 7,2 |
+| Comparaisons et bornes | 6,7 | 8,2 |
+| Accès vectoriels | 6,1 | 8,4 |
+| Mélange | 5,9 | 8,1 |
+
+Le RDP coûte selon la surface tracée. Une image de 320 × 240 compte 76 800 points, et une scène en trace couramment plusieurs fois autant :
+
+| Tracé du RDP | Clang, ns par point |
+| --- | ---: |
+| Grand triangle, texture sans filtre | 34 |
+| Grand triangle, filtre, perspective et profondeur | 55 |
+| Le même en deux cycles, avec lissage des bords et brouillard | 68 |
+| Le même en deux cycles, translucide | 67 |
+| Petits triangles de 21 points, un cycle | 91 |
+| Petits triangles de 21 points, deux cycles | 109 |
+
+Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés sur tout l'écran coûtent donc de 13 à 16 ms : une trame entière à 60 images/s, avant le processeur et le RSP. Le rendu sur plusieurs fils de l'étape 5 sera sans doute nécessaire. Rien n'a été mesuré sur un téléphone.
+
+## Limites connues
 
 - **Temps** : chaque instruction coûte 2 cycles. Les caches, les attentes de la mémoire et la durée propre à chaque instruction ne sont pas émulés ; les ROMs qui comptent les instructions par trame échouent.
 - **Caches** : les instructions `CACHE` sont acceptées sans effet. Un programme qui relit exprès une donnée périmée verrait la nouvelle.
 - **Image** : la mémoire d'image est montrée point pour point, à sa résolution, sans l'agrandissement ni les filtres de la VI.
 - **Processeur** : l'ordre des octets inversé (Status.RE) et quelques détails du mode utilisateur manquent.
 - **RCP** : le mode de répétition de la MI, les copies de la RDRAM vers la cartouche et l'extension 64DD manquent.
+- **Temps du RSP** : une instruction par cycle. La console en exécute parfois deux à la fois (une scalaire et une vectorielle) et attend quand un résultat n'est pas prêt ; rien de cela n'est émulé. Ses copies DMA sont immédiates : le programme du RSP voit leurs adresses avancer à une vitesse estimée, le processeur les voit finies. Le processeur peut voir les écritures du RSP avec une tranche de retard.
+- **Codes vectoriels inutilisés du RSP** (`0x1C`, `0x1E`, `0x1F`, `0x3C` à `0x3F`) : deux jeux de mesures publics se contredisent sur ce qu'ils laissent dans l'accumulateur. RavenCore suit nemu64-test, qui isole l'instruction de la multiplication précédente : la somme des deux opérandes, et rien pour `0x3F`.
+- **Temps du RDP** : la durée d'un tracé est estimée d'après ses points, sans les attentes de la mémoire. Un programme qui réécrit une liste que le RDP lit encore dépend de cette durée : `HelloWorldRDP` y perd des lettres. Les compteurs de mesure du RDP rendent zéro.
+- **RDP, règles simplifiées** : le mode de profondeur des surfaces qui s'interpénètrent est traité comme celui des surfaces opaques ; la tolérance entre deux profondeurs proches est une déduction de RavenCore, à comparer à une console ; l'incrustation par couleur (chroma key) est simplifiée ; le bruit vient d'un générateur propre à RavenCore ; après un point caché, « la couleur du point précédent » est celle du dernier point visible.
+- **Bits cachés de la RDRAM** : le RDP les tient à jour, mais une écriture du processeur ou une copie DMA ne les change pas.
 
 ## Vérifications
 
-**Dans le dépôt** : cinq exécutables de test, sur des programmes MIPS et des cartouches écrits dans les tests, sans aucune ROM : `n64_raven_cpu`, `n64_raven_tlb`, `n64_raven_float`, `n64_raven_memory` et `n64_raven_machine`.
+**Dans le dépôt** : onze exécutables de test, sur des programmes MIPS et des cartouches écrits dans les tests, sans aucune ROM : `n64_raven_cpu`, `n64_raven_tlb`, `n64_raven_float`, `n64_raven_memory`, `n64_raven_machine`, pour le RSP `n64_raven_signal`, `n64_raven_vector` et `n64_raven_vector_memory`, et pour le RDP `n64_raven_display` (registres et listes), `n64_raven_raster` (bords, couverture, profondeur, mélange) et `n64_raven_texture` (textures, combineur, copie). Leurs valeurs attendues sont calculées à la main d'après les règles de la console.
 
 **En local**, hors du dépôt et de la CI :
 
 - **Flottants** : 512 000 additions, produits, quotients et racines, dans les quatre arrondis, comparés à un calcul exact en fractions. Aucun écart, avec GCC comme avec Clang.
 - **Entrées au hasard** : code, registres et images de cartouche aléatoires sous ASan et UBSan. Aucune erreur.
+- **RSP, deux écritures comparées** : une première version, voie par voie, et la version actuelle exécutent les mêmes 24 200 programmes tirés au hasard. Registres, drapeaux, accumulateur et DMEM sont identiques, avec Clang, GCC, en 32 bits et sans les vecteurs de l'hôte.
+- **RSP, tests éprouvés** : 74 erreurs introduites une à une dans une copie du code. Les tests du dépôt les attrapent toutes.
+- **RDP, optimisation prouvée** : 20 000 listes de commandes tirées au hasard donnent la même mémoire, octet pour octet, avant et après l'optimisation. 10 000 d'entre elles donnent le même résultat avec Clang, GCC, en 32 bits et sans les vecteurs de l'hôte, et 2 500 autres passent sous ASan et UBSan sans erreur.
+- **RDP, tests éprouvés** : 116 erreurs introduites une à une dans une copie du code. Les tests du dépôt en attrapent 114 ; les deux autres ne changent aucun résultat.
 - **ROMs de Peter Lemon** (domaine public) : 122 ROMs des dossiers `HelloWorld`, `CPUTest` et `FrameBuffer`, 30 trames chacune, comparées aux images publiées avec elles, au cadrage vertical près. **92 donnent la même image.** Les 30 autres :
 
 | ROMs | Raison |
@@ -77,5 +116,34 @@ Quelques choix :
 | 1 | Copie mal alignée : seule la valeur de départ d'un registre de la PI diffère |
 | 2 | `SB` et `SH` : « PASS » partout ; le haut de l'image publiée est décalé d'une ligne |
 | 2 | Image de 16 bits : l'image publiée est réduite à quelques niveaux de couleur ; les points affichés sont ceux de la ROM |
-| 2 | Demandent le RDP (étape 3) |
+| 2 | `HelloWorldRDP` : réécrit sa liste pendant que le RDP la lit (voir les limites) ; des lettres manquent. En 32 bits, l'image publiée a aussi le fond de la version 16 bits |
 | 5 | Pas d'image publiée, ou illisible : les deux divisions affichent « PASS » partout, les deux mesures de temps échouent (voir les limites), et la liste des registres système ne diffère que par Status |
+
+- **ROMs de Peter Lemon pour le RSP** : 56 ROMs du dossier `RSPTest`, 60 trames chacune. **39 donnent la même image.** Les 17 autres :
+
+| ROMs | Raison |
+| ---: | --- |
+| 11 | « PASS » partout ; l'image publiée répète une rangée de points ou décale l'en-tête |
+| 6 | Codes vectoriels inutilisés : seul l'accumulateur diffère (voir les limites) |
+
+- **ROMs de Peter Lemon pour le RDP** : 129 ROMs des dossiers `RDP` et `RDPTest`, 30 trames chacune. **73 donnent la même image**, à l'échelle, au cadrage vertical et à l'instant près. Les 56 autres :
+
+| ROMs | Raison |
+| ---: | --- |
+| 44 | `Cycle1Texture*` : l'image publiée montre la texture multipliée par elle-même, alors que la ROM demande la texture seule. Ce seul réglage changé dans une copie des ROMs, les 44 images sont identiques |
+| 2 | `ShadeTriangle` : cinq pentes de couleur ont changé depuis l'image publiée. En 16 bits, une copie de la ROM avec les anciennes pentes donne la même image ; en 32 bits, l'image publiée est celle de la version 16 bits |
+| 2 | L'image publiée a le fond d'une autre version (`SetPrimColor` en 32 bits, `RotateFillLine` en 16 bits). `SetPrimColor` est identique une fois ce fond remplacé |
+| 6 | Triangles et cubes en rotation : aucune trame n'est identique, la plus proche des 16 bits diffère de 185 à 695 points, sans explication certaine |
+| 1 | `AlphaCompare` : 38 points dépendent du bruit, qui est aléatoire |
+| 1 | `RDPModeInput` : image publiée prise après des appuis sur la manette |
+
+- **Démonstrations du dossier `RSP`** : 13 ROMs, 40 trames chacune. **8 donnent la même image.** Les 5 autres :
+
+| ROMs | Raison |
+| ---: | --- |
+| 1 | `FastZigZagQuantizationBlockDecode` : l'image publiée est celle d'avant la quantification. La nôtre est identique à celle de la ROM sœur `FastQuantizationBlockDecode`, qui décode les mêmes données |
+| 2 | Images JPEG en gris (`…MultiBlock16BIT`) : l'image publiée diffère, mais le résultat suit à la précision de l'écran près un décodage exact des données contenues dans la ROM |
+| 1 | Image JPEG en couleurs (`…MultiBlock16BITYUV`) : l'image s'affiche avec une autre teinte que l'image publiée. Une étape du combineur absente de la ROM en explique la plus grande part, pas tout |
+| 1 | `RSPTrans3DRectangle` : 68 points, sans explication certaine |
+
+Les images publiées sont celles de l'auteur des ROMs ; rien n'indique qu'elles viennent d'une console. Leurs réglages ont parfois changé depuis, comme ci-dessus.

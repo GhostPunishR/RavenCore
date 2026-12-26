@@ -29,8 +29,10 @@ public:
     void write(std::uint32_t address, std::uint32_t value) noexcept;
 
     void reach_interrupt_line() noexcept { interrupts_.raise(RcpInterrupt::video); }
-    // Fin d'une trame : relève l'image qu'elle montrait et commence la suivante.
-    void finish_field();
+    // Event::video_field. Relève l'image quand sa dernière ligne vient de passer
+    // à l'écran, avant que le jeu ne redessine par-dessus, puis commence la
+    // trame suivante. Rend vrai quand la trame est finie.
+    [[nodiscard]] bool advance();
 
     [[nodiscard]] const VideoFrame& frame() const noexcept { return frame_; }
     // Trames par seconde, selon les registres et l'horloge vidéo de la région.
@@ -45,6 +47,7 @@ private:
 
     [[nodiscard]] std::uint32_t half_lines() const noexcept;
     [[nodiscard]] Cycles half_line_date(std::uint32_t half_line) const noexcept;
+    [[nodiscard]] std::uint32_t image_end() const noexcept;
     [[nodiscard]] bool interlaced() const noexcept { return (registers_[control] & 0x40U) != 0; }
     void schedule() noexcept;
     void scan_out();
@@ -56,7 +59,8 @@ private:
     std::uint32_t clock_;
     std::array<std::uint32_t, register_count> registers_{};
     Cycles field_start_ = 0;
-    std::uint32_t field_ = 0; // 0 ou 1, la moitié d'image en cours en entrelacé
+    bool image_shown_ = false; // la dernière ligne visible de la trame est passée
+    std::uint32_t field_ = 0;  // 0 ou 1, la moitié d'image en cours en entrelacé
     VideoFrame frame_;
 };
 
