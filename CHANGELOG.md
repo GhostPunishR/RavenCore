@@ -6,6 +6,13 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Ajouté
 
+- **Cœur Nintendo 64, première étape** (`cores/n64/`, [plan](docs/n64_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a encore ni cœur Libretro ni API, et aucun jeu n'y tourne : le RSP et le RDP restent à écrire.
+  - **VR4300** : instructions entières de 32 et 64 bits, branchements, accès mal alignés, LL et SC, TLB, exceptions, compteur. Flottants simples et doubles dans les quatre arrondis, avec leurs causes d'exception.
+  - **Console** : RDRAM de 4 ou 8 Mio, bus, cartouche dans ses trois ordres d'octets, copies de la cartouche et du RSP, interruptions, manettes, tampons audio, image de 16 et 32 bits, entrelacée ou non, NTSC et PAL.
+  - **Démarrage direct** : l'état que laisse la PIF, puis le programme de démarrage de la cartouche.
+  - En local, 92 des 122 ROMs d'essai de Peter Lemon donnent la même image que celle publiée avec elles ; le plan explique les 30 autres. Une trame coûte de 5 à 10 ms sur la machine de développement, sans RSP ni RDP ; rien n'a été mesuré sur un téléphone.
+  - Tests : `n64_raven_cpu`, `n64_raven_tlb`, `n64_raven_float`, `n64_raven_memory` et `n64_raven_machine`, sur des programmes écrits dans les tests.
+
 - **3D NDS : anticrénelage** (DISP3DCNT bit 4, `ppu/raster/anti_aliasing.cpp`). GBATEK en donne le comportement : seuls les bords des polygones opaques sont adoucis, jamais les translucides ni l'intérieur ; les polygones d'un point disparaissent, les segments et fils de fer restent ; un bord marqué par le marquage des bords devient translucide (« alpha=16 or so »). GBATEK ne donne ni la couverture des bords ni le mélange : RavenCore applique donc son propre modèle, à comparer à une console.
   - La couverture (0 à 31) est calculée par le rasteriseur aux points des bords, que trace aussi le polygone voisin : les deux se partagent le point, ce qui évite les coutures dans un maillage. Les points de couverture nulle correspondent à ceux d'une console (polyrastertest).
   - Chaque point garde la surface opaque la plus proche sous lui, même tracée après lui et cachée par le test de profondeur. En fin d'image, le bord est mêlé à cette surface en proportion de sa couverture. Sur le plan d'effacement, seul son alpha baisse. Une ombre d'alpha 31 n'y entre pas : son pochoir ne suit que le test de profondeur.
