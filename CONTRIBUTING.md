@@ -66,7 +66,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `bios/` | BIOS émulé (HLE) | | ✓ | ✓ | |
 | `support/` | petits outils (bits, ordre des octets) | ✓ | ✓ | | ✓ |
 
-Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `cheats/` (codes Action Replay DS), `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/`, `state/` (états instantanés) et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel) du N64.
+Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `cheats/` (codes Action Replay DS), `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel) du N64.
 
 ### Cœur GB/GBC : un fichier par composant
 

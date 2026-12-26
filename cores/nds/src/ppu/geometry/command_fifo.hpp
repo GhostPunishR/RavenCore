@@ -81,7 +81,7 @@ constexpr std::size_t entries_of(unsigned command) noexcept {
 }
 
 struct Entry {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(command, parameter);
@@ -93,7 +93,7 @@ struct Entry {
 
 class CommandFifo {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         const auto middle = entries_.begin() + static_cast<std::ptrdiff_t>(first_ + pipe_);
@@ -158,7 +158,7 @@ private:
 // `emit` reçoit chaque entrée prête.
 class PackedCommands {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(commands_, count_, index_, remaining_);

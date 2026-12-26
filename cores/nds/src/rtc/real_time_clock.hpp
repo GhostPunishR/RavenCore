@@ -54,7 +54,7 @@ struct DateTime {
 
 class RealTimeClock {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(lines_, output_, has_command_, reading_, register_, shift_, bit_, buffer_, index_, status1_, status2_, adjust_, free_,

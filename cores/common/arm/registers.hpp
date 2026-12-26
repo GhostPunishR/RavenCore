@@ -33,7 +33,7 @@ inline constexpr std::uint32_t mode_bits = 0x1fU;
 
 class Registers {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(r, n, z, c, v, q, irq_disabled, fiq_disabled, thumb, mode, r13_, r14_, spsr_, user_r8_r12_, fiq_r8_r12_);

@@ -26,7 +26,7 @@ enum class DmaTiming : std::uint8_t {
 };
 
 struct DmaChannel {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(source, destination, control, current_source, current_destination, remaining);

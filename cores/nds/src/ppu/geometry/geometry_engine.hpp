@@ -42,7 +42,7 @@ namespace ravenemu::nds::geometry {
 
 class GeometryEngine {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(fifo_, packed_, matrices_, assembler_, lighting_, swap_parameters_, time_, busy_until_, executing_, waiting_vblank_,

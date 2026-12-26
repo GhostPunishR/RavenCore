@@ -109,7 +109,7 @@ concept Bus = requires(B& bus, std::uint32_t address, std::uint32_t value, int c
 template <Architecture Arch, Bus BusType>
 class Cpu {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(regs, vector_base, load_interworking, current_, branch_target_, branched_, irq_line_);

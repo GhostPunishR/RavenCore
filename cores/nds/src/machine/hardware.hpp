@@ -36,7 +36,7 @@
 namespace ravenemu::nds {
 
 struct Hardware {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(scheduler, irq9, irq7, ipc, divider, square_root, timers9, timers7, lcd, cp15, memory, card, spi, rtc, rtc_interrupt,

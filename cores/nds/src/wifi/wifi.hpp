@@ -28,7 +28,7 @@ class Wifi {
 public:
     explicit Wifi(InterruptController& irq7) noexcept : irq_(irq7) { reset(); }
 
-    // État instantané (state/state_archive.hpp) : écrit par la version 3 de
+    // État instantané (ravenemu/state_archive.hpp) : écrit par la version 3 de
     // l'état de la machine seulement (machine_state.cpp).
     template <class Archive>
     void serialize(Archive& archive) {

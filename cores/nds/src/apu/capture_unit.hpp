@@ -29,7 +29,7 @@ struct SampleSink {
 
 // Valeur à capturer, en virgule fixe : `fraction` bits après la virgule.
 struct CaptureInput {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(value, fraction);
@@ -40,7 +40,7 @@ struct CaptureInput {
 
 class CaptureUnit {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(control_, destination_, length_, counter_, position_);

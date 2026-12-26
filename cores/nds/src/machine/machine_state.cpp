@@ -1,7 +1,7 @@
 #include "machine/machine.hpp"
 
 #include "ravenemu/sha256.hpp"
-#include "state/state_archive.hpp"
+#include "ravenemu/state_archive.hpp"
 
 #include <algorithm>
 

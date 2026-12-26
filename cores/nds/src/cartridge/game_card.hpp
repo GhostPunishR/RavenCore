@@ -58,7 +58,7 @@ std::uint32_t cartridge_chip_id(const CartridgeHeader& header) noexcept;
 
 class GameCard {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(chip_id_, chip_mask_, spi_control_, rom_control_, command_, length_, position_, data_, save_, spi_data_, spi_busy_until_);

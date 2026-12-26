@@ -11,7 +11,7 @@
 namespace ravenemu::nds {
 
 struct RenderPixel {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(color, alpha, depth, polygon_id, edge, fog);

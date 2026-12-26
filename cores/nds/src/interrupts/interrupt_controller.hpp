@@ -32,7 +32,7 @@ inline constexpr std::uint32_t arm7_bits = 0x01df'3fffU;
 
 class InterruptController {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(master_, enable_, flags_);
