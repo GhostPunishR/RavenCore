@@ -1,7 +1,5 @@
 #include "rsp/signal_processor.hpp"
 
-#include "support/big_endian.hpp"
-
 namespace ravenemu::n64 {
 
 std::uint32_t SignalProcessor::read_memory(std::uint32_t address) const noexcept {
@@ -32,12 +30,15 @@ std::uint32_t SignalProcessor::read(std::uint32_t address) noexcept {
 
 void SignalProcessor::write(std::uint32_t address, std::uint32_t value) noexcept {
     if ((address & 0x00080000U) != 0) {
-        if ((address & 4U) == 0) program_counter_ = value & 0xFFCU;
+        if ((address & 4U) == 0) {
+            program_counter_ = value & counter_mask;
+            next_counter_ = (value + 4U) & counter_mask;
+        }
         return;
     }
     switch (address & 0x1CU) {
-    case 0x00: memory_address_ = value & 0x1FF8U; break;
-    case 0x04: rdram_address_ = value & 0x00FFFFF8U; break;
+    case 0x00: next_memory_address_ = value & 0x1FF8U; break;
+    case 0x04: next_rdram_address_ = value & 0x00FFFFF8U; break;
     case 0x08: run_dma(value, false); break;
     case 0x0C: run_dma(value, true); break;
     case 0x10: write_status(value); break;
@@ -53,7 +54,9 @@ void SignalProcessor::write_status(std::uint32_t value) noexcept {
         if (clear == set) return;
         status_ = set ? status_ | flag : status_ & ~flag;
     };
+    const bool was_running = running();
     change(0, halted);
+    if (!was_running && running()) scheduler_.after(Event::signal_processor, rcp_cycles(1));
     if ((value & 0x04U) != 0) status_ &= ~broke;
     const bool clear_interrupt = (value & 0x08U) != 0;
     const bool set_interrupt = (value & 0x10U) != 0;
@@ -64,6 +67,11 @@ void SignalProcessor::write_status(std::uint32_t value) noexcept {
     for (unsigned signal = 0; signal < 8; ++signal) change(9 + signal * 2U, first_signal << signal);
 }
 
+void SignalProcessor::reach_break() noexcept {
+    status_ |= halted | broke;
+    if ((status_ & interrupt_on_break) != 0) interrupts_.raise(RcpInterrupt::signal_processor);
+}
+
 // Copie `count + 1` rangées de `length + 1` octets, arrondis à 8. Côté RSP,
 // l'adresse tourne dans sa banque de 4 Kio ; côté RDRAM, `skip` octets sont
 // sautés entre deux rangées.
@@ -71,8 +79,9 @@ void SignalProcessor::run_dma(std::uint32_t length, bool to_rdram) noexcept {
     const std::uint32_t row_bytes = (length & 0xFF8U) + 8U;
     const std::uint32_t rows = ((length >> 12U) & 0xFFU) + 1U;
     const std::uint32_t skip = (length >> 20U) & 0xFF8U;
-    const std::uint32_t bank = memory_address_ & 0x1000U;
-    std::uint32_t offset = memory_address_ & 0xFF8U;
+    const std::uint32_t bank = next_memory_address_ & 0x1000U;
+    std::uint32_t offset = next_memory_address_ & 0xFF8U;
+    rdram_address_ = next_rdram_address_;
     for (std::uint32_t row = 0; row < rows; ++row) {
         for (std::uint32_t i = 0; i < row_bytes; i += 8) {
             const std::span<std::uint8_t> cell{memory_.data() + (bank | offset), 8};

@@ -13,6 +13,7 @@
 #include "memory/rdram_interface.hpp"
 #include "ppu/display_processor.hpp"
 #include "ppu/video_interface.hpp"
+#include "rsp/scalar_unit.hpp"
 #include "rsp/signal_processor.hpp"
 #include "serial/peripheral_chip.hpp"
 #include "serial/serial_interface.hpp"
@@ -50,10 +51,12 @@ public:
     [[nodiscard]] Bus& bus() noexcept { return bus_; }
     [[nodiscard]] Rdram& rdram() noexcept { return rdram_; }
     [[nodiscard]] SignalProcessor& signal_processor() noexcept { return signal_; }
+    [[nodiscard]] ScalarUnit& signal_program() noexcept { return signal_program_; }
 
 private:
     void boot() noexcept;
     void handle(Event event);
+    void run_signal_program() noexcept;
 
     Rom rom_;
     Scheduler scheduler_;
@@ -63,6 +66,7 @@ private:
     MipsInterface mips_;
     SignalProcessor signal_;
     DisplayProcessor display_;
+    ScalarUnit signal_program_;
     VideoInterface video_;
     AudioInterface audio_;
     PeripheralInterface peripheral_;

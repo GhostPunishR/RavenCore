@@ -1,0 +1,37 @@
+#pragma once
+
+#include "rsp/vector_state.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+// Unité vectorielle du RSP (son COP2) : 32 registres de huit voies, un
+// accumulateur de 48 bits par voie et trois registres de drapeaux.
+namespace ravenemu::n64 {
+
+class VectorUnit {
+public:
+    static constexpr std::size_t data_size = 0x1000;
+    using Data = std::span<std::uint8_t, data_size>;
+
+    // Instruction de calcul, champ « fonction » sur 6 bits.
+    void execute(std::uint32_t code) noexcept;
+    // LWC2 et SWC2 ; `base` est le registre scalaire d'adresse.
+    void load(std::uint32_t code, std::uint32_t base, Data data) noexcept;
+    void store(std::uint32_t code, std::uint32_t base, Data data) const noexcept;
+
+    // MFC2, MTC2, CFC2 et CTC2.
+    [[nodiscard]] std::uint32_t read_element(unsigned index, unsigned byte) const noexcept;
+    void write_element(unsigned index, unsigned byte, std::uint32_t value) noexcept;
+    [[nodiscard]] std::uint32_t read_flags(unsigned index) const noexcept;
+    void write_flags(unsigned index, std::uint32_t value) noexcept;
+
+    [[nodiscard]] const VectorRegister& vector(unsigned index) const noexcept { return state_.registers[index]; }
+    void set_vector(unsigned index, const Lanes& lanes) noexcept { state_.registers[index].lanes = lanes; }
+
+private:
+    VectorState state_;
+};
+
+} // namespace ravenemu::n64

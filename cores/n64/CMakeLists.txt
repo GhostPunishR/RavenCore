@@ -17,7 +17,14 @@ add_library(n64_raven_core STATIC
     src/machine/machine.cpp
     src/memory/bus.cpp
     src/ppu/video_interface.cpp
+    src/rsp/scalar_unit.cpp
     src/rsp/signal_processor.cpp
+    src/rsp/vector_arithmetic.cpp
+    src/rsp/vector_divide.cpp
+    src/rsp/vector_memory.cpp
+    src/rsp/vector_multiply.cpp
+    src/rsp/vector_select.cpp
+    src/rsp/vector_unit.cpp
     src/serial/peripheral_chip.cpp
     src/serial/serial_interface.cpp
 )
@@ -32,8 +39,8 @@ endif()
 
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des programmes écrits dans les tests :
-    # processeur, TLB, flottants, mémoire et interfaces, console assemblée.
-    foreach(component cpu tlb float memory machine)
+    # processeur, TLB, flottants, mémoire et interfaces, console assemblée, RSP.
+    foreach(component cpu tlb float memory machine signal vector vector_memory)
         add_executable(n64_raven_${component}_tests tests/n64_${component}_test.cpp)
         target_include_directories(n64_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n64_raven_${component}_tests PRIVATE n64_raven_core)
