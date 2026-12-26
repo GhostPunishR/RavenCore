@@ -19,6 +19,7 @@ inline constexpr Cycles cpu_frequency = 93'750'000;
 
 enum class Event : std::uint8_t {
     signal_processor, // prochaine tranche du programme du RSP
+    display_processor, // suite d'une liste du RDP, ou fin de ses tracés
     timer,            // Count atteint Compare
     video_interrupt,  // la ligne demandée par VI_V_INTR
     video_field,      // fin de l'image visible, puis fin de la trame

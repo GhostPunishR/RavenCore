@@ -33,7 +33,7 @@ struct SignalBench {
     MipsInterface interrupts{pins};
     Rdram ram{Rdram::standard_size};
     SignalProcessor signal{ram, interrupts, scheduler};
-    DisplayProcessor display;
+    DisplayProcessor display{ram, signal.memory(), interrupts, scheduler};
     ScalarUnit unit{signal, display};
     VectorUnit& vectors = unit.vectors();
 

@@ -16,6 +16,19 @@ add_library(n64_raven_core STATIC
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
     src/memory/bus.cpp
+    src/ppu/display_processor.cpp
+    src/ppu/raster/blender.cpp
+    src/ppu/raster/color_combiner.cpp
+    src/ppu/raster/color_image.cpp
+    src/ppu/raster/command_processor.cpp
+    src/ppu/raster/copy_painter.cpp
+    src/ppu/raster/depth_unit.cpp
+    src/ppu/raster/edge_walker.cpp
+    src/ppu/raster/rasterizer.cpp
+    src/ppu/raster/texel_reader.cpp
+    src/ppu/raster/texture_coordinates.cpp
+    src/ppu/raster/texture_memory.cpp
+    src/ppu/raster/texture_unit.cpp
     src/ppu/video_interface.cpp
     src/rsp/scalar_unit.cpp
     src/rsp/signal_processor.cpp
@@ -40,7 +53,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des programmes écrits dans les tests :
     # processeur, TLB, flottants, mémoire et interfaces, console assemblée, RSP.
-    foreach(component cpu tlb float memory machine signal vector vector_memory)
+    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture)
         add_executable(n64_raven_${component}_tests tests/n64_${component}_test.cpp)
         target_include_directories(n64_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n64_raven_${component}_tests PRIVATE n64_raven_core)
