@@ -102,7 +102,7 @@ void DisplayProcessor::execute_waiting() noexcept {
         status_ |= pipe_busy | clock_running;
         syncing_ = is_full_sync(command[0]);
         busy_until_ += rcp_cycles(forecast_.follow(command));
-        const DrawingRank rank = drawing_.push(command);
+        const DrawingRank rank = drawing_.push(command, partition_.follow(forecast_));
         for (const MemoryArea& area : forecast_.areas()) ram_.claims().claim(area.address, area.bytes, area.written, rank);
         queue_.pop(length);
         read_ahead();

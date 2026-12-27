@@ -2,13 +2,13 @@
 
 namespace ravenemu::n64 {
 
-void CommandProcessor::execute(CommandWords command) noexcept {
+void CommandProcessor::execute(CommandWords command, Rows rows) noexcept {
     switch (command_kind(command[0])) {
     case CommandKind::triangle:
     case CommandKind::rectangle: {
         Primitive primitive = decode_edges(command, state_.modes.cycle_type);
         decode_gradients(command, primitive);
-        rasterizer_.draw(primitive);
+        rasterizer_.draw(primitive, rows);
         break;
     }
     case CommandKind::load: load(command[0]); break;

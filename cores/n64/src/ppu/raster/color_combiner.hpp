@@ -18,6 +18,8 @@ public:
     // Prépare les entrées fixes et choisit les autres, après tout changement
     // d'état.
     void configure(const RenderState& state) noexcept;
+    // Vrai si, avec ces réglages, chaque point dépend du précédent.
+    [[nodiscard]] static bool chains_points(const RenderState& state) noexcept;
 
     [[nodiscard]] TextureNeeds texture_needs() const noexcept { return needs_; }
     [[nodiscard]] bool uses_shade() const noexcept { return uses_shade_; }
@@ -73,6 +75,7 @@ private:
     [[nodiscard]] static Input alpha_factor_input(unsigned selector, Phase phase) noexcept;
     [[nodiscard]] static Cycle build_cycle(const CombineCycle& selectors, Phase phase) noexcept;
 
+    [[nodiscard]] static Cycle first_cycle(const RenderState& state) noexcept;
     void fill_constants(const RenderState& state) noexcept;
     void find_needs() noexcept;
     [[nodiscard]] const std::int16_t* lane(Input input, const FragmentBatch& batch, const ColorLanes& previous) const noexcept;

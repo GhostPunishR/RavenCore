@@ -16,8 +16,15 @@ class CommandProcessor {
 public:
     explicit CommandProcessor(RdramCells& ram) noexcept : ram_(ram), rasterizer_(ram, textures_, state_) {}
 
-    void execute(CommandWords command) noexcept;
+    // D'une figure, ne trace que ces lignes.
+    void execute(CommandWords command, Rows rows = Rows::all) noexcept;
     [[nodiscard]] const RenderState& state() const noexcept { return state_; }
+
+    void copy_state(const CommandProcessor& other) noexcept {
+        state_ = other.state_;
+        textures_ = other.textures_;
+        rasterizer_.copy_state(other.rasterizer_);
+    }
 
     template <class Archive>
     void serialize(Archive& archive) { archive(state_, textures_, rasterizer_); }

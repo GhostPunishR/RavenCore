@@ -4,7 +4,8 @@
 #include "machine/scheduler.hpp"
 #include "memory/rdram.hpp"
 #include "ppu/command_queue.hpp"
-#include "ppu/drawing_thread.hpp"
+#include "ppu/drawing_partition.hpp"
+#include "ppu/drawing_threads.hpp"
 #include "ppu/raster/command_processor.hpp"
 #include "ppu/raster/drawing_forecast.hpp"
 
@@ -25,15 +26,16 @@ namespace ravenemu::n64 {
 class DisplayProcessor {
 public:
     DisplayProcessor(Rdram& ram, std::span<const std::uint8_t> signal_memory, MipsInterface& mips, Scheduler& scheduler) noexcept
-        : ram_(ram), signal_memory_(signal_memory), mips_(mips), scheduler_(scheduler), commands_(ram.cells()), drawing_(commands_) {
+        : ram_(ram), signal_memory_(signal_memory), mips_(mips), scheduler_(scheduler), commands_(ram.cells()), partition_(ram.size()),
+          drawing_(commands_, ram.cells()) {
         ram_.claims().set_waiter(&drawing_);
     }
     ~DisplayProcessor() { ram_.claims().set_waiter(nullptr); }
     DisplayProcessor(const DisplayProcessor&) = delete;
     DisplayProcessor& operator=(const DisplayProcessor&) = delete;
 
-    // Dessiner sur un autre fil, ou sur-le-champ : même résultat.
-    void set_threaded(bool threaded) noexcept { drawing_.set_threaded(threaded); }
+    // Dessiner sur un ou deux autres fils, ou sur-le-champ (0) : même résultat.
+    void set_drawing_threads(unsigned count) noexcept { drawing_.set_count(count); }
 
     [[nodiscard]] std::uint32_t read(std::uint32_t address) const noexcept;
     void write(std::uint32_t address, std::uint32_t value) noexcept;
@@ -49,7 +51,10 @@ public:
         drawing_.finish();
         archive(commands_, start_, end_, current_, waiting_end_, status_, span_, queue_, busy_until_, syncing_);
         archive.require(((start_ | end_ | current_ | waiting_end_) & ~address_mask) == 0 && busy_until_ <= Scheduler::latest);
-        if constexpr (Archive::loading) forecast_.restart(commands_.state());
+        if constexpr (Archive::loading) {
+            forecast_.restart(commands_.state());
+            drawing_.restart();
+        }
     }
 
 private:
@@ -83,7 +88,8 @@ private:
     Scheduler& scheduler_;
     CommandProcessor commands_;
     DrawingForecast forecast_;
-    DrawingThread drawing_;
+    DrawingPartition partition_;
+    DrawingThreads drawing_;
 
     std::uint32_t start_ = 0;
     std::uint32_t end_ = 0;

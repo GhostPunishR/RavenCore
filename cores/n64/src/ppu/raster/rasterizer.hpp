@@ -24,7 +24,14 @@ public:
     // Un réglage a changé : à refaire avant le prochain tracé.
     void state_changed() noexcept { configured_ = false; }
 
-    void draw(const Primitive& primitive) noexcept;
+    void draw(const Primitive& primitive, Rows rows) noexcept;
+
+    // Le bruit et la dernière couleur d'un autre, les réglages étant les mêmes.
+    void copy_state(const Rasterizer& other) noexcept {
+        combiner_ = other.combiner_;
+        noise_ = other.noise_;
+        state_changed();
+    }
 
     // Entre deux figures, il ne reste que le bruit et la dernière couleur.
     template <class Archive>
@@ -56,6 +63,7 @@ private:
     Blender blender_;
     PointNoise noise_;
     FragmentBatch batch_;
+    Rows rows_ = Rows::all; // de la figure en cours
     bool configured_ = false;
     bool shaded_ = false;   // la couleur interpolée sert à quelque chose
     bool textured_ = false; // la texture aussi

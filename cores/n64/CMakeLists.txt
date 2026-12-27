@@ -32,7 +32,8 @@ add_library(n64_raven_core STATIC
     src/machine/machine_state.cpp
     src/memory/bus.cpp
     src/ppu/display_processor.cpp
-    src/ppu/drawing_thread.cpp
+    src/ppu/drawing_partition.cpp
+    src/ppu/drawing_threads.cpp
     src/ppu/raster/blender.cpp
     src/ppu/raster/color_combiner.cpp
     src/ppu/raster/color_image.cpp

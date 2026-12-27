@@ -41,9 +41,11 @@ namespace {
 
 } // namespace
 
-void Rasterizer::draw(const Primitive& primitive) noexcept {
-    if (!configured_) configure();
+void Rasterizer::draw(const Primitive& primitive, Rows rows) noexcept {
     noise_.next_primitive();
+    if (rows == Rows::none) return;
+    rows_ = rows;
+    if (!configured_) configure();
     switch (state_.modes.cycle_type) {
     case CycleType::fill: fill(primitive); break;
     case CycleType::copy: copy(primitive); break;
@@ -64,7 +66,7 @@ void Rasterizer::configure() noexcept {
 
 // Remplissage : la couleur de 32 bits se répète le long de la mémoire.
 void Rasterizer::fill(const Primitive& primitive) noexcept {
-    EdgeWalker walker(primitive, state_.scissor, true);
+    EdgeWalker walker(primitive, state_.scissor, true, rows_);
     EdgeRow row;
     while (walker.next(row)) {
         const std::uint32_t line = static_cast<std::uint32_t>(row.y) * state_.color_image.width;
@@ -73,7 +75,7 @@ void Rasterizer::fill(const Primitive& primitive) noexcept {
 }
 
 void Rasterizer::copy(const Primitive& primitive) noexcept {
-    EdgeWalker walker(primitive, state_.scissor, true);
+    EdgeWalker walker(primitive, state_.scissor, true, rows_);
     EdgeRow row;
     while (walker.next(row)) {
         copy_row(primitive, row);
@@ -85,7 +87,7 @@ void Rasterizer::shade(const Primitive& primitive) noexcept {
                         {{primitive.texture[0].across, primitive.texture[1].across, primitive.texture[2].across},
                          {primitive.texture[0].down, primitive.texture[1].down, primitive.texture[2].down}});
     depth_.begin(primitive.depth.across, primitive.depth.down);
-    EdgeWalker walker(primitive, state_.scissor, false);
+    EdgeWalker walker(primitive, state_.scissor, false, rows_);
     EdgeRow row;
     while (walker.next(row)) {
         trim(row);

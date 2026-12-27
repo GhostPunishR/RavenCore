@@ -83,11 +83,23 @@ ColorCombiner::Cycle ColorCombiner::build_cycle(const CombineCycle& selectors, P
     return equations;
 }
 
+ColorCombiner::Cycle ColorCombiner::first_cycle(const RenderState& state) noexcept {
+    // En un cycle, ce sont les réglages du second qui servent.
+    return state.modes.cycle_type == CycleType::two_cycles ? build_cycle(state.combine[0], Phase::first) : build_cycle(state.combine[1], Phase::only);
+}
+
+bool ColorCombiner::chains_points(const RenderState& state) noexcept {
+    return std::ranges::any_of(first_cycle(state), [](const Equation& equation) {
+        return equation.a.source == Source::combined || equation.b.source == Source::combined || equation.c.source == Source::combined ||
+               equation.d.source == Source::combined;
+    });
+}
+
 void ColorCombiner::configure(const RenderState& state) noexcept {
     two_cycles_ = state.modes.cycle_type == CycleType::two_cycles;
+    chained_ = chains_points(state);
     chroma_key_ = state.modes.chroma_key;
-    // En un cycle, ce sont les réglages du second qui servent.
-    cycles_[0] = two_cycles_ ? build_cycle(state.combine[0], Phase::first) : build_cycle(state.combine[1], Phase::only);
+    cycles_[0] = first_cycle(state);
     cycles_[1] = build_cycle(state.combine[1], Phase::second);
     fill_constants(state);
     find_needs();
@@ -117,7 +129,7 @@ void ColorCombiner::fill_constants(const RenderState& state) noexcept {
 
 void ColorCombiner::find_needs() noexcept {
     needs_ = {};
-    uses_shade_ = uses_noise_ = chained_ = false;
+    uses_shade_ = uses_noise_ = false;
     for (unsigned cycle = 0; cycle < (two_cycles_ ? 2U : 1U); ++cycle) {
         for (const auto& equation : cycles_[cycle]) {
             for (const Input input : {equation.a, equation.b, equation.c, equation.d}) {
@@ -125,7 +137,6 @@ void ColorCombiner::find_needs() noexcept {
                 needs_.texel1 = needs_.texel1 || input.source == Source::texel1;
                 needs_.next_texel0 = needs_.next_texel0 || input.source == Source::next_texel0;
                 needs_.level_fraction = needs_.level_fraction || input.source == Source::level_fraction;
-                chained_ = chained_ || (cycle == 0 && input.source == Source::combined);
                 uses_shade_ = uses_shade_ || input.source == Source::shade;
                 uses_noise_ = uses_noise_ || input.source == Source::noise;
             }
