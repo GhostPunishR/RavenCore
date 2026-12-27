@@ -10,6 +10,11 @@ namespace ravenemu::n64 {
 enum class TexelFormat : std::uint8_t { rgba, yuv, indexed, intensity_alpha, intensity };
 enum class TexelSize : std::uint8_t { bits4, bits8, bits16, bits32 };
 
+// Une commande code le format sur trois bits et la taille sur deux.
+[[nodiscard]] constexpr bool is_coded(TexelFormat format, TexelSize size) noexcept {
+    return static_cast<unsigned>(format) <= 7 && size <= TexelSize::bits32;
+}
+
 struct TileAxis {
     bool clamp = false;
     bool mirror = false;
@@ -17,6 +22,12 @@ struct TileAxis {
     std::uint8_t shift = 0; // 0 à 10 : division, 11 à 15 : multiplication par 2^(16 - n)
     std::uint16_t low = 0;  // bornes en 10.2
     std::uint16_t high = 0;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(clamp, mirror, mask, shift, low, high);
+        archive.require(mask <= 15 && shift <= 15 && low <= 0xFFF && high <= 0xFFF);
+    }
 };
 
 struct Tile {
@@ -27,6 +38,12 @@ struct Tile {
     std::uint8_t palette = 0;
     TileAxis s;
     TileAxis t;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(format, size, pitch, address, palette, s, t);
+        archive.require(is_coded(format, size) && pitch < 4096 && address < 4096 && ((pitch | address) & 7U) == 0 && palette <= 15);
+    }
 };
 
 // L'image désignée par SET_TEXTURE_IMAGE, SET_COLOR_IMAGE ou SET_Z_IMAGE.
@@ -35,6 +52,12 @@ struct ImageDescriptor {
     TexelSize size = TexelSize::bits4;
     std::uint32_t width = 1;
     std::uint32_t address = 0;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(format, size, width, address);
+        archive.require(is_coded(format, size) && width >= 1 && width <= 1024 && address <= 0x00FFFFFFU);
+    }
 };
 
 // Octets occupés par `count` points de cette taille.

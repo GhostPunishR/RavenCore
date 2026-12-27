@@ -48,6 +48,13 @@ public:
         return result;
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        Lanes copy = lanes();
+        archive(copy);
+        if constexpr (Archive::loading) *this = LaneVector(copy);
+    }
+
 #if defined(__GNUC__)
     friend LaneVector operator+(LaneVector a, LaneVector b) noexcept { return LaneVector(Raw{a.value_ + b.value_}); }
     friend LaneVector operator-(LaneVector a, LaneVector b) noexcept { return LaneVector(Raw{a.value_ - b.value_}); }

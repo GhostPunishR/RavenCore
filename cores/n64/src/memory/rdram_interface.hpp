@@ -25,6 +25,9 @@ public:
     [[nodiscard]] std::uint32_t read_chip(std::uint32_t address) const noexcept { return chip_[(address >> 2U) & 15U]; }
     void write_chip(std::uint32_t address, std::uint32_t value) noexcept { chip_[(address >> 2U) & 15U] = value; }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(interface_, chip_); }
+
 private:
     std::array<std::uint32_t, 8> interface_{};
     std::array<std::uint32_t, 16> chip_{};

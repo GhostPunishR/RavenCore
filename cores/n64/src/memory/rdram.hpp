@@ -74,6 +74,23 @@ public:
         std::fill(target.begin() + static_cast<std::ptrdiff_t>(count), target.end(), std::uint8_t{0});
     }
 
+    // Les bits cachés vont par quatre paires dans un octet : un état y gagne le
+    // quart de sa taille, et une paire relue ne dépasse jamais deux bits.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        std::vector<std::uint8_t> packed(hidden_.size() / 4U);
+        if constexpr (!Archive::loading) {
+            for (std::size_t i = 0; i < packed.size(); ++i) {
+                const std::uint8_t* pairs = hidden_.data() + i * 4U;
+                packed[i] = static_cast<std::uint8_t>(pairs[0] | (pairs[1] << 2U) | (pairs[2] << 4U) | (pairs[3] << 6U));
+            }
+        }
+        archive(bytes_, packed);
+        if constexpr (Archive::loading) {
+            for (std::size_t i = 0; i < hidden_.size(); ++i) hidden_[i] = static_cast<std::uint8_t>((packed[i / 4U] >> ((i % 4U) * 2U)) & 3);
+        }
+    }
+
 private:
     std::vector<std::uint8_t> bytes_;
     std::vector<std::uint8_t> hidden_;

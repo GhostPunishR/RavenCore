@@ -1,5 +1,6 @@
 #pragma once
 
+#include "apu/audio_output.hpp"
 #include "interrupts/mips_interface.hpp"
 #include "machine/scheduler.hpp"
 #include "memory/rdram.hpp"
@@ -17,17 +18,27 @@ namespace ravenemu::n64 {
 class AudioInterface {
 public:
     AudioInterface(std::uint32_t video_clock, const Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept
-        : video_clock_(video_clock), rdram_(rdram), interrupts_(interrupts), scheduler_(scheduler) {}
+        : video_clock_(video_clock), rdram_(rdram), interrupts_(interrupts), scheduler_(scheduler), output_(video_clock) {}
 
     [[nodiscard]] std::uint32_t read(std::uint32_t address) const noexcept;
     void write(std::uint32_t address, std::uint32_t value) noexcept;
 
     void finish_buffer();
 
-    // Échantillons par seconde du tampon en cours.
-    [[nodiscard]] std::uint32_t sample_rate() const noexcept { return video_clock_ / (rate_divider_ + 1U); }
-    // Échantillons joués depuis le dernier appel : gauche, droite, gauche…
+    // Le son joué depuis le dernier appel, à la cadence d'AudioOutput : gauche,
+    // droite, gauche…
     [[nodiscard]] std::vector<std::int16_t> take_samples();
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        for (auto& buffer : buffers_) {
+            archive(buffer.address, buffer.length);
+            archive.require(buffer.length <= length_mask);
+        }
+        archive(queued_, address_, rate_divider_, bit_rate_, enabled_, buffer_end_, buffer_duration_, output_);
+        archive.require(queued_ <= buffers_.size() && rate_divider_ < AudioOutput::maximum_period && buffer_duration_ != 0);
+        archive.require(scheduler_.date(Event::audio_buffer) == (queued_ != 0 ? buffer_end_ : Scheduler::never) && buffer_end_ <= Scheduler::latest);
+    }
 
 private:
     struct Buffer {
@@ -36,11 +47,10 @@ private:
     };
 
     void queue(std::uint32_t length);
-    void play();
+    void play(Cycles start);
     [[nodiscard]] std::uint32_t remaining() const noexcept;
 
-    // Un hôte qui ne relève pas le son n'en garde que deux secondes environ.
-    static constexpr std::size_t maximum_samples = 200'000;
+    static constexpr std::uint32_t length_mask = 0x0003FFF8;
 
     std::uint32_t video_clock_;
     const Rdram& rdram_;
@@ -54,7 +64,7 @@ private:
     bool enabled_ = false;
     Cycles buffer_end_ = 0;
     Cycles buffer_duration_ = 1;
-    std::vector<std::int16_t> samples_;
+    AudioOutput output_;
 };
 
 } // namespace ravenemu::n64

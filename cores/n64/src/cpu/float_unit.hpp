@@ -34,6 +34,9 @@ public:
 
     [[nodiscard]] bool condition_met() const noexcept { return (control_ & condition) != 0; }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(registers_, control_, full_); }
+
 private:
     enum Cause : std::uint32_t { inexact = 1, underflow = 2, overflow = 4, division_by_zero = 8, invalid = 16, unimplemented = 32 };
 

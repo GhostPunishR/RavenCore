@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,6 +36,9 @@ public:
     [[nodiscard]] const RomHeader& header() const noexcept { return header_; }
     [[nodiscard]] std::span<const std::uint8_t> bytes() const noexcept { return image_; }
 
+    // SHA-256 de l'image, calculé à la première demande.
+    [[nodiscard]] const std::array<std::uint8_t, 32>& hash() const;
+
     // Lit deux octets, comme le bus de la cartouche. Sans rien au bout, le bus
     // garde l'adresse basse qu'on vient d'y poser.
     [[nodiscard]] std::uint16_t read16(std::uint32_t offset) const noexcept {
@@ -44,6 +49,7 @@ public:
 private:
     std::vector<std::uint8_t> image_;
     RomHeader header_;
+    mutable std::optional<std::array<std::uint8_t, 32>> hash_;
 };
 
 } // namespace ravenemu::n64

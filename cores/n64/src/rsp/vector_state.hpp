@@ -24,6 +24,11 @@ struct VectorState {
     std::uint16_t division_input = 0;
     std::uint16_t division_output = 0;
     bool division_input_loaded = false;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(registers, high, middle, low, carry, not_equal, compare, clip, extension, division_input, division_output, division_input_loaded);
+    }
 };
 
 // Les champs d'une instruction de calcul : vd = vs op vt[élément].

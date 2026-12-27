@@ -24,6 +24,9 @@ public:
 
     void finish_dma() noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(rdram_address_, busy_); }
+
 private:
     // Un échange passe par une ligne série lente. Ordre de grandeur, faute de
     // mesure publiée : une centaine de microsecondes par sens.

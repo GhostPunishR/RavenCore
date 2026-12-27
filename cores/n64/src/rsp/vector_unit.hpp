@@ -30,6 +30,9 @@ public:
     [[nodiscard]] const VectorRegister& vector(unsigned index) const noexcept { return state_.registers[index]; }
     void set_vector(unsigned index, const Lanes& lanes) noexcept { state_.registers[index].lanes = lanes; }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(state_); }
+
 private:
     VectorState state_;
 };

@@ -1,20 +1,24 @@
 #pragma once
 
 #include "cartridge/rom.hpp"
+#include "cartridge/save_memory.hpp"
 #include "interrupts/mips_interface.hpp"
 #include "machine/scheduler.hpp"
 #include "memory/rdram.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 // PI (0x04600000) : le bus de la cartouche. Le jeu y copie ses données par DMA,
-// et peut aussi y lire directement, par mots de 32 bits.
+// depuis la ROM ou dans les deux sens avec la puce de sauvegarde. Il peut aussi
+// y lire et y écrire directement, par mots de 32 bits.
 namespace ravenemu::n64 {
 
 class PeripheralInterface {
 public:
-    PeripheralInterface(const Rom& rom, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept;
+    PeripheralInterface(const Rom& rom, SaveMemory& save, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept;
 
     [[nodiscard]] std::uint32_t read(std::uint32_t address) const noexcept;
     void write(std::uint32_t address, std::uint32_t value) noexcept;
@@ -27,6 +31,15 @@ public:
     void finish_dma() noexcept;
     void finish_write() noexcept { write_pending_ = false; }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        for (auto& domain : domains_) {
+            archive(domain.latency, domain.pulse, domain.page, domain.release);
+            archive.require(domain.page <= 0x0F && domain.release <= 0x03);
+        }
+        archive(rdram_address_, cartridge_address_, written_word_, dma_busy_, write_pending_);
+    }
+
 private:
     // Réglages d'une zone d'adresses, en cycles du RCP, moins un.
     struct Domain {
@@ -37,13 +50,15 @@ private:
     };
 
     [[nodiscard]] static std::size_t domain_of(std::uint32_t address) noexcept;
-    [[nodiscard]] std::uint16_t device_read(std::uint32_t address) const noexcept;
+    // Remplit `target` de ce que rend l'appareil à cette adresse paire.
+    void read_device(std::uint32_t address, std::span<std::uint8_t> target) const noexcept;
     [[nodiscard]] Cycles duration(std::uint32_t address, std::uint32_t length) const noexcept;
     void copy_to_rdram(std::uint32_t length) noexcept;
     void copy_to_cartridge(std::uint32_t length) noexcept;
     void write_domain(std::uint32_t address, std::uint32_t value) noexcept;
 
     const Rom& rom_;
+    SaveMemory& save_;
     Rdram& rdram_;
     MipsInterface& interrupts_;
     Scheduler& scheduler_;

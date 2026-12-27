@@ -27,6 +27,10 @@ public:
     [[nodiscard]] const Lane<std::uint8_t>& coverage() const noexcept { return stored_coverage_; }
     [[nodiscard]] const Lane<std::uint8_t>& written() const noexcept { return written_; }
 
+    // Le reste se recalcule d'après les réglages.
+    template <class Archive>
+    void serialize(Archive& archive) { archive(noise_state_); }
+
 private:
     void prepare_dither(const FragmentBatch& batch) noexcept;
     void fill_with_noise(Lane<std::uint8_t>& thresholds, std::size_t count) noexcept;

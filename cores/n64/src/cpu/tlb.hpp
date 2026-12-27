@@ -13,6 +13,9 @@ struct TlbEntry {
     std::uint64_t high = 0; // région, numéro de page double, espace (ASID)
     std::uint32_t low[2] = {0, 0};
     bool global = false;
+
+    template <class Archive>
+    void serialize(Archive& archive) { archive(page_mask, high, low[0], low[1], global); }
 };
 
 struct TlbTranslation {
@@ -33,6 +36,9 @@ public:
     // `high` : le registre EntryHi. Rend l'indice de l'entrée, ou `no_match`.
     [[nodiscard]] std::uint32_t probe(std::uint64_t high) const noexcept;
     [[nodiscard]] TlbTranslation translate(std::uint64_t address, std::uint8_t space) const noexcept;
+
+    template <class Archive>
+    void serialize(Archive& archive) { archive(entries_); }
 
 private:
     [[nodiscard]] static bool matches(const TlbEntry& entry, std::uint64_t address, std::uint8_t space) noexcept;

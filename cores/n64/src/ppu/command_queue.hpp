@@ -29,6 +29,18 @@ public:
     [[nodiscard]] std::span<const std::uint64_t> front(std::size_t count) const noexcept { return {words_.data() + first_, count}; }
     void pop(std::size_t count) noexcept { first_ += count; }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        auto count = static_cast<std::uint8_t>(size());
+        archive(count);
+        archive.require(count <= capacity);
+        if constexpr (Archive::loading) {
+            first_ = 0;
+            last_ = count;
+        }
+        for (std::size_t i = first_; i < last_; ++i) archive(words_[i]);
+    }
+
 private:
     std::array<std::uint64_t, 8 * capacity> words_{};
     std::size_t first_ = 0;

@@ -23,8 +23,7 @@ constexpr std::array<std::uint32_t, 14> write_masks{
     0x001FFFFF, 0x0FFFFFFF, 0x03FF03FF, 0x03FF03FF, 0x03FF03FF, 0x0FFF0FFF, 0x0FFF0FFF,
 };
 
-constexpr std::size_t maximum_width = 640;
-constexpr std::size_t maximum_field_height = 288;
+constexpr std::size_t maximum_field_height = VideoFrame::maximum_height / 2U;
 
 constexpr std::uint32_t expand5(std::uint32_t value) noexcept { return (value << 3U) | (value >> 2U); }
 
@@ -113,8 +112,8 @@ void VideoInterface::scan_out() {
         return end > start ? end - start : 0U;
     };
     const auto type = registers_[control] & 3U;
-    const std::size_t columns = std::min<std::size_t>((dots(registers_[horizontal_video]) * (registers_[x_scale] & 0xFFFU)) >> 10U, maximum_width);
-    const std::size_t rows = std::min<std::size_t>(((dots(registers_[vertical_video]) / 2U) * (registers_[y_scale] & 0xFFFU)) >> 10U, maximum_field_height * 2U);
+    const std::size_t columns = std::min<std::size_t>((dots(registers_[horizontal_video]) * (registers_[x_scale] & 0xFFFU)) >> 10U, VideoFrame::maximum_width);
+    const std::size_t rows = std::min<std::size_t>(((dots(registers_[vertical_video]) / 2U) * (registers_[y_scale] & 0xFFFU)) >> 10U, VideoFrame::maximum_height);
     if (type < 2 || columns == 0 || rows == 0) {
         std::fill(frame_.pixels.begin(), frame_.pixels.end(), 0U);
         return;

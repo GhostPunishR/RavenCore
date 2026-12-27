@@ -2,8 +2,13 @@
 # ni de cœur Libretro. Son processeur, un MIPS, lui est propre.
 add_library(n64_raven_core STATIC
     src/apu/audio_interface.cpp
+    src/apu/audio_output.cpp
     src/cartridge/boot_chip.cpp
+    src/cartridge/flash.cpp
     src/cartridge/rom.cpp
+    src/cartridge/save_data.cpp
+    src/cartridge/save_memory.cpp
+    src/cartridge/save_type.cpp
     src/cpu/coprocessors.cpp
     src/cpu/cpu.cpp
     src/cpu/float_unit.cpp
@@ -15,6 +20,7 @@ add_library(n64_raven_core STATIC
     src/dma/peripheral_interface.cpp
     src/machine/direct_boot.cpp
     src/machine/machine.cpp
+    src/machine/machine_state.cpp
     src/memory/bus.cpp
     src/ppu/display_processor.cpp
     src/ppu/raster/blender.cpp
@@ -38,6 +44,8 @@ add_library(n64_raven_core STATIC
     src/rsp/vector_multiply.cpp
     src/rsp/vector_select.cpp
     src/rsp/vector_unit.cpp
+    src/serial/controller_pak.cpp
+    src/serial/controller_port.cpp
     src/serial/peripheral_chip.cpp
     src/serial/serial_interface.cpp
 )
@@ -52,8 +60,9 @@ endif()
 
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des programmes écrits dans les tests :
-    # processeur, TLB, flottants, mémoire et interfaces, console assemblée, RSP.
-    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture)
+    # processeur, TLB, flottants, mémoire et interfaces, console assemblée, RSP,
+    # RDP, sauvegardes, accessoires des manettes, son, états instantanés.
+    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture save accessory audio state)
         add_executable(n64_raven_${component}_tests tests/n64_${component}_test.cpp)
         target_include_directories(n64_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n64_raven_${component}_tests PRIVATE n64_raven_core)

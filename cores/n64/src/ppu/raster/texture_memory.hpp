@@ -41,6 +41,9 @@ public:
     }
     [[nodiscard]] std::uint16_t palette_entry(std::uint32_t index) const noexcept { return half(upper_half + index * 8U); }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(bytes_); }
+
 private:
     using Word = std::array<std::uint8_t, 8>;
 

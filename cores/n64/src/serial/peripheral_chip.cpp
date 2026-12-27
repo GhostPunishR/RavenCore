@@ -13,10 +13,6 @@ constexpr std::uint8_t padding = 0xFF;
 constexpr std::uint8_t no_device = 0x80;
 constexpr std::uint8_t wrong_length = 0x40;
 
-constexpr std::uint8_t identify = 0x00;
-constexpr std::uint8_t read_buttons = 0x01;
-constexpr std::uint8_t reset_and_identify = 0xFF;
-
 } // namespace
 
 void PeripheralChip::written() noexcept {
@@ -61,32 +57,18 @@ void PeripheralChip::before_read() noexcept {
 void PeripheralChip::exchange(std::size_t channel, std::size_t header, std::size_t sent, std::size_t expected) noexcept {
     auto& status = ram_[header + 1];
     status = static_cast<std::uint8_t>(status & 0x3FU);
-    if (channel >= port_count || !controllers[channel].connected || sent == 0) {
+    JoybusReply reply;
+    if (sent != 0) {
+        const auto bytes = std::span<const std::uint8_t>{ram_}.subspan(header + 2, sent);
+        if (channel < port_count) reply = ports_[channel].answer(bytes);
+        else if (channel == port_count) reply = eeprom_.answer(bytes);
+    }
+    if (reply.length == 0) {
         status = static_cast<std::uint8_t>(status | no_device);
         return;
     }
-
-    const auto& controller = controllers[channel];
-    const auto reply = std::span{ram_}.subspan(header + 2 + sent, expected);
-    std::array<std::uint8_t, 4> answer{};
-    std::size_t length = 0;
-    switch (ram_[header + 2]) {
-    case identify:
-    case reset_and_identify:
-        answer = {0x05, 0x00, 0x00}; // manette, sans rien dans son port
-        length = 3;
-        break;
-    case read_buttons:
-        answer = {static_cast<std::uint8_t>(controller.buttons >> 8U), static_cast<std::uint8_t>(controller.buttons),
-                  static_cast<std::uint8_t>(controller.stick_x), static_cast<std::uint8_t>(controller.stick_y)};
-        length = 4;
-        break;
-    default:
-        status = static_cast<std::uint8_t>(status | no_device);
-        return;
-    }
-    std::copy_n(answer.begin(), std::min(length, expected), reply.begin());
-    if (expected != length) status = static_cast<std::uint8_t>(status | wrong_length);
+    std::ranges::copy(reply.view().first(std::min(reply.length, expected)), ram_.begin() + static_cast<std::ptrdiff_t>(header + 2 + sent));
+    if (expected != reply.length) status = static_cast<std::uint8_t>(status | wrong_length);
 }
 
 } // namespace ravenemu::n64

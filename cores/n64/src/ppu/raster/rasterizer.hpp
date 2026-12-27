@@ -26,6 +26,13 @@ public:
     // Rend le nombre de points parcourus.
     std::uint32_t draw(const Primitive& primitive) noexcept;
 
+    // Entre deux figures, il ne reste que le bruit et la dernière couleur.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(combiner_, blender_);
+        if constexpr (Archive::loading) state_changed();
+    }
+
 private:
     void configure() noexcept;
     std::uint32_t fill(const Primitive& primitive) noexcept;

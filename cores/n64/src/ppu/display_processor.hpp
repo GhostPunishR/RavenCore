@@ -34,6 +34,12 @@ public:
     // Event::display_processor.
     void advance() noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(commands_, start_, end_, current_, waiting_end_, status_, span_, queue_, busy_until_, syncing_);
+        archive.require(((start_ | end_ | current_ | waiting_end_) & ~address_mask) == 0 && busy_until_ <= Scheduler::latest);
+    }
+
 private:
     static constexpr std::uint32_t address_mask = 0x00FFFFF8;
 

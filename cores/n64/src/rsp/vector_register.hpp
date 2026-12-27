@@ -27,6 +27,9 @@ struct VectorRegister {
     [[nodiscard]] std::uint16_t half(unsigned index) const noexcept {
         return static_cast<std::uint16_t>((static_cast<std::uint32_t>(byte(index)) << 8U) | byte(index + 1U));
     }
+
+    template <class Archive>
+    void serialize(Archive& archive) { archive(lanes); }
 };
 
 [[nodiscard]] constexpr std::int32_t as_signed(std::uint16_t lane) noexcept { return static_cast<std::int16_t>(lane); }
