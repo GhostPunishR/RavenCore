@@ -1,5 +1,6 @@
 #include "dma/peripheral_interface.hpp"
 
+#include "disk/drive_firmware.hpp"
 #include "support/big_endian.hpp"
 
 #include <algorithm>
@@ -24,11 +25,13 @@ constexpr Cycles write_duration = 180;
 
 } // namespace
 
-PeripheralInterface::PeripheralInterface(const Rom& rom, SaveMemory& save, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept
-    : rom_(rom), save_(save), rdram_(rdram), interrupts_(interrupts), scheduler_(scheduler) {
+PeripheralInterface::PeripheralInterface(const Rom& rom, SaveMemory& save, DiskDrive* drive, const Rom* firmware, Rdram& rdram, MipsInterface& interrupts,
+                                         Scheduler& scheduler) noexcept
+    : rom_(rom), save_(save), drive_(drive), firmware_(firmware), rdram_(rdram), interrupts_(interrupts), scheduler_(scheduler) {
     // Le début de la ROM donne ses propres réglages de bus, que la PIF pose au
-    // démarrage.
-    const auto image = rom_.bytes();
+    // démarrage. Sans cartouche, elle démarre sur la mémoire du lecteur 64DD.
+    const auto image = rom_.present() || !firmware_ ? rom_.bytes() : firmware_->bytes();
+    if (image.empty()) return;
     auto& domain = domains_[0];
     domain.pulse = image[2];
     domain.latency = image[3];
@@ -93,7 +96,11 @@ std::size_t PeripheralInterface::domain_of(std::uint32_t address) noexcept {
     return second ? 1 : 0;
 }
 
-void PeripheralInterface::read_device(std::uint32_t address, std::span<std::uint8_t> target) const noexcept {
+void PeripheralInterface::read_device(std::uint32_t address, std::span<std::uint8_t> target) noexcept {
+    if (drive_answers(address)) {
+        drive_->read(address, target);
+        return;
+    }
     if (save_.present() && SaveMemory::answers(address)) {
         save_.read(address, target);
         return;
@@ -101,8 +108,10 @@ void PeripheralInterface::read_device(std::uint32_t address, std::span<std::uint
     for (std::size_t i = 0; i < target.size(); i += 2) {
         const std::uint32_t at = address + static_cast<std::uint32_t>(i);
         // Sans appareil, le bus garde l'adresse qu'on vient d'y poser.
-        const bool in_rom = at >= rom_base && at < rom_end;
-        store_big_endian(target.data() + i, in_rom ? rom_.read16(at - rom_base) : static_cast<std::uint16_t>(at));
+        auto value = static_cast<std::uint16_t>(at);
+        if (at >= rom_base && at < rom_end) value = rom_.read16(at - rom_base);
+        else if (firmware_ && at >= firmware_base && at < firmware_end) value = firmware_->read16(at - firmware_base);
+        store_big_endian(target.data() + i, value);
     }
 }
 
@@ -113,6 +122,7 @@ std::uint32_t PeripheralInterface::read_bus(std::uint32_t address) noexcept {
         scheduler_.cancel(Event::cartridge_write);
         return written_word_;
     }
+    if (drive_answers(address)) return drive_->read_word(address);
     std::array<std::uint8_t, 4> word;
     read_device(address & ~1U, word);
     return load_big_endian<std::uint32_t>(word.data());
@@ -121,6 +131,7 @@ std::uint32_t PeripheralInterface::read_bus(std::uint32_t address) noexcept {
 void PeripheralInterface::write_bus(std::uint32_t address, std::uint32_t value) noexcept {
     if (write_pending_) return; // seule la première écriture compte
     if (SaveMemory::answers(address)) save_.write_word(address, value);
+    if (drive_answers(address)) drive_->write_word(address, value);
     written_word_ = value;
     write_pending_ = true;
     scheduler_.after(Event::cartridge_write, write_duration);
@@ -163,10 +174,13 @@ void PeripheralInterface::copy_to_rdram(std::uint32_t length) noexcept {
 void PeripheralInterface::copy_to_cartridge(std::uint32_t length) noexcept {
     if (dma_busy_) return;
     length = (length + 1U) & ~1U;
-    if (SaveMemory::answers(cartridge_address_)) {
+    const bool to_save = SaveMemory::answers(cartridge_address_);
+    const bool to_drive = drive_answers(cartridge_address_);
+    if (to_save || to_drive) {
         std::vector<std::uint8_t> data(length);
         rdram_.copy_out(rdram_address_, data);
-        save_.write(cartridge_address_, data);
+        if (to_save) save_.write(cartridge_address_, data);
+        else drive_->write(cartridge_address_, data);
     }
     const Cycles time = duration(cartridge_address_, length);
     cartridge_address_ = (cartridge_address_ + length) & cartridge_address_mask;

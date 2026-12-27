@@ -6,6 +6,8 @@
 #include "cartridge/save_memory.hpp"
 #include "cartridge/save_type.hpp"
 #include "cpu/cpu.hpp"
+#include "disk/disk.hpp"
+#include "disk/disk_drive.hpp"
 #include "dma/peripheral_interface.hpp"
 #include "input/controller.hpp"
 #include "interrupts/interrupt_pins.hpp"
@@ -38,6 +40,12 @@ struct MachineOptions {
     // Les sauvegardes, que la machine modifie sur place ; neuves si l'hôte n'en
     // donne pas.
     std::shared_ptr<SaveData> save{};
+    // Un lecteur 64DD sous la console, ce disque dedans. Le jeu écrit sur le
+    // disque même, que l'hôte partage.
+    std::shared_ptr<Disk> disk{};
+    // La mémoire morte du lecteur ; sans elle, ou si elle ne va pas avec le
+    // disque, une mémoire vide (disk/drive_firmware.hpp).
+    std::shared_ptr<const Rom> disk_firmware{};
 };
 
 class Machine {
@@ -47,6 +55,7 @@ public:
         : Machine(std::make_shared<const Rom>(std::move(image)), std::move(options)) {}
     // Plusieurs machines peuvent partager une ROM : une machine neuve, à chaque
     // redémarrage, ne la recopie pas.
+    // Avec un disque, `rom` peut être nul : la console démarre alors sur le disque.
     explicit Machine(std::shared_ptr<const Rom> rom, MachineOptions options = {});
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -99,6 +108,9 @@ public:
 
 private:
     void boot() noexcept;
+    void boot_from(const Rom& image, bool in_drive) noexcept;
+    void start_disk() noexcept;
+    [[nodiscard]] bool starts_disk() const noexcept;
     void handle(Event event);
     void run_signal_program() noexcept;
     template <class Archive>
@@ -119,6 +131,9 @@ private:
     VideoInterface video_;
     AudioInterface audio_;
     SaveMemory save_memory_;
+    std::shared_ptr<Disk> disk_;
+    std::shared_ptr<const Rom> disk_firmware_; // nulle sans lecteur
+    std::unique_ptr<DiskDrive> disk_drive_;
     PeripheralInterface peripheral_;
     PeripheralChip peripheral_chip_;
     SerialInterface serial_;

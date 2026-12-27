@@ -2,6 +2,7 @@
 
 #include "cartridge/rom.hpp"
 #include "cartridge/save_memory.hpp"
+#include "disk/disk_drive.hpp"
 #include "interrupts/mips_interface.hpp"
 #include "machine/scheduler.hpp"
 #include "memory/rdram.hpp"
@@ -12,13 +13,14 @@
 #include <span>
 
 // PI (0x04600000) : le bus de la cartouche. Le jeu y copie ses données par DMA,
-// depuis la ROM ou dans les deux sens avec la puce de sauvegarde. Il peut aussi
-// y lire et y écrire directement, par mots de 32 bits.
+// depuis la ROM ou dans les deux sens avec la puce de sauvegarde et le lecteur
+// 64DD. Il peut aussi y lire et y écrire directement, par mots de 32 bits.
 namespace ravenemu::n64 {
 
 class PeripheralInterface {
 public:
-    PeripheralInterface(const Rom& rom, SaveMemory& save, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept;
+    // `drive` et `firmware`, la mémoire morte du lecteur, sont nuls sans 64DD.
+    PeripheralInterface(const Rom& rom, SaveMemory& save, DiskDrive* drive, const Rom* firmware, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept;
 
     [[nodiscard]] std::uint32_t read(std::uint32_t address) const noexcept;
     void write(std::uint32_t address, std::uint32_t value) noexcept;
@@ -51,7 +53,8 @@ private:
 
     [[nodiscard]] static std::size_t domain_of(std::uint32_t address) noexcept;
     // Remplit `target` de ce que rend l'appareil à cette adresse paire.
-    void read_device(std::uint32_t address, std::span<std::uint8_t> target) const noexcept;
+    void read_device(std::uint32_t address, std::span<std::uint8_t> target) noexcept;
+    [[nodiscard]] bool drive_answers(std::uint32_t address) const noexcept { return drive_ && DiskDrive::answers(address); }
     [[nodiscard]] Cycles duration(std::uint32_t address, std::uint32_t length) const noexcept;
     void copy_to_rdram(std::uint32_t length) noexcept;
     void copy_to_cartridge(std::uint32_t length) noexcept;
@@ -59,6 +62,8 @@ private:
 
     const Rom& rom_;
     SaveMemory& save_;
+    DiskDrive* drive_;
+    const Rom* firmware_;
     Rdram& rdram_;
     MipsInterface& interrupts_;
     Scheduler& scheduler_;

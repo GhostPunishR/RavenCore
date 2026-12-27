@@ -18,6 +18,7 @@ constexpr std::uint8_t hours_of_24 = 0x80; // toujours levé avec l'heure
 } // namespace
 
 bool has_real_time_clock(const Rom& rom) noexcept {
+    if (!rom.present()) return false;
     const auto image = rom.bytes();
     if (image[0x3C] == 'E' && image[0x3D] == 'D') return (image[0x3F] & 1U) != 0; // convention « ED »
     return image[0x3C] == 'A' && image[0x3D] == 'F';
