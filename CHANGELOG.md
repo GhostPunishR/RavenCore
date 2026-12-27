@@ -6,7 +6,19 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Ajouté
 
-- **Cœur Nintendo 64, trois premières étapes** (`cores/n64/`, [plan](docs/n64_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a encore ni cœur Libretro ni API, ni sauvegardes, et aucun jeu n'y a été essayé.
+- **RavenN64, cœur Libretro d'essai de la Nintendo 64** (`ravenemu_n64_libretro`) : à essayer dans RetroArch, sans BIOS ni firmware. Il n'est pas dans les archives publiées ; la CI en fait un aperçu à part, comme pour RavenNDS.
+  - ROMs `.z64`, `.n64` et `.v64`, image jusqu'à 640 × 576 montrée en 4/3, son à 48 000 Hz, NTSC et PAL, quatre manettes, vibration, états instantanés.
+  - A et B sont en bas et à gauche du RetroPad, Z sur L2. Les boutons C sont sur le stick droit, et aussi sur A, X, R2 et Select.
+  - Options : l'accessoire de chaque manette (en jeu), la puce de sauvegarde et l'Expansion Pak (au chargement).
+  - Ni codes GameShark ni RetroAchievements pour l'instant. Aucun jeu du commerce n'y a été essayé.
+  - Test : `libretro_smoke_n64`, sur une cartouche écrite pour lui.
+- **Cœur Nintendo 64 : sauvegardes, son et états instantanés** ([plan](docs/n64_plan.md)).
+  - **Sauvegardes** : EEPROM de 4 et 16 Kbit, SRAM jusqu'à quatre bancs, FlashRAM, et quatre Controller Paks déjà formatés, dans un seul fichier. La puce se reconnaît à la façon dont le jeu lui parle, à une courte liste de jeux ou à l'en-tête des jeux amateurs ; une option permet de la choisir.
+  - **Accessoires des manettes** : Controller Pak et Rumble Pak, avec leurs sommes de contrôle.
+  - **Son** : ramené à 48 000 Hz quelle que soit la cadence du jeu, sans couture entre deux tampons, en calcul entier.
+  - **États instantanés** : format « RVNS » version 1, 9,7 Mo avec l'Expansion Pak, sauvegardes comprises. Un état abîmé, tronqué ou d'une autre ROM est refusé.
+  - Tests : `n64_raven_save`, `n64_raven_accessory`, `n64_raven_audio` et `n64_raven_state`.
+- **Cœur Nintendo 64, trois premières étapes** (`cores/n64/`) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a pas encore d'API C.
   - **VR4300** : instructions entières de 32 et 64 bits, branchements, accès mal alignés, LL et SC, TLB, exceptions, compteur. Flottants simples et doubles dans les quatre arrondis, avec leurs causes d'exception.
   - **Console** : RDRAM de 4 ou 8 Mio, bus, cartouche dans ses trois ordres d'octets, copies de la cartouche et du RSP, interruptions, manettes, tampons audio, image de 16 et 32 bits, entrelacée ou non, NTSC et PAL.
   - **Démarrage direct** : l'état que laisse la PIF, puis le programme de démarrage de la cartouche.
