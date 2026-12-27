@@ -1,5 +1,8 @@
 #include "common/frontend.hpp"
 
+#include <algorithm>
+#include <cstddef>
+
 namespace ravenemu::libretro {
 
 void log_line(retro_log_level level, const std::string& text) {
@@ -21,6 +24,18 @@ int wanted_av() {
     int flags = 0;
     if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &flags)) return flags;
     return RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
+}
+void send_audio(std::span<const std::int16_t> samples) {
+    const auto frames = samples.size() / 2;
+    if (batch_cb) {
+        for (std::size_t done = 0; done < frames;) {
+            const auto taken = batch_cb(samples.data() + 2 * done, frames - done);
+            if (taken == 0) break;
+            done += std::min(taken, frames - done);
+        }
+    } else if (sample_cb) {
+        for (std::size_t index = 0; index < frames; ++index) sample_cb(samples[2 * index], samples[2 * index + 1]);
+    }
 }
 
 } // namespace ravenemu::libretro

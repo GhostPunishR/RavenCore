@@ -291,16 +291,7 @@ std::span<std::uint8_t> memory(unsigned id) {
 // n'en veut pas (avance rapide, run-ahead), sans quoi il s'accumulerait.
 void refresh_audio(bool deliver) {
     auto& samples = game->machine->audio();
-    const auto frames = samples.size() / 2;
-    if (deliver && batch_cb) {
-        for (std::size_t done = 0; done < frames;) {
-            const auto taken = batch_cb(samples.data() + 2 * done, frames - done);
-            if (taken == 0) break;
-            done += std::min(taken, frames - done);
-        }
-    } else if (deliver && sample_cb) {
-        for (std::size_t index = 0; index < frames; ++index) sample_cb(samples[2 * index], samples[2 * index + 1]);
-    }
+    if (deliver) send_audio(samples);
     samples.clear();
 }
 } // namespace

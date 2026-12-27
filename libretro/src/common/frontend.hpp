@@ -2,11 +2,13 @@
 
 #include <libretro.h>
 
+#include <cstdint>
+#include <span>
 #include <string>
 
 // Ce que le frontend donne à un cœur Libretro de RavenCore (RavenGBC, RavenGBA,
-// RavenNDS) : ses fonctions de rappel, puis les messages au journal et à
-// l'écran. Chaque bibliothèque a les siens.
+// RavenNDS, RavenN64) : ses fonctions de rappel, les messages au journal et à
+// l'écran, l'envoi du son. Chaque bibliothèque a les siens.
 namespace ravenemu::libretro {
 
 inline retro_environment_t env_cb = nullptr;
@@ -32,5 +34,8 @@ void report_load_failure(const std::string& reason);
 // What the frontend will use of this frame: it skips the image or the sound
 // of the frames it runs ahead or fast-forwards. Without an answer, both.
 int wanted_av();
+// Envoie du son stéréo, gauche et droite alternées, par lots si le frontend sait
+// les prendre.
+void send_audio(std::span<const std::int16_t> samples);
 
 } // namespace ravenemu::libretro
