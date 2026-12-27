@@ -52,6 +52,9 @@ public:
 
     // Exécute une trame de l'image, un soixantième de seconde en NTSC.
     void run_field();
+    // Juste après l'allumage : mène le programme de démarrage jusqu'à la première
+    // instruction du jeu, copié en mémoire. Faux s'il n'y arrive pas en une seconde.
+    bool run_to_entry_point();
 
     void set_controller(std::size_t port, const ControllerState& state) { peripheral_chip_.port(port).set_controller(state); }
     void insert_accessory(std::size_t port, Accessory accessory) { peripheral_chip_.port(port).insert(accessory); }

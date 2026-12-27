@@ -9,6 +9,7 @@ add_library(n64_raven_core STATIC
     src/cartridge/save_data.cpp
     src/cartridge/save_memory.cpp
     src/cartridge/save_type.cpp
+    src/cheats/gameshark.cpp
     src/cpu/coprocessors.cpp
     src/cpu/cpu.cpp
     src/cpu/float_unit.cpp
@@ -62,7 +63,7 @@ if(BUILD_TESTING)
     # Un exécutable par composant, sur des programmes écrits dans les tests :
     # processeur, TLB, flottants, mémoire et interfaces, console assemblée, RSP,
     # RDP, sauvegardes, accessoires des manettes, son, états instantanés.
-    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture save accessory audio state)
+    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture save accessory audio state cheat)
         add_executable(n64_raven_${component}_tests tests/n64_${component}_test.cpp)
         target_include_directories(n64_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n64_raven_${component}_tests PRIVATE n64_raven_core)
