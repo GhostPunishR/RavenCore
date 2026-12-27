@@ -52,7 +52,7 @@ namespace ravenemu::nds::geometry {
 
 class PolygonAssembler {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(color_, texcoord_, texture_coordinates_, position_, pending_attributes_, attributes_, texture_, palette_, viewport_,

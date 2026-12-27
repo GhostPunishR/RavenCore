@@ -10,7 +10,7 @@
 #include "apu/adpcm.hpp"
 #include "apu/sound.hpp"
 #include "spi/touch_screen.hpp"
-#include "state/state_archive.hpp"
+#include "ravenemu/state_archive.hpp"
 #include "timers/timers.hpp"
 
 #include "check.hpp"
@@ -21,12 +21,13 @@
 #include <initializer_list>
 #include <vector>
 
-// Archives des états instantanés (state/state_archive.hpp) : chaque type
+// Archives des états instantanés (ravenemu/state_archive.hpp) : chaque type
 // écrit puis relu à l'identique, et les états faux refusés sans lecture hors
 // des limites.
 namespace {
 
 using namespace ravenemu::nds;
+namespace state = ravenemu::state;
 using ravenemu::testing::check;
 
 enum class Mode : std::uint8_t { first, second, third };

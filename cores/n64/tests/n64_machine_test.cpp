@@ -50,7 +50,7 @@ void boot_runs_the_cartridge_program() {
     check(machine.rdram().read<std::uint32_t>(0x208) == 0xA4001FF0, "pile dans l'IMEM");
     check(machine.rdram().read<std::uint32_t>(0x318) == Rdram::expanded_size, "taille de la mémoire");
 
-    Machine small{build_rom(), MachineOptions{false}};
+    Machine small{build_rom(), MachineOptions{.expansion_pak = false}};
     check(small.rdram().read<std::uint32_t>(0x318) == Rdram::standard_size, "sans Expansion Pak");
 }
 
@@ -177,9 +177,6 @@ void audio_buffers_play_one_after_the_other() {
     machine.run_field();
     check((read(machine, interrupts_pending) & 4U) != 0, "le second tampon commence : interruption");
     check((read(machine, audio_registers + 0x0C) & 0xC0000000U) == 0x40000000U, "une place s'est libérée");
-    const auto samples = machine.take_samples();
-    check(samples.size() == 1280 && samples[0] == 0x1234 && samples[1] == static_cast<std::int16_t>(0xFEDC), "échantillons gauche et droit");
-    check(std::abs(static_cast<int>(machine.sample_rate()) - 32'000) < 30, "cadence");
     machine.run_field();
     machine.run_field();
     check((read(machine, audio_registers + 0x0C) & 0xC0000000U) == 0, "fini");

@@ -1,6 +1,7 @@
 #include "cartridge/rom.hpp"
 
 #include "ravenemu/core.hpp"
+#include "ravenemu/sha256.hpp"
 #include "support/big_endian.hpp"
 
 #include <algorithm>
@@ -64,6 +65,11 @@ Rom::Rom(std::vector<std::uint8_t> image) : image_(std::move(image)) {
     if (image_.size() > maximum_size) throw RomLoadError("Image de cartouche Nintendo 64 trop grande");
     to_console_order(image_);
     header_ = read_header(image_);
+}
+
+const std::array<std::uint8_t, 32>& Rom::hash() const {
+    if (!hash_) hash_ = ravenemu::detail::sha256(image_);
+    return *hash_;
 }
 
 } // namespace ravenemu::n64

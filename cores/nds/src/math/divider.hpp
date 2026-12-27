@@ -12,7 +12,7 @@ namespace ravenemu::nds {
 
 class Divider {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(control_, by_zero_, numerator_, denominator_, quotient_, remainder_, done_);

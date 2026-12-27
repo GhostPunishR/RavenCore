@@ -50,6 +50,9 @@ public:
         }
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(mode_, pending_, mask_); }
+
 private:
     static constexpr std::uint32_t version = 0x02020102;
     static constexpr std::uint32_t repeat_bit = 0x080;

@@ -26,6 +26,9 @@ public:
     }
     [[nodiscard]] VectorUnit& vectors() noexcept { return vectors_; }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(vectors_, registers_); }
+
 private:
     void execute(std::uint32_t code) noexcept;
     void execute_special(std::uint32_t code) noexcept;

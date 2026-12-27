@@ -67,6 +67,14 @@ public:
     void tlb_write(bool random_entry) noexcept;
     void tlb_probe() noexcept { index_ = tlb_.probe(entry_high_); }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(tlb_, index_, entry_low0_, entry_low1_, context_, page_mask_, wired_, bad_address_, entry_high_, compare_, status_, cause_);
+        archive(exception_pc_, config_, load_linked_, watch_low_, watch_high_, extended_context_, parity_, tag_low_, error_pc_, last_written_);
+        archive(count_origin_, random_origin_);
+        if constexpr (Archive::loading) refresh();
+    }
+
 private:
     void refresh() noexcept;
     void schedule_compare() noexcept;

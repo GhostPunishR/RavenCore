@@ -18,7 +18,7 @@ namespace ravenemu::nds {
 
 class Bus7 {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(code_, data_);
@@ -73,7 +73,7 @@ public:
 
 private:
     struct Sequence {
-        // État instantané (state/state_archive.hpp).
+        // État instantané (ravenemu/state_archive.hpp).
         template <class Archive>
         void serialize(Archive& archive) {
             archive(region, address, width);

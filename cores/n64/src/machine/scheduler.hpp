@@ -35,10 +35,13 @@ inline constexpr std::size_t event_count = static_cast<std::size_t>(Event::count
 class Scheduler {
 public:
     static constexpr Cycles never = std::numeric_limits<Cycles>::max();
+    // Quatre siècles de jeu : sous cette date, aucune somme de dates ne déborde.
+    static constexpr Cycles latest = Cycles{1} << 60U;
 
     Cycles now = 0;
 
     [[nodiscard]] Cycles next() const noexcept { return next_; }
+    [[nodiscard]] Cycles date(Event event) const noexcept { return due_[slot(event)]; }
     [[nodiscard]] bool pending(Event event) const noexcept { return due_[slot(event)] != never; }
 
     void at(Event event, Cycles date) noexcept {
@@ -58,6 +61,14 @@ public:
             cancel(event);
             handler(event);
         }
+    }
+
+    // Entre deux trames, tout ce qui était échu a été traité.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(now, due_);
+        archive.require(now <= latest && *std::min_element(due_.begin(), due_.end()) >= now);
+        next_ = *std::min_element(due_.begin(), due_.end());
     }
 
 private:

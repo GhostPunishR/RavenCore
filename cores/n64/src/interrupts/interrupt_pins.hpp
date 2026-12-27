@@ -18,6 +18,9 @@ struct InterruptPins {
     void set(std::uint8_t pin, bool active) noexcept {
         pending = static_cast<std::uint8_t>(active ? pending | pin : pending & ~pin);
     }
+
+    template <class Archive>
+    void serialize(Archive& archive) { archive(pending); }
 };
 
 } // namespace ravenemu::n64

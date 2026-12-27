@@ -1,5 +1,7 @@
 #include "dma/peripheral_interface.hpp"
 
+#include "support/big_endian.hpp"
+
 #include <algorithm>
 #include <vector>
 
@@ -22,8 +24,8 @@ constexpr Cycles write_duration = 180;
 
 } // namespace
 
-PeripheralInterface::PeripheralInterface(const Rom& rom, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept
-    : rom_(rom), rdram_(rdram), interrupts_(interrupts), scheduler_(scheduler) {
+PeripheralInterface::PeripheralInterface(const Rom& rom, SaveMemory& save, Rdram& rdram, MipsInterface& interrupts, Scheduler& scheduler) noexcept
+    : rom_(rom), save_(save), rdram_(rdram), interrupts_(interrupts), scheduler_(scheduler) {
     // Le début de la ROM donne ses propres réglages de bus, que la PIF pose au
     // démarrage.
     const auto image = rom_.bytes();
@@ -91,9 +93,17 @@ std::size_t PeripheralInterface::domain_of(std::uint32_t address) noexcept {
     return second ? 1 : 0;
 }
 
-std::uint16_t PeripheralInterface::device_read(std::uint32_t address) const noexcept {
-    if (address >= rom_base && address < rom_end) return rom_.read16(address - rom_base);
-    return static_cast<std::uint16_t>(address);
+void PeripheralInterface::read_device(std::uint32_t address, std::span<std::uint8_t> target) const noexcept {
+    if (save_.present() && SaveMemory::answers(address)) {
+        save_.read(address, target);
+        return;
+    }
+    for (std::size_t i = 0; i < target.size(); i += 2) {
+        const std::uint32_t at = address + static_cast<std::uint32_t>(i);
+        // Sans appareil, le bus garde l'adresse qu'on vient d'y poser.
+        const bool in_rom = at >= rom_base && at < rom_end;
+        store_big_endian(target.data() + i, in_rom ? rom_.read16(at - rom_base) : static_cast<std::uint16_t>(at));
+    }
 }
 
 std::uint32_t PeripheralInterface::read_bus(std::uint32_t address) noexcept {
@@ -103,12 +113,14 @@ std::uint32_t PeripheralInterface::read_bus(std::uint32_t address) noexcept {
         scheduler_.cancel(Event::cartridge_write);
         return written_word_;
     }
-    address &= ~1U;
-    return (static_cast<std::uint32_t>(device_read(address)) << 16U) | device_read(address + 2U);
+    std::array<std::uint8_t, 4> word;
+    read_device(address & ~1U, word);
+    return load_big_endian<std::uint32_t>(word.data());
 }
 
-void PeripheralInterface::write_bus(std::uint32_t, std::uint32_t value) noexcept {
+void PeripheralInterface::write_bus(std::uint32_t address, std::uint32_t value) noexcept {
     if (write_pending_) return; // seule la première écriture compte
+    if (SaveMemory::answers(address)) save_.write_word(address, value);
     written_word_ = value;
     write_pending_ = true;
     scheduler_.after(Event::cartridge_write, write_duration);
@@ -133,11 +145,7 @@ void PeripheralInterface::copy_to_rdram(std::uint32_t length) noexcept {
     const Cycles time = duration(cartridge_address_, length);
 
     std::vector<std::uint8_t> data((static_cast<std::size_t>(length) + 1U) & ~std::size_t{1});
-    for (std::size_t i = 0; i < data.size(); i += 2) {
-        const auto value = device_read(cartridge_address_ + static_cast<std::uint32_t>(i));
-        data[i] = static_cast<std::uint8_t>(value >> 8U);
-        data[i + 1] = static_cast<std::uint8_t>(value);
-    }
+    read_device(cartridge_address_, data);
 
     const std::uint32_t first = std::min(length, block_size - misalignment);
     const std::uint32_t kept = first > misalignment ? first - misalignment : 0U;
@@ -155,7 +163,11 @@ void PeripheralInterface::copy_to_rdram(std::uint32_t length) noexcept {
 void PeripheralInterface::copy_to_cartridge(std::uint32_t length) noexcept {
     if (dma_busy_) return;
     length = (length + 1U) & ~1U;
-    // Aucune puce de sauvegarde n'est encore émulée : rien ne reçoit ces octets.
+    if (SaveMemory::answers(cartridge_address_)) {
+        std::vector<std::uint8_t> data(length);
+        rdram_.copy_out(rdram_address_, data);
+        save_.write(cartridge_address_, data);
+    }
     const Cycles time = duration(cartridge_address_, length);
     cartridge_address_ = (cartridge_address_ + length) & cartridge_address_mask;
     rdram_address_ = ((rdram_address_ + length + 7U) & ~7U) & rdram_address_mask;

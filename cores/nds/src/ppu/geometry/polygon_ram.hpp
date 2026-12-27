@@ -16,7 +16,7 @@ namespace ravenemu::nds::geometry {
 // couleur sur 6 bits par composante et coordonnées de texture (4 bits de
 // fraction).
 struct Vertex {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(clip, screen_x, screen_y, color, s, t);
@@ -34,7 +34,7 @@ struct Vertex {
 // découpage), et leur sens à l'écran : celui des aiguilles d'une montre, ou
 // l'inverse.
 struct Polygon {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(attributes, texture, palette, vertices, count, clockwise);
@@ -48,7 +48,7 @@ struct Polygon {
 };
 
 struct PolygonRam {
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive.dynamic(vertices, max_vertices);

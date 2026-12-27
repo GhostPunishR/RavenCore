@@ -29,6 +29,9 @@ public:
     // Rend une estimation de sa durée, en cycles du RCP.
     std::uint32_t execute(std::span<const std::uint64_t> command) noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(state_, textures_, rasterizer_); }
+
 private:
     void set_color(unsigned code, std::uint32_t word) noexcept;
     void set_mode(unsigned code, std::uint64_t word) noexcept;

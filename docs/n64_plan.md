@@ -1,6 +1,6 @@
 # Cœur Nintendo 64 : plan
 
-Ce document décrit le cœur Nintendo 64 de RavenCore (`cores/n64/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. Le cœur est en construction : il n'a encore ni cœur Libretro ni API, et **aucun jeu n'y tourne**.
+Ce document décrit le cœur Nintendo 64 de RavenCore (`cores/n64/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. Le cœur est en construction. Son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ; il n'a pas encore d'API C. **Aucun jeu du commerce n'y a été essayé** : seules des ROMs d'essai du domaine public ont servi.
 
 ## Règles de travail
 
@@ -15,6 +15,7 @@ Le code est écrit pour RavenCore, comme les autres cœurs ([CONTRIBUTING.md](..
 | [n64docs](https://n64.readthedocs.io/) | Carte mémoire, registres du RCP, PIF, démarrage |
 | Architecture MIPS III, telle que publiée | Instructions, exceptions, TLB |
 | Documentation publique du RDP : celle de [libdragon](https://github.com/DragonMinded/libdragon), les commentaires des macros et des ROMs de Peter Lemon | Commandes, formats de textures, combineur, mélange, profondeur |
+| Documentation publique de libdragon sur le bus des manettes, commentaires de sa ROM d'essai des sauvegardes, listes de jeux publiées par des joueurs | Commandes des manettes, de leurs accessoires et des puces de sauvegarde ; jeux dont l'EEPROM fait 16 Kbit |
 | Résultats de tests mesurés sur console (n64-systemtest, nemu64-test) | Cas limites : masques des registres, arrondis, copies mal alignées. La règle en est déduite et réécrite ; ni leur code ni leurs données n'entrent dans le dépôt |
 
 ## Organisation
@@ -25,15 +26,15 @@ L'espace de noms est `ravenemu::n64`, la cible CMake `n64_raven_core`. Les dossi
 | --- | --- |
 | `cpu/` | VR4300 : entiers (`integer_unit`), accès mémoire (`memory_unit`), registres système (`system_control`), TLB (`tlb`), flottants (`float_unit`, `float_arithmetic`), décodage et boucle (`interpreter`), exceptions (`cpu`) |
 | `memory/` | RDRAM et ses registres, bus physique |
-| `machine/` | Assemblage, ordonnanceur, démarrage direct |
+| `machine/` | Assemblage, ordonnanceur, démarrage direct, états instantanés (`machine_state`) |
 | `interrupts/` | Interface MIPS du RCP (MI) et lignes d'interruption du processeur |
-| `cartridge/` | Image de la cartouche dans ses trois ordres d'octets, en-tête, circuit de démarrage (CIC) |
+| `cartridge/` | Image de la cartouche dans ses trois ordres d'octets, en-tête, circuit de démarrage (CIC) ; sauvegardes (`save_data`), choix de la puce (`save_type`), EEPROM (`eeprom`), SRAM et FlashRAM (`save_memory`, `flash`) |
 | `dma/` | Interface périphérique (PI) : bus et copies de la cartouche |
-| `serial/` | Interface série (SI), RAM de la PIF, dialogue avec les manettes |
+| `serial/` | Interface série (SI), RAM de la PIF (`peripheral_chip`), prises des manettes et leurs accessoires (`controller_port`), format du Controller Pak (`controller_pak`) |
 | `input/` | État d'une manette |
 | `ppu/` | Interface vidéo (VI) ; registres du RDP et commandes lues d'avance (`display_processor`, `command_queue`) |
 | `ppu/raster/` | Tracé du RDP : commandes (`command_processor`), réglages (`render_modes`, `render_state`, `tile`), bords et couverture (`primitive`, `edge_walker`), assemblage (`rasterizer`), textures (`texture_memory`, `texel_reader`, `texture_coordinates`, `texture_unit`), combineur (`color_combiner`), profondeur (`depth_unit`, `depth_format`), mélange (`blender`), image en mémoire (`color_image`), copie (`copy_painter`) |
-| `apu/` | Interface audio (AI) |
+| `apu/` | Interface audio (AI) et sortie à 48 000 Hz (`audio_output`) |
 | `rsp/` | RSP : mémoires, registres et DMA (`signal_processor`), unité scalaire (`scalar_unit`), unité vectorielle (`vector_unit` et ses opérations par famille : `vector_multiply`, `vector_arithmetic`, `vector_select`, `vector_divide`, `vector_memory`), huit voies calculées ensemble sur l'hôte (`lane_vector`) |
 
 Quelques choix :
@@ -48,6 +49,27 @@ Quelques choix :
 - **Effacer et copier ont leur propre chemin** : le remplissage écrit des mots entiers.
 - **Listes du RDP par tranches de 20 000 cycles du RCP**, placées par l'ordonnanceur. L'interruption de fin arrive quand la durée estimée du tracé est écoulée. Comme la console, le RDP lit jusqu'à 240 octets de commandes d'avance.
 
+- **Son à cadence fixe.** Chaque jeu choisit sa cadence et peut en changer ; la sortie est toujours à 48 000 Hz, silences compris. Chaque échantillon de sortie a sa date sur l'horloge de la console et se calcule entre ses quatre voisins, en entiers : le résultat ne dépend pas de l'hôte. Deux tampons qui se suivent se raccordent sans couture.
+- **États instantanés décrits une seule fois.** Chaque composant a une fonction `serialize`, qui sert à écrire et à relire, avec l'archive commune aux cœurs (`cores/common/`). Une valeur qui servira d'indice, de borne ou de date est vérifiée : un état abîmé est refusé. Le format commence par « RVNS », sa version, la console et l'empreinte de la ROM ; il ne contient aucune taille propre à la plateforme.
+
+## Sauvegardes
+
+Toutes les sauvegardes tiennent dans un seul bloc de 264 192 octets (`SaveData`), dans l'ordre des octets de la console. RavenN64 le donne au frontend comme sauvegarde de la cartouche.
+
+| Position | Taille | Contenu |
+| ---: | ---: | --- |
+| 0 | 2 Kio | EEPROM ; une puce de 4 Kbit n'en occupe que le premier quart |
+| 2 Kio | 4 × 32 Kio | Controller Paks des quatre manettes, déjà formatés dans une sauvegarde neuve |
+| 130 Kio | 128 Kio | SRAM (jusqu'à quatre bancs de 32 Kio) ou FlashRAM |
+
+Rien dans la ROM d'un jeu du commerce ne dit quelle puce porte sa cartouche :
+
+- **SRAM ou FlashRAM** : la façon dont le jeu lui parle le dit. Une commande de FlashRAM ou une copie de données décide ; avant cela, la puce se lit comme une SRAM.
+- **EEPROM** : elle a 4 Kbit, sauf pour les jeux d'une courte liste (`save_type.cpp`), qui en demandent 16.
+- **Jeux amateurs** : leur en-tête peut le dire, selon la convention « ED ».
+
+Une option permet de choisir la puce si cette détection se trompe.
+
 ## Étapes
 
 | Étape | Contenu | État |
@@ -55,7 +77,7 @@ Quelques choix :
 | 1. Fondations | VR4300, TLB, flottants, mémoire, interfaces du RCP, démarrage direct, image non accélérée, manettes | Fait |
 | 2. RSP | Unité scalaire, unité vectorielle, synchronisation avec le processeur | Fait |
 | 3. RDP | Rendu logiciel : rectangles, triangles, textures, combineur, mélange, profondeur | Fait |
-| 4. Jeux | Sauvegardes (EEPROM, SRAM, FlashRAM, Controller Pak), états instantanés, cœur Libretro d'essai | À faire |
+| 4. Jeux | Sauvegardes (EEPROM, SRAM, FlashRAM, Controller Pak), Rumble Pak, son à cadence fixe, états instantanés, cœur Libretro d'essai | Fait ; reste à essayer avec des jeux |
 | 5. Vitesse | Mesures sur téléphone, puis recompilation dynamique et rendu sur plusieurs fils si nécessaire | À faire |
 
 **La vitesse est le principal risque.** Une Nintendo 64 demande bien plus de calcul qu'un DS : un processeur à 93,75 MHz, un processeur vectoriel et un rendu 3D texturé. Un interpréteur et un rendu logiciel peuvent ne pas suffire sur un téléphone. Une trame dure 16,7 ms. Sur la machine de développement (x86-64), le processeur seul en prend de 5 à 10. Le RSP en ajoute environ 6 s'il ne s'arrête jamais, sur un mélange d'instructions de toutes les familles :
@@ -88,7 +110,10 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 - **Caches** : les instructions `CACHE` sont acceptées sans effet. Un programme qui relit exprès une donnée périmée verrait la nouvelle.
 - **Image** : la mémoire d'image est montrée point pour point, à sa résolution, sans l'agrandissement ni les filtres de la VI.
 - **Processeur** : l'ordre des octets inversé (Status.RE) et quelques détails du mode utilisateur manquent.
-- **RCP** : le mode de répétition de la MI, les copies de la RDRAM vers la cartouche et l'extension 64DD manquent.
+- **RCP** : le mode de répétition de la MI et l'extension 64DD manquent.
+- **Sauvegardes** : écrire dans une EEPROM ou une FlashRAM, et effacer celle-ci, ne prend aucun temps. La FlashRAM est toujours une MX29L1100. Ses bits d'état et la commande qui efface toute la puce viennent de connaissances générales : aucune source publique consultée ne les donne. La liste des jeux à EEPROM de 16 Kbit vient de listes de joueurs, et peut être incomplète. Les fichiers de sauvegarde d'autres programmes ne sont pas convertis.
+- **Manettes** : ni Transfer Pak, ni horloge de cartouche (Animal Forest), ni VRU.
+- **RavenN64** : ni codes GameShark, ni RetroAchievements.
 - **Temps du RSP** : une instruction par cycle. La console en exécute parfois deux à la fois (une scalaire et une vectorielle) et attend quand un résultat n'est pas prêt ; rien de cela n'est émulé. Ses copies DMA sont immédiates : le programme du RSP voit leurs adresses avancer à une vitesse estimée, le processeur les voit finies. Le processeur peut voir les écritures du RSP avec une tranche de retard.
 - **Codes vectoriels inutilisés du RSP** (`0x1C`, `0x1E`, `0x1F`, `0x3C` à `0x3F`) : deux jeux de mesures publics se contredisent sur ce qu'ils laissent dans l'accumulateur. RavenCore suit nemu64-test, qui isole l'instruction de la multiplication précédente : la somme des deux opérandes, et rien pour `0x3F`.
 - **Temps du RDP** : la durée d'un tracé est estimée d'après ses points, sans les attentes de la mémoire. Un programme qui réécrit une liste que le RDP lit encore dépend de cette durée : `HelloWorldRDP` y perd des lettres. Les compteurs de mesure du RDP rendent zéro.
@@ -97,7 +122,7 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 
 ## Vérifications
 
-**Dans le dépôt** : onze exécutables de test, sur des programmes MIPS et des cartouches écrits dans les tests, sans aucune ROM : `n64_raven_cpu`, `n64_raven_tlb`, `n64_raven_float`, `n64_raven_memory`, `n64_raven_machine`, pour le RSP `n64_raven_signal`, `n64_raven_vector` et `n64_raven_vector_memory`, et pour le RDP `n64_raven_display` (registres et listes), `n64_raven_raster` (bords, couverture, profondeur, mélange) et `n64_raven_texture` (textures, combineur, copie). Leurs valeurs attendues sont calculées à la main d'après les règles de la console.
+**Dans le dépôt** : quinze exécutables de test, sur des programmes MIPS et des cartouches écrits dans les tests, sans aucune ROM : `n64_raven_cpu`, `n64_raven_tlb`, `n64_raven_float`, `n64_raven_memory`, `n64_raven_machine`, pour le RSP `n64_raven_signal`, `n64_raven_vector` et `n64_raven_vector_memory`, et pour le RDP `n64_raven_display` (registres et listes), `n64_raven_raster` (bords, couverture, profondeur, mélange) et `n64_raven_texture` (textures, combineur, copie). `n64_raven_save` couvre la SRAM, la FlashRAM et le choix de la puce, `n64_raven_accessory` l'EEPROM et les accessoires des manettes, `n64_raven_audio` la sortie du son, `n64_raven_state` les états instantanés. `libretro_smoke_n64` joue une cartouche écrite pour lui par la seule interface Libretro. Leurs valeurs attendues sont calculées à la main d'après les règles de la console.
 
 **En local**, hors du dépôt et de la CI :
 
@@ -107,14 +132,18 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 - **RSP, tests éprouvés** : 74 erreurs introduites une à une dans une copie du code. Les tests du dépôt les attrapent toutes.
 - **RDP, optimisation prouvée** : 20 000 listes de commandes tirées au hasard donnent la même mémoire, octet pour octet, avant et après l'optimisation. 10 000 d'entre elles donnent le même résultat avec Clang, GCC, en 32 bits et sans les vecteurs de l'hôte, et 2 500 autres passent sous ASan et UBSan sans erreur.
 - **RDP, tests éprouvés** : 116 erreurs introduites une à une dans une copie du code. Les tests du dépôt en attrapent 114 ; les deux autres ne changent aucun résultat.
-- **ROMs de Peter Lemon** (domaine public) : 122 ROMs des dossiers `HelloWorld`, `CPUTest` et `FrameBuffer`, 30 trames chacune, comparées aux images publiées avec elles, au cadrage vertical près. **92 donnent la même image.** Les 30 autres :
+- **Sauvegardes** : la ROM d'essai de libdragon (domaine public) reconnaît l'EEPROM de 4 et de 16 Kbit, la SRAM et ses bancs, la FlashRAM et son modèle, et l'absence de puce, selon le réglage choisi.
+- **États instantanés abîmés au hasard**, chargés puis joués sous ASan et UBSan : 765 chargés, 315 refusés. Aucune erreur. Écrire un état de 9,7 Mo prend environ 3 ms et le relire 7 ms sur la machine de développement.
+- **Sauvegardes, son et états, tests éprouvés** : 98 erreurs introduites une à une dans une copie du code. Les tests du dépôt les attrapent toutes.
+- **Même image qu'avant l'étape 4** pour 382 ROMs de Peter Lemon, 30 trames chacune, et même vitesse.
+- **Mêmes états instantanés** octet pour octet entre un programme de 32 bits (GCC) et un de 64 bits (Clang), sur neuf ROMs.
+- **ROMs de Peter Lemon** (domaine public) : 122 ROMs des dossiers `HelloWorld`, `CPUTest` et `FrameBuffer`, 30 trames chacune, comparées aux images publiées avec elles, au cadrage vertical près. **94 donnent la même image.** Les 28 autres :
 
 | ROMs | Raison |
 | ---: | --- |
 | 14 | Exceptions : la ROM attend `0x241000E0` dans Status, sans doute la valeur que laisse la cartouche de développement de son auteur ; après la PIF, Status vaut `0x34000000`. Toutes les autres vérifications passent |
 | 4 | Attendent `Count` plus de 30 trames. Menées à 400 trames, l'une est identique, une autre diffère par Status comme ci-dessus ; les deux dernières affichent « PASS » partout, avec des compteurs ou un Cause de départ différents |
 | 1 | Copie mal alignée : seule la valeur de départ d'un registre de la PI diffère |
-| 2 | `SB` et `SH` : « PASS » partout ; le haut de l'image publiée est décalé d'une ligne |
 | 2 | Image de 16 bits : l'image publiée est réduite à quelques niveaux de couleur ; les points affichés sont ceux de la ROM |
 | 2 | `HelloWorldRDP` : réécrit sa liste pendant que le RDP la lit (voir les limites) ; des lettres manquent. En 32 bits, l'image publiée a aussi le fond de la version 16 bits |
 | 5 | Pas d'image publiée, ou illisible : les deux divisions affichent « PASS » partout, les deux mesures de temps échouent (voir les limites), et la liste des registres système ne diffère que par Status |

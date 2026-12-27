@@ -51,6 +51,12 @@ public:
     }
     void reach_break() noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(memory_, next_memory_address_, next_rdram_address_, transfer_, finished_length_, status_, program_counter_, next_counter_, semaphore_);
+        archive.require((program_counter_ & ~counter_mask) == 0 && (next_counter_ & ~counter_mask) == 0);
+    }
+
 private:
     static constexpr std::uint32_t counter_mask = 0xFFC;
     static constexpr std::uint32_t halted = 0x001;
@@ -83,6 +89,12 @@ private:
         // Les adresses après `done` blocs.
         [[nodiscard]] std::uint32_t memory_address_after(std::uint32_t done) const noexcept;
         [[nodiscard]] std::uint32_t rdram_address_after(std::uint32_t done) const noexcept;
+
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(memory_address, rdram_address, row_blocks, rows, skip, start, followed);
+            archive.require(row_blocks != 0 && row_blocks <= 512 && rows <= 256);
+        }
     } transfer_;
     std::uint32_t finished_length_ = 0xFF8;
     std::uint32_t status_ = halted;

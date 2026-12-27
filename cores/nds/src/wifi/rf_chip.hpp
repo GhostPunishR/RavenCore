@@ -13,7 +13,7 @@ class RfChip {
 public:
     static constexpr std::uint32_t data_mask = 0x3'ffffU;
 
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(registers_);

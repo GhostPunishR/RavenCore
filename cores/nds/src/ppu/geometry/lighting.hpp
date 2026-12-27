@@ -27,7 +27,7 @@ namespace ravenemu::nds::geometry {
 
 class Lighting {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(diffuse_, ambient_, specular_, emission_, table_, shininess_, lights_, halves_, light_colors_);

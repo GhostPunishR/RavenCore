@@ -1,0 +1,246 @@
+// RavenN64 : le cœur Libretro de la Nintendo 64, encore à l'essai, sur la
+// machine de RavenCore, démarrée sans la ROM de la PIF.
+// - Image : celle que le jeu règle, jusqu'à 640 × 576 en XRGB8888, montrée en 4/3.
+// - Son : stéréo à 48 000 Hz, quelle que soit la cadence du jeu.
+// - Manettes : quatre, avec leur accessoire (n64/input.hpp, n64/options.hpp).
+// - Sauvegardes : SAVE_RAM contient, dans l'ordre, l'EEPROM (2 Kio), les quatre
+//   Controller Paks (32 Kio chacun), puis la SRAM ou la FlashRAM (128 Kio).
+#include "common/frontend.hpp"
+#include "common/state_container.hpp"
+
+#include <libretro.h>
+
+#include "machine/machine.hpp"
+#include "n64/input.hpp"
+#include "n64/options.hpp"
+
+#ifndef RAVENEMU_VERSION
+#error "RAVENEMU_VERSION comes from the CMake project version"
+#endif
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+using namespace ravenemu::libretro;
+
+namespace {
+
+namespace n64 = ravenemu::n64;
+
+constexpr const char* name = "RavenN64";
+// Un état (common/state_container.hpp) a une taille fixe pendant le jeu : celle
+// d'une console neuve, plus ce qu'elle peut y ajouter.
+constexpr std::size_t state_header = 8;
+
+struct Game {
+    std::shared_ptr<const n64::Rom> rom;
+    // Lue et écrite par le frontend, à la même adresse jusqu'au déchargement.
+    std::shared_ptr<n64::SaveData> save = std::make_shared<n64::SaveData>();
+    n64::SaveType save_type = n64::SaveType::automatic;
+    bool expansion_pak = true;
+    std::unique_ptr<n64::Machine> machine;
+    std::size_t state_capacity = 0;
+    std::size_t width = 320, height = 240;
+    bool run_error_logged = false;
+};
+std::unique_ptr<Game> game;
+// Le frontend peut brancher les manettes avant de charger le jeu.
+N64Controllers controllers;
+
+void plug_accessories(n64::Machine& machine) {
+    for (std::size_t port = 0; port < N64Controllers::count; ++port) machine.insert_accessory(port, n64_options::accessory(port));
+}
+
+// Une console à l'allumage, avec les réglages pris au chargement du jeu.
+std::unique_ptr<n64::Machine> new_machine(const Game& owner) {
+    auto machine = std::make_unique<n64::Machine>(
+        owner.rom, n64::MachineOptions{.expansion_pak = owner.expansion_pak, .save_type = owner.save_type, .save = owner.save});
+    plug_accessories(*machine);
+    return machine;
+}
+
+retro_game_geometry geometry(std::size_t width, std::size_t height) {
+    retro_game_geometry shape{};
+    shape.base_width = static_cast<unsigned>(width);
+    shape.base_height = static_cast<unsigned>(height);
+    shape.max_width = n64::VideoFrame::maximum_width;
+    shape.max_height = n64::VideoFrame::maximum_height;
+    shape.aspect_ratio = 4.0F / 3.0F; // un téléviseur étire toute image à sa taille
+    return shape;
+}
+
+bool is_pal() { return game && game->rom->header().tv == n64::TvType::pal; }
+
+void show_frame() {
+    if (!video_cb) return;
+    const auto& frame = game->machine->frame();
+    // Tant que le jeu n'a rien réglé, l'image est vide : un écran noir.
+    static const std::vector<std::uint32_t> black(320 * 240);
+    const bool empty = frame.pixels.empty();
+    const std::size_t width = empty ? 320 : frame.width;
+    const std::size_t height = empty ? 240 : frame.height;
+    if (width != game->width || height != game->height) {
+        game->width = width;
+        game->height = height;
+        auto shape = geometry(width, height);
+        env_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &shape);
+    }
+    video_cb(empty ? black.data() : frame.pixels.data(), static_cast<unsigned>(width), static_cast<unsigned>(height), width * sizeof(std::uint32_t));
+}
+
+} // namespace
+
+const char* ravenemu::libretro::core_name() noexcept { return name; }
+
+extern "C" {
+
+void retro_set_environment(retro_environment_t callback) {
+    env_cb = callback;
+    if (!env_cb) return;
+    retro_log_callback logging{};
+    log_cb = env_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) ? logging.log : nullptr;
+    // La carte mémoire de RetroAchievements n'est pas encore déclarée.
+    bool achievements = false;
+    env_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
+    n64_options::declare();
+}
+void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
+void retro_set_audio_sample(retro_audio_sample_t callback) { sample_cb = callback; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t callback) { batch_cb = callback; }
+void retro_set_input_poll(retro_input_poll_t callback) { poll_cb = callback; }
+void retro_set_input_state(retro_input_state_t callback) { input_cb = callback; }
+void retro_set_controller_port_device(unsigned port, unsigned device) { controllers.connect(port, device != RETRO_DEVICE_NONE); }
+unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+void retro_init(void) { controllers = {}; }
+void retro_deinit(void) { game.reset(); }
+
+void retro_get_system_info(struct retro_system_info* info) {
+    if (!info) return;
+    info->library_name = name;
+    info->library_version = RAVENEMU_VERSION;
+    info->valid_extensions = "z64|n64|v64";
+    info->need_fullpath = false;
+    info->block_extract = false;
+}
+void retro_get_system_av_info(struct retro_system_av_info* info) {
+    if (!info) return;
+    info->geometry = game ? geometry(game->width, game->height) : geometry(320, 240);
+    info->timing.fps = game ? game->machine->field_rate() : 60.0;
+    info->timing.sample_rate = n64::Machine::sample_rate;
+}
+
+bool retro_load_game(const struct retro_game_info* info) {
+    game.reset();
+    if (!env_cb) return false;
+    if (!info || !info->data || !info->size) {
+        report_load_failure("aucune donnée de jeu reçue");
+        return false;
+    }
+    enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+        report_load_failure("le frontend refuse les pixels XRGB8888");
+        return false;
+    }
+    try {
+        auto loaded = std::make_unique<Game>();
+        const std::span image{static_cast<const std::uint8_t*>(info->data), info->size};
+        loaded->rom = std::make_shared<const n64::Rom>(std::vector<std::uint8_t>(image.begin(), image.end()));
+        loaded->save_type = n64_options::save_type();
+        loaded->expansion_pak = n64_options::expansion_pak();
+        loaded->machine = new_machine(*loaded);
+        loaded->state_capacity = state_header + loaded->machine->save_state().size() + n64::Machine::state_growth;
+        game = std::move(loaded);
+        controllers.announce();
+        return true;
+    } catch (const std::exception& error) {
+        game.reset();
+        try {
+            report_load_failure(error.what());
+        } catch (const std::exception&) {
+            log_failure(RETRO_LOG_ERROR, "jeu refusé", error.what());
+        }
+        return false;
+    }
+}
+bool retro_load_game_special(unsigned, const struct retro_game_info*, std::size_t) { return false; }
+void retro_unload_game(void) {
+    controllers.stop_rumble();
+    game.reset();
+}
+
+void retro_reset(void) {
+    if (!game) return;
+    try {
+        game->machine = new_machine(*game);
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "redémarrage refusé", error.what());
+    }
+}
+void retro_run(void) {
+    if (!game) return;
+    try {
+        if (poll_cb) poll_cb();
+        auto& machine = *game->machine;
+        if (n64_options::updated()) plug_accessories(machine);
+        controllers.read(machine);
+        machine.run_field();
+        controllers.rumble(machine);
+        show_frame();
+        // Le son sort de la console même quand le frontend n'en veut pas.
+        const auto samples = machine.take_samples();
+        if ((wanted_av() & RETRO_AV_ENABLE_AUDIO) != 0) send_audio(samples);
+    } catch (const std::exception& error) {
+        // Jamais d'exception à travers l'ABI C ; signalée une fois par jeu.
+        if (!game->run_error_logged) log_failure(RETRO_LOG_ERROR, "image interrompue", error.what());
+        game->run_error_logged = true;
+    }
+}
+
+std::size_t retro_serialize_size(void) { return game ? game->state_capacity : 0; }
+bool retro_serialize(void* data, std::size_t size) {
+    if (!game || !data || size < game->state_capacity) return false;
+    try {
+        StatePacker packer{static_cast<std::uint8_t*>(data), game->state_capacity, 1};
+        if (packer.add(game->machine->save_state())) return true;
+        log_line(RETRO_LOG_WARN, "état instantané plus grand que prévu");
+        return false;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+// L'état est lu dans une console neuve, qui ne remplace l'ancienne qu'une fois
+// l'état accepté. Ses sauvegardes deviennent celles du jeu ; s'il est refusé,
+// elles redeviennent ce qu'elles étaient.
+bool retro_unserialize(const void* data, std::size_t size) {
+    if (!game || !data) return false;
+    std::unique_ptr<const n64::SaveData> before;
+    try {
+        const auto states = unpack_states(static_cast<const std::uint8_t*>(data), size, 1);
+        if (!states) return false;
+        auto machine = new_machine(*game);
+        before = std::make_unique<const n64::SaveData>(*game->save);
+        machine->load_state(states->front());
+        plug_accessories(*machine);
+        game->machine = std::move(machine);
+        return true;
+    } catch (const std::exception& error) {
+        if (before) *game->save = *before;
+        log_failure(RETRO_LOG_WARN, "état refusé", error.what());
+        return false;
+    }
+}
+// Les codes GameShark ne sont pas encore pris en charge.
+void retro_cheat_reset(void) {}
+void retro_cheat_set(unsigned, bool, const char*) {}
+unsigned retro_get_region(void) { return is_pal() ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
+
+void* retro_get_memory_data(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? game->save->bytes().data() : nullptr; }
+std::size_t retro_get_memory_size(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? n64::SaveData::size : 0; }
+
+} // extern "C"

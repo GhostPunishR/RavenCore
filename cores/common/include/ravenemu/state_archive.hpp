@@ -11,8 +11,8 @@
 #include <type_traits>
 #include <vector>
 
-// Archives des états instantanés du cœur NDS. Chaque composant décrit son
-// état par une seule fonction, `template <class Archive> void
+// Archives des états instantanés des cœurs NDS et N64. Chaque composant décrit
+// son état par une seule fonction, `template <class Archive> void
 // serialize(Archive&)`, qui sert à l'écriture comme à la lecture : l'ordre
 // des champs ne peut pas différer entre les deux.
 // - entiers, booléens et énumérations : taille fixe, gros-boutiste
@@ -26,11 +26,12 @@
 //   un état faux lève SaveStateError, sans rien lire hors des limites ;
 // - `index(valeur)` : une position ou une taille de file (std::size_t), sur
 //   la largeur de size_t de la plateforme qui écrit : 8 octets en 64 bits,
-//   4 en 32 bits. Le format NDS v1 a donc deux dispositions ; le lecteur
-//   prend la largeur qu'on lui donne (Machine::load_state essaie les deux).
+//   4 en 32 bits. Le format NDS a donc deux dispositions ; le lecteur prend
+//   la largeur qu'on lui donne (nds::Machine::load_state essaie les deux). Un
+//   nouveau format s'en passe : il garde ses positions en 32 bits.
 // Une lecture qui échoue laisse la machine à moitié restaurée : l'hôte charge
 // toujours dans une machine neuve, construite avec la même ROM.
-namespace ravenemu::nds::state {
+namespace ravenemu::state {
 
 template <class T>
 struct is_array : std::false_type {};
@@ -139,7 +140,7 @@ public:
         for (auto& element : values) field(element);
     }
     void require(bool condition) const {
-        if (!condition) throw SaveStateError("État NDS corrompu");
+        if (!condition) throw SaveStateError("État instantané corrompu");
     }
     void index(std::size_t& value) {
         const std::uint64_t read = index_bytes_ == 8 ? in_.u64() : in_.u32();
@@ -160,4 +161,4 @@ private:
     unsigned index_bytes_;
 };
 
-} // namespace ravenemu::nds::state
+} // namespace ravenemu::state

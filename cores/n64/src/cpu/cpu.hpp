@@ -39,6 +39,12 @@ public:
     void run() noexcept;
     void step() noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(system_, floats_, registers_, high_, low_, pc_, next_pc_, current_pc_, delay_slot_, current_delay_slot_, linked_, coprocessor2_);
+        if constexpr (Archive::loading) pages_ = {};
+    }
+
 private:
     enum class Access : std::uint8_t { load, store, fetch };
 

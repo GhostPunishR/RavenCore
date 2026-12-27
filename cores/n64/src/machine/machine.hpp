@@ -2,6 +2,9 @@
 
 #include "apu/audio_interface.hpp"
 #include "cartridge/rom.hpp"
+#include "cartridge/save_data.hpp"
+#include "cartridge/save_memory.hpp"
+#include "cartridge/save_type.hpp"
 #include "cpu/cpu.hpp"
 #include "dma/peripheral_interface.hpp"
 #include "input/controller.hpp"
@@ -20,6 +23,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
 #include <vector>
 
 // Une Nintendo 64 complète, sa cartouche en place.
@@ -27,24 +33,47 @@ namespace ravenemu::n64 {
 
 struct MachineOptions {
     bool expansion_pak = true;
+    SaveType save_type = SaveType::automatic;
+    // Les sauvegardes, que la machine modifie sur place ; neuves si l'hôte n'en
+    // donne pas.
+    std::shared_ptr<SaveData> save{};
 };
 
 class Machine {
 public:
     // Lève RomLoadError si `image` n'est pas une cartouche N64.
-    explicit Machine(std::vector<std::uint8_t> image, MachineOptions options = {});
+    explicit Machine(std::vector<std::uint8_t> image, MachineOptions options = {})
+        : Machine(std::make_shared<const Rom>(std::move(image)), std::move(options)) {}
+    // Plusieurs machines peuvent partager une ROM : une machine neuve, à chaque
+    // redémarrage, ne la recopie pas.
+    explicit Machine(std::shared_ptr<const Rom> rom, MachineOptions options = {});
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
 
     // Exécute une trame de l'image, un soixantième de seconde en NTSC.
     void run_field();
 
-    void set_controller(std::size_t port, const ControllerState& state) noexcept { peripheral_chip_.controllers.at(port) = state; }
+    void set_controller(std::size_t port, const ControllerState& state) { peripheral_chip_.port(port).set_controller(state); }
+    void insert_accessory(std::size_t port, Accessory accessory) { peripheral_chip_.port(port).insert(accessory); }
+    // Le Rumble Pak de cette manette fait tourner son moteur.
+    [[nodiscard]] bool rumbling(std::size_t port) const { return peripheral_chip_.port(port).rumbling(); }
 
-    [[nodiscard]] const Rom& rom() const noexcept { return rom_; }
+    // Entre deux trames : toute la console, sauvegardes comprises.
+    [[nodiscard]] std::vector<std::uint8_t> save_state() const;
+    // Lève SaveStateError si l'état ne va pas avec cette cartouche ou cette
+    // console. La machine est alors à moitié restaurée : ne plus s'en servir.
+    void load_state(std::span<const std::uint8_t> bytes);
+    // Ce qu'un état peut compter d'octets de plus que celui d'une machine neuve :
+    // un tampon de son et une image entrelacée.
+    static constexpr std::size_t state_growth =
+        AudioOutput::maximum_frames * sizeof(AudioOutput::Frame) + VideoFrame::maximum_width * VideoFrame::maximum_height * 4U + 64U;
+
+    [[nodiscard]] const std::shared_ptr<const Rom>& rom() const noexcept { return rom_; }
+    [[nodiscard]] SaveData& save_data() noexcept { return *save_; }
     [[nodiscard]] const VideoFrame& frame() const noexcept { return video_.frame(); }
     [[nodiscard]] double field_rate() const noexcept { return video_.field_rate(); }
-    [[nodiscard]] std::uint32_t sample_rate() const noexcept { return audio_.sample_rate(); }
+    // Le son depuis le dernier appel, stéréo, à cette cadence.
+    static constexpr std::uint32_t sample_rate = AudioOutput::rate;
     [[nodiscard]] std::vector<std::int16_t> take_samples() { return audio_.take_samples(); }
 
     [[nodiscard]] Cpu& cpu() noexcept { return cpu_; }
@@ -57,8 +86,12 @@ private:
     void boot() noexcept;
     void handle(Event event);
     void run_signal_program() noexcept;
+    template <class Archive>
+    void serialize(Archive& archive);
 
-    Rom rom_;
+    std::shared_ptr<const Rom> rom_;
+    std::shared_ptr<SaveData> save_;
+    SaveType save_type_;
     Scheduler scheduler_;
     InterruptPins pins_;
     Rdram rdram_;
@@ -69,6 +102,7 @@ private:
     ScalarUnit signal_program_;
     VideoInterface video_;
     AudioInterface audio_;
+    SaveMemory save_memory_;
     PeripheralInterface peripheral_;
     PeripheralChip peripheral_chip_;
     SerialInterface serial_;

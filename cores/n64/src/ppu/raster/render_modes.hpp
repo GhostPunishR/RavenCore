@@ -28,6 +28,12 @@ struct BlendCycle {
     BlendAlpha a = BlendAlpha::pixel;
     BlendColor q = BlendColor::pixel;
     BlendFactor b = BlendFactor::inverse_alpha;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(p, a, q, b);
+        archive.require(p <= BlendColor::fog && a <= BlendAlpha::zero && q <= BlendColor::fog && b <= BlendFactor::zero);
+    }
 };
 
 struct RenderModes {
@@ -59,6 +65,16 @@ struct RenderModes {
     bool primitive_depth = false;
     bool dither_alpha_compare = false;
     bool alpha_compare = false;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(cycle_type, perspective, detail, sharpen, level_of_detail, palette, intensity_palette, filtered, middle_average, color_texture);
+        archive(convert_previous, chroma_key, color_dither, alpha_dither, blend, force_blend, coverage_to_alpha, coverage_times_alpha);
+        archive(depth_mode, coverage_mode, color_on_coverage, image_read, depth_update, depth_compare, anti_alias, primitive_depth);
+        archive(dither_alpha_compare, alpha_compare);
+        archive.require(cycle_type <= CycleType::fill && color_dither <= DitherPattern::none && alpha_dither <= AlphaDither::none &&
+                        depth_mode <= DepthMode::decal && coverage_mode <= CoverageMode::keep);
+    }
 
     [[nodiscard]] static constexpr RenderModes decode(std::uint64_t word) noexcept {
         RenderModes modes;
@@ -105,6 +121,12 @@ struct RenderModes {
 struct CombineCycle {
     std::uint8_t color_a = 0, color_b = 0, color_c = 0, color_d = 0;
     std::uint8_t alpha_a = 0, alpha_b = 0, alpha_c = 0, alpha_d = 0;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(color_a, color_b, color_c, color_d, alpha_a, alpha_b, alpha_c, alpha_d);
+        archive.require(color_a <= 15 && color_b <= 15 && color_c <= 31 && color_d <= 7 && alpha_a <= 7 && alpha_b <= 7 && alpha_c <= 7 && alpha_d <= 7);
+    }
 };
 
 [[nodiscard]] constexpr std::array<CombineCycle, 2> decode_combine(std::uint64_t word) noexcept {

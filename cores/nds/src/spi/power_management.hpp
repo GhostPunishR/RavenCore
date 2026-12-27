@@ -15,7 +15,7 @@ namespace ravenemu::nds {
 
 class PowerManagement {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(registers_, selected_, index_);

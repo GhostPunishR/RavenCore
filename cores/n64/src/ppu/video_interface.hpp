@@ -19,6 +19,9 @@ struct VideoFrame {
     std::size_t width = 0;
     std::size_t height = 0;
     std::vector<std::uint32_t> pixels; // 0x00RRGGBB
+
+    static constexpr std::size_t maximum_width = 640;
+    static constexpr std::size_t maximum_height = 576;
 };
 
 class VideoInterface {
@@ -39,6 +42,9 @@ public:
     [[nodiscard]] double field_rate() const noexcept;
     [[nodiscard]] std::uint32_t clock() const noexcept { return clock_; }
 
+    template <class Archive>
+    void serialize(Archive& archive);
+
 private:
     enum Register : std::size_t {
         control, origin, width, interrupt_line, current_line, burst, vertical_sync, horizontal_sync,
@@ -50,6 +56,8 @@ private:
     [[nodiscard]] std::uint32_t image_end() const noexcept;
     [[nodiscard]] bool interlaced() const noexcept { return (registers_[control] & 0x40U) != 0; }
     void schedule() noexcept;
+    template <class Archive>
+    void serialize_frame(Archive& archive);
     void scan_out();
     void read_row(std::uint32_t address, std::uint32_t* target, std::size_t count) const noexcept;
 
@@ -63,5 +71,30 @@ private:
     std::uint32_t field_ = 0;  // 0 ou 1, la moitié d'image en cours en entrelacé
     VideoFrame frame_;
 };
+
+template <class Archive>
+void VideoInterface::serialize(Archive& archive) {
+    archive(registers_, field_start_, image_shown_, field_);
+    // Sans fin de trame proche, la console ne rendrait jamais la main.
+    archive.require(field_start_ <= scheduler_.now && scheduler_.now - field_start_ <= cpu_frequency && field_ <= 1);
+    archive.require(scheduler_.date(Event::video_field) - scheduler_.now <= cpu_frequency);
+    // En entrelacé, la prochaine trame ne remplace qu'une ligne sur deux de
+    // l'image montrée ; sinon, elle la remplace toute.
+    if (interlaced()) serialize_frame(archive);
+}
+
+template <class Archive>
+void VideoInterface::serialize_frame(Archive& archive) {
+    auto columns = static_cast<std::uint32_t>(frame_.width);
+    auto rows = static_cast<std::uint32_t>(frame_.height);
+    archive(columns, rows);
+    archive.require(columns <= VideoFrame::maximum_width && rows <= VideoFrame::maximum_height);
+    if constexpr (Archive::loading) {
+        frame_.width = columns;
+        frame_.height = rows;
+        frame_.pixels.assign(std::size_t{columns} * rows, 0U);
+    }
+    for (auto& pixel : frame_.pixels) archive(pixel);
+}
 
 } // namespace ravenemu::n64

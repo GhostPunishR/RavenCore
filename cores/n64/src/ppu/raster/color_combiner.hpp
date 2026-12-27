@@ -25,6 +25,10 @@ public:
     // Remplit `combined`, borné entre 0 et 255.
     void run(FragmentBatch& batch) noexcept;
 
+    // Le reste se recalcule d'après les réglages.
+    template <class Archive>
+    void serialize(Archive& archive) { archive(last_, noise_state_); }
+
 private:
     // Le cycle d'une équation : le seul, ou l'un des deux. Les textures arrivent
     // l'une après l'autre et avancent pendant le calcul.

@@ -21,7 +21,7 @@ namespace ravenemu::nds::geometry {
 
 class MatrixUnit {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(mode_, projection_, position_, vector_, texture_, clip_, projection_stack_, texture_stack_, position_stack_, vector_stack_,

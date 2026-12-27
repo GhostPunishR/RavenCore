@@ -1,7 +1,7 @@
 #include "interrupts/interrupt_controller.hpp"
 #include "machine/machine.hpp"
 #include "ravenemu/core.hpp"
-#include "state/state_archive.hpp"
+#include "ravenemu/state_archive.hpp"
 #include "wifi/random_generator.hpp"
 #include "wifi/wifi.hpp"
 
@@ -20,6 +20,7 @@
 namespace {
 
 using namespace ravenemu::nds;
+namespace state = ravenemu::state;
 using namespace ravenemu::nds::testing;
 using ravenemu::testing::check;
 using ravenemu::testing::expect_failure;

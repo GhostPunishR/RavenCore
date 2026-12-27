@@ -78,7 +78,7 @@ namespace ravenemu::nds {
 
 class Renderer {
 public:
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(pixels_);

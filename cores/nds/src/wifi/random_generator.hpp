@@ -23,7 +23,7 @@ class RandomGenerator {
 public:
     static constexpr unsigned period = 0x5fd;
 
-    // État instantané (state/state_archive.hpp).
+    // État instantané (ravenemu/state_archive.hpp).
     template <class Archive>
     void serialize(Archive& archive) {
         archive(latch_);
