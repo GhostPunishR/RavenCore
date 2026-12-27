@@ -46,6 +46,9 @@ private:
     [[nodiscard]] static constexpr std::array<ScalarHandler, 64> make_handlers(std::integer_sequence<unsigned, opcode...>) noexcept;
     template <unsigned... function>
     [[nodiscard]] static constexpr std::array<ScalarHandler, 64> make_special_handlers(std::integer_sequence<unsigned, function...>) noexcept;
+    // LWC2 par sorte d'accès, puis SWC2.
+    template <unsigned... access>
+    [[nodiscard]] static constexpr std::array<ScalarHandler, 64> make_vector_memory_handlers(std::integer_sequence<unsigned, access...>) noexcept;
     void execute_system(std::uint32_t code) noexcept;
     void execute_vector_move(std::uint32_t code) noexcept;
     template <class T>

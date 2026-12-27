@@ -1,5 +1,6 @@
 #include "rsp/scalar_unit.hpp"
 
+#include "rsp/vector_memory.hpp"
 #include "support/big_endian.hpp"
 
 #include <type_traits>
@@ -23,6 +24,7 @@ constexpr std::uint32_t after(std::uint32_t address) noexcept { return (address 
 void ScalarUnit::run(std::uint32_t count) noexcept {
     if (signal_.program_changed()) decode_changes();
     if (count == 0 || !signal_.running()) return;
+    const bool one_step = signal_.stops_at_each_step();
     std::uint32_t current = signal_.program_counter();
     std::uint32_t next = signal_.next_counter();
     do {
@@ -31,11 +33,13 @@ void ScalarUnit::run(std::uint32_t count) noexcept {
         if (step.vector != nullptr) {
             vectors_.execute(step.vector, step.code);
             next = after(next);
+            if (one_step && !signal_.finish_instruction()) break;
         } else {
             next = step.scalar(*this, step.code, next);
             registers_[0] = 0;
+            if (!signal_.finish_instruction()) break;
         }
-    } while (signal_.finish_instruction() && --count != 0);
+    } while (--count != 0);
     signal_.set_counters(current, next);
 }
 
@@ -112,8 +116,6 @@ std::uint32_t ScalarUnit::execute(std::uint32_t code, std::uint32_t following) n
     case 0x28: store<std::uint8_t>(address, rt); break;
     case 0x29: store<std::uint16_t>(address, rt); break;
     case 0x2B: store<std::uint32_t>(address, rt); break;
-    case 0x32: vectors_.load(code, rs, signal_.data()); break;
-    case 0x3A: vectors_.store(code, rs, signal_.data()); break;
     default: break; // un code inconnu ne fait rien : le RSP n'a pas d'exception
     }
     return next;
@@ -161,10 +163,22 @@ constexpr std::array<ScalarHandler, 64> ScalarUnit::make_special_handlers(std::i
     return {[](ScalarUnit& unit, std::uint32_t code, std::uint32_t following) noexcept { return unit.execute_special<function>(code, following); }...};
 }
 
+template <unsigned... access>
+constexpr std::array<ScalarHandler, 64> ScalarUnit::make_vector_memory_handlers(std::integer_sequence<unsigned, access...>) noexcept {
+    return {[](ScalarUnit& unit, std::uint32_t code, std::uint32_t following) noexcept {
+        const std::uint32_t base = unit.registers_[rs_of(code)];
+        if constexpr (access < VectorUnit::access_count) unit.vectors_.load<access>(code, base, unit.signal_.data());
+        else if constexpr (access >= 32U && access < 32U + VectorUnit::access_count) unit.vectors_.store<access - 32U>(code, base, unit.signal_.data());
+        return after(following);
+    }...};
+}
+
 ProgramStep ScalarUnit::decode(std::uint32_t code) noexcept {
     static constexpr auto handlers = make_handlers(std::make_integer_sequence<unsigned, 64>{});
     static constexpr auto special_handlers = make_special_handlers(std::make_integer_sequence<unsigned, 64>{});
+    static constexpr auto vector_memory_handlers = make_vector_memory_handlers(std::make_integer_sequence<unsigned, 64>{});
     const std::uint32_t opcode = code >> 26U;
+    if (opcode == 0x32 || opcode == 0x3A) return {nullptr, vector_memory_handlers[((code >> 11U) & 31U) + (opcode == 0x3A ? 32U : 0U)], code};
     if (opcode == 0x12 && (code & 0x02000000U) != 0) return {find_handler(VectorCode{code}), nullptr, code};
     return {nullptr, opcode == 0 ? special_handlers[code & 0x3FU] : handlers[opcode], code};
 }

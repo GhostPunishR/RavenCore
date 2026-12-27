@@ -18,8 +18,12 @@ public:
     // Instruction de calcul, dont la fonction vient de find_handler.
     void execute(VectorHandler handler, std::uint32_t code) noexcept { handler(state_, VectorCode{code}); }
     void execute(std::uint32_t code) noexcept { execute(find_handler(VectorCode{code}), code); }
-    // LWC2 et SWC2 ; `base` est le registre scalaire d'adresse.
+    // LWC2 et SWC2, par sorte d'accès (vector_memory.hpp) ; `base` est le
+    // registre scalaire d'adresse.
+    static constexpr unsigned access_count = 12;
+    template <unsigned access>
     void load(std::uint32_t code, std::uint32_t base, Data data) noexcept;
+    template <unsigned access>
     void store(std::uint32_t code, std::uint32_t base, Data data) const noexcept;
 
     // MFC2, MTC2, CFC2 et CTC2.

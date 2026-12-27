@@ -45,12 +45,14 @@ public:
         program_counter_ = current;
         next_counter_ = next;
     }
-    // Après chaque instruction : faux si le programme s'arrête là.
+    // Après une instruction : faux si le programme s'arrête là. Un calcul
+    // vectoriel ne peut l'arrêter qu'en mode pas à pas.
     [[nodiscard]] bool finish_instruction() noexcept {
         if ((status_ & (halted | single_step)) == 0) [[likely]] return true;
         status_ |= halted;
         return false;
     }
+    [[nodiscard]] bool stops_at_each_step() const noexcept { return (status_ & single_step) != 0; }
     void reach_break() noexcept;
 
     // Les mots de l'IMEM écrits depuis le dernier appel à programme_read.

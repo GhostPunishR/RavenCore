@@ -52,7 +52,6 @@ add_library(n64_raven_core STATIC
     src/rsp/signal_processor.cpp
     src/rsp/vector_arithmetic.cpp
     src/rsp/vector_divide.cpp
-    src/rsp/vector_memory.cpp
     src/rsp/vector_multiply.cpp
     src/rsp/vector_select.cpp
     src/rsp/vector_unit.cpp

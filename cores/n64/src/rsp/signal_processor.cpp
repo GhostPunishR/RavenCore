@@ -110,13 +110,16 @@ void SignalProcessor::run_dma(std::uint32_t length, bool to_rdram) noexcept {
     std::uint32_t offset = transfer_.memory_address & 0xFF8U;
     std::uint32_t rdram_address = transfer_.rdram_address;
     for (std::uint32_t row = 0; row < transfer_.rows; ++row) {
-        for (std::uint32_t block = 0; block < transfer_.row_blocks; ++block) {
-            const std::span<std::uint8_t> cell{memory_.data() + (bank | offset), 8};
-            if (to_rdram) rdram_.copy_in(rdram_address, cell);
-            else rdram_.copy_out(rdram_address, cell);
-            if (!to_rdram && bank != 0) mark_program(offset, 8);
-            offset = (offset + 8U) & 0xFF8U;
-            rdram_address = (rdram_address + 8U) & 0x00FFFFF8U;
+        for (std::uint32_t left = transfer_.row_blocks * 8U; left != 0;) {
+            // D'une traite jusqu'au bout de la banque, ou de la carte de la RDRAM.
+            const std::uint32_t bytes = std::min({left, static_cast<std::uint32_t>(bank_size) - offset, 0x01000000U - rdram_address});
+            const std::span<std::uint8_t> part{memory_.data() + (bank | offset), bytes};
+            if (to_rdram) rdram_.copy_in(rdram_address, part);
+            else rdram_.copy_out(rdram_address, part);
+            if (!to_rdram && bank != 0) mark_program(offset, bytes);
+            offset = (offset + bytes) & 0xFF8U;
+            rdram_address = (rdram_address + bytes) & 0x00FFFFF8U;
+            left -= bytes;
         }
         rdram_address = (rdram_address + transfer_.skip) & 0x00FFFFF8U;
     }
