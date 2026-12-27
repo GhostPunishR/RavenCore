@@ -28,7 +28,7 @@ L'espace de noms est `ravenemu::n64`, la cible CMake `n64_raven_core`. Les dossi
 
 | Dossier | Contenu |
 | --- | --- |
-| `cpu/` | VR4300 : entiers (`integer_unit`), accès mémoire (`memory_unit`), registres système (`system_control`), TLB (`tlb`), flottants (`float_unit`, `float_arithmetic`), décodage et boucle (`interpreter`), boucle courte pour les instructions les plus courantes (`quick_run`), exceptions (`cpu`) |
+| `cpu/` | VR4300 : entiers (`integer_unit`), accès mémoire (`memory_unit`), registres système (`system_control`), TLB (`tlb`), flottants (`float_unit`, avec `ravenemu/float_arithmetic.hpp` du code commun), décodage et boucle (`interpreter`), boucle courte pour les instructions les plus courantes (`quick_run`), exceptions (`cpu`) |
 | `memory/` | RDRAM et ses registres, bus physique ; blocs dont un tracé en cours se sert encore (`drawing_claims`) |
 | `machine/` | Assemblage, ordonnanceur, démarrage direct, états instantanés (`machine_state`) |
 | `interrupts/` | Interface MIPS du RCP (MI) et lignes d'interruption du processeur |

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cpu/float_arithmetic.hpp"
+#include "ravenemu/float_arithmetic.hpp"
 
 #include <array>
 #include <cstdint>

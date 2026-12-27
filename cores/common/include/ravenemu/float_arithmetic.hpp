@@ -7,12 +7,14 @@
 #include <type_traits>
 #include <utility>
 
-// Calcul flottant IEEE 754 avec les quatre arrondis du VR4300 et le relevé des
-// résultats inexacts. L'hôte ne sert qu'à arrondir au plus près, ce que C++
-// garantit partout ; l'écart exact avec le vrai résultat est ensuite calculé, et
-// donne à la fois l'inexactitude et les trois autres arrondis. Le mode
-// d'arrondi de l'hôte n'est jamais touché, et le résultat est le même partout.
-namespace ravenemu::n64::floating {
+// Calcul flottant IEEE 754 avec les quatre arrondis des processeurs émulés et le
+// relevé des résultats inexacts : FPU du VR4300 (N64), VFP de l'ARM11 (3DS).
+// L'hôte ne sert qu'à arrondir au plus près, ce que C++ garantit partout ;
+// l'écart exact avec le vrai résultat est ensuite calculé, et donne à la fois
+// l'inexactitude et les trois autres arrondis. Le mode d'arrondi de l'hôte n'est
+// jamais touché, et le résultat est le même partout. À compiler avec
+// -ffp-contract=off : une opération fusionnée fausserait l'écart.
+namespace ravenemu::floating {
 
 enum class Rounding : std::uint8_t { nearest = 0, toward_zero = 1, up = 2, down = 3 };
 
@@ -164,4 +166,4 @@ template <class F>
     return std::fmod(lower, F{2}) == F{0} ? lower : lower + F{1};
 }
 
-} // namespace ravenemu::n64::floating
+} // namespace ravenemu::floating

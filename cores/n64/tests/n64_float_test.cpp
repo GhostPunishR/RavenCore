@@ -12,6 +12,7 @@ namespace {
 
 using namespace ravenemu::n64;
 using namespace ravenemu::n64::testing;
+namespace floating = ravenemu::floating;
 using floating::Rounding;
 using ravenemu::testing::check;
 
