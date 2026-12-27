@@ -1,6 +1,6 @@
 # Cœur Nintendo 64 : plan
 
-Ce document décrit le cœur Nintendo 64 de RavenCore (`cores/n64/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. Le cœur est en construction. Son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ; il n'a pas encore d'API C. **Il est destiné à RetroArch, pas à l'application RavenEmu** : c'est une décision du propriétaire. **Aucun jeu du commerce n'y a été essayé** : seules des ROMs d'essai du domaine public ont servi.
+Ce document décrit le cœur Nintendo 64 de RavenCore (`cores/n64/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. Le cœur est en construction. Son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ; il n'a pas encore d'API C. **Il est destiné à RetroArch, pas à l'application RavenEmu** : c'est une décision du propriétaire. **Un seul jeu du commerce y a été essayé**, sur ses premières minutes ; le reste des essais tient à des ROMs du domaine public.
 
 ## Règles de travail
 
@@ -160,7 +160,7 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 
 - **Temps** : chaque instruction coûte 2 cycles. Les caches, les attentes de la mémoire et la durée propre à chaque instruction ne sont pas émulés ; les ROMs qui comptent les instructions par trame échouent.
 - **Caches** : les instructions `CACHE` sont acceptées sans effet. Un programme qui relit exprès une donnée périmée verrait la nouvelle.
-- **Image** : la mémoire d'image est montrée point pour point, à sa résolution, sans l'agrandissement ni les filtres de la VI.
+- **Image** : la mémoire d'image est montrée point pour point, à sa résolution, sans l'agrandissement ni les filtres de la VI. Le tramage du RDP reste donc visible, et la dernière colonne aussi : un jeu dont le fondu s'arrête un point avant le bord y laisse une ligne claire. D'après n64brew, la VI laisse noirs quelques points au début de chaque ligne, sans dire combien ; pour la fin de ligne, rien n'est confirmé.
 - **Processeur** : l'ordre des octets inversé (Status.RE) et quelques détails du mode utilisateur manquent.
 - **RCP** : le mode de répétition de la MI manque.
 - **Sauvegardes** : écrire dans une EEPROM ou une FlashRAM, et effacer celle-ci, ne prend aucun temps. La FlashRAM est toujours une MX29L1100. Ses bits d'état et la commande qui efface toute la puce viennent de connaissances générales : aucune source publique consultée ne les donne. La liste des jeux à EEPROM de 16 Kbit vient de listes de joueurs, et peut être incomplète. Les fichiers de sauvegarde d'autres programmes ne sont pas convertis.
@@ -179,6 +179,7 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 
 **En local**, hors du dépôt et de la CI :
 
+- **Un jeu du commerce** (3D, version européenne), par une manette scriptée : introduction, menus, dialogues, déplacements en intérieur et en extérieur, menu de pause, sauvegarde rechargée après extinction, puis 14 600 trames d'appuis au hasard. Ni plantage ni image cassée ; le son n'a ni saut ni saturation. Par le cœur Libretro : un état relu redonne la même suite, et deux codes GameShark ont l'effet attendu. Il lui faut 10 à 15 ms par trame de 20 ms sur la machine de développement, avec des pointes à 35 ms quand le jeu dessine ; jamais plus de 60 ms pour trois trames de suite dans les deux passages mesurés trame par trame.
 - **Flottants** : 512 000 additions, produits, quotients et racines, dans les quatre arrondis, comparés à un calcul exact en fractions. Aucun écart, avec GCC comme avec Clang.
 - **Entrées au hasard** : code, registres et images de cartouche aléatoires sous ASan et UBSan. Aucune erreur.
 - **RSP, deux écritures comparées** : une première version, voie par voie, et la version actuelle exécutent les mêmes 24 200 programmes tirés au hasard. Registres, drapeaux, accumulateur et DMEM sont identiques, avec Clang, GCC, en 32 bits et sans les vecteurs de l'hôte.

@@ -19,7 +19,7 @@ Comme la console, le cœur Game Boy Color lit aussi les jeux Game Boy : un seul 
 
 Le cœur Nintendo DS (`cores/nds/`) est en cours d'écriture. Son cœur Libretro, RavenNDS, se télécharge en aperçu depuis la CI ([détails](#nintendo-ds-aperçu)) ; il n'a pas encore d'API C ou C++.
 
-Un cœur Nintendo 64 (`cores/n64/`) est en construction : il exécute des ROMs d'essai, avec image, son, sauvegardes, accessoires et disques 64DD, mais aucun jeu du commerce n'y a encore été essayé ([plan](docs/n64_plan.md)).
+Un cœur Nintendo 64 (`cores/n64/`) est en construction : il exécute des ROMs d'essai, avec image, son, sauvegardes, accessoires et disques 64DD, mais un seul jeu du commerce y a été essayé, sur ses premières minutes ([plan](docs/n64_plan.md)).
 
 **Sommaire :** [Compiler](#compiler) · [RetroArch](#utiliser-avec-retroarch) · [Nintendo DS](#nintendo-ds-aperçu) · [Intégrer](#intégrer-dans-un-projet) · [Tests](#tests) · [Limites](#état-et-limites) · [Versions](#versions) · [Contribuer](#contribuer) · [Licence](#licence)
 
