@@ -15,7 +15,7 @@ namespace ravenemu::n64 {
 namespace {
 
 constexpr std::uint32_t magic = 0x52564E53; // « RVNS »
-constexpr std::uint16_t version = 1;
+constexpr std::uint16_t version = 2;
 constexpr std::uint8_t console = 4; // 0 : Game Boy, 2 : GBA, 3 : DS
 
 } // namespace
@@ -23,7 +23,7 @@ constexpr std::uint8_t console = 4; // 0 : Game Boy, 2 : GBA, 3 : DS
 // L'ordonnanceur vient en premier : d'autres vérifient leurs dates avec lui.
 template <class Archive>
 void Machine::serialize(Archive& archive) {
-    archive(scheduler_, pins_, rdram_, rdram_interface_, mips_, signal_, display_, signal_program_, video_, audio_);
+    archive(scheduler_, wall_clock_, pins_, rdram_, rdram_interface_, mips_, signal_, display_, signal_program_, video_, audio_);
     archive(save_memory_, peripheral_, peripheral_chip_, serial_, cpu_, *save_);
 }
 

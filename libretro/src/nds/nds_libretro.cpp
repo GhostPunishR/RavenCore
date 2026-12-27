@@ -14,6 +14,7 @@
 // - RetroAchievements : la RAM principale et la DTCM, aux adresses de la
 //   carte DS de rcheevos (declare_memory_map).
 #include "common/frontend.hpp"
+#include "common/local_time.hpp"
 #include "common/state_container.hpp"
 
 #include <libretro.h>
@@ -31,7 +32,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <ctime>
 #include <exception>
 #include <limits>
 #include <memory>
@@ -86,13 +86,7 @@ std::unique_ptr<Game> game;
 
 // Date et heure locales de l'appareil, ramenées aux années de l'horloge du DS.
 nds::DateTime host_date_time() {
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-#if defined(_WIN32)
-    if (localtime_s(&local, &now) != 0) return {};
-#else
-    if (!localtime_r(&now, &local)) return {};
-#endif
+    const std::tm local = local_time();
     nds::DateTime date;
     date.year = static_cast<unsigned>(std::clamp(local.tm_year + 1900, 2000, 2099));
     date.month = static_cast<unsigned>(local.tm_mon + 1);

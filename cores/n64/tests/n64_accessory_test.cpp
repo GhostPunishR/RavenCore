@@ -27,9 +27,11 @@ struct Reply {
 
 // La PIF seule, avec une manette dans la première prise.
 struct Bus {
-    explicit Bus(Eeprom::Size eeprom = Eeprom::Size::kbit4) : chip{*save, eeprom} { chip.port(0).set_controller({.connected = true}); }
+    explicit Bus(Eeprom::Size eeprom = Eeprom::Size::kbit4) : chip{*save, eeprom, wall_clock, false} { chip.port(0).set_controller({.connected = true}); }
 
     std::unique_ptr<SaveData> save = std::make_unique<SaveData>();
+    Scheduler scheduler;
+    WallClock wall_clock{scheduler};
     PeripheralChip chip;
 
     // Pose un échange sur un canal, le fait faire, et rend la réponse.

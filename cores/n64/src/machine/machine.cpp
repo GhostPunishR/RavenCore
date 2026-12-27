@@ -23,7 +23,7 @@ Machine::Machine(std::shared_ptr<const Rom> rom, MachineOptions options)
       signal_(rdram_, mips_, scheduler_), display_(rdram_, signal_.memory(), mips_, scheduler_), signal_program_(signal_, display_),
       video_(rom_->header().tv, rdram_, mips_, scheduler_), audio_(video_.clock(), rdram_, mips_, scheduler_),
       save_memory_(save_->cartridge(), save_type_), peripheral_(*rom_, save_memory_, rdram_, mips_, scheduler_),
-      peripheral_chip_(*save_, eeprom_size(save_type_)), serial_(rdram_, peripheral_chip_, mips_, scheduler_),
+      peripheral_chip_(*save_, eeprom_size(save_type_), wall_clock_, has_real_time_clock(*rom_)), serial_(rdram_, peripheral_chip_, mips_, scheduler_),
       bus_(rdram_, rdram_interface_, signal_, display_, mips_, video_, audio_, peripheral_, serial_), cpu_(bus_, pins_, scheduler_) {
     peripheral_chip_.port(0).set_controller({.connected = true});
     boot();

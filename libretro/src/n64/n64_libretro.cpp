@@ -4,11 +4,13 @@
 // - Son : stéréo à 48 000 Hz, quelle que soit la cadence du jeu.
 // - Manettes : quatre, avec leur accessoire (n64/input.hpp, n64/options.hpp).
 // - Sauvegardes : SAVE_RAM contient, dans l'ordre, l'EEPROM (2 Kio), les quatre
-//   Controller Paks (32 Kio chacun), puis la SRAM ou la FlashRAM (128 Kio).
+//   Controller Paks (32 Kio chacun), la SRAM ou la FlashRAM (128 Kio), puis
+//   l'horloge de la cartouche (32 octets), qui suit celle de l'appareil.
 // - Codes de triche : les codes GameShark (cheats/gameshark.hpp), une fois par
 //   trame ; le bouton de l'appareil est L3.
 // - RetroAchievements : la mémoire centrale (n64/achievements.hpp).
 #include "common/frontend.hpp"
+#include "common/local_time.hpp"
 #include "common/state_container.hpp"
 
 #include <libretro.h>
@@ -66,10 +68,18 @@ void plug_accessories(n64::Machine& machine) {
     for (std::size_t port = 0; port < N64Controllers::count; ++port) machine.insert_accessory(port, n64_options::accessory(port));
 }
 
+void set_time(n64::Machine& machine) {
+    const std::tm now = local_time();
+    const auto seconds = n64::to_seconds({.year = now.tm_year + 1900, .month = now.tm_mon + 1, .day = now.tm_mday, .hour = now.tm_hour,
+                                          .minute = now.tm_min, .second = now.tm_sec});
+    machine.set_time(seconds.value_or(0));
+}
+
 // Une console à l'allumage, avec les réglages pris au chargement du jeu.
 std::unique_ptr<n64::Machine> new_machine(const Game& owner) {
     auto machine = std::make_unique<n64::Machine>(
         owner.rom, n64::MachineOptions{.expansion_pak = owner.expansion_pak, .save_type = owner.save_type, .save = owner.save});
+    set_time(*machine);
     plug_accessories(*machine);
     return machine;
 }
@@ -248,6 +258,7 @@ bool retro_unserialize(const void* data, std::size_t size) {
         auto machine = new_machine(*game);
         before = std::make_unique<const n64::SaveData>(*game->save);
         machine->load_state(states->front());
+        set_time(*machine);
         plug_accessories(*machine);
         game->machine = std::move(machine);
         game->started = true;

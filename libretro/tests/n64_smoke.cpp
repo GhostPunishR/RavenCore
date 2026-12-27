@@ -364,7 +364,7 @@ void rumble_test() {
 }
 
 void save_test(const std::vector<std::uint8_t>& rom) {
-    check(retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == sram_at + 0x20000 && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0, "taille de la sauvegarde");
+    check(retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == sram_at + 0x20000 + 32 && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0, "taille de la sauvegarde");
     const auto counter = [] { return frame[2]; };
     check(counter() == 0xFFFFFF, "SRAM neuve");
     const auto* address = save_ram();

@@ -11,6 +11,7 @@
 #include "interrupts/interrupt_pins.hpp"
 #include "interrupts/mips_interface.hpp"
 #include "machine/scheduler.hpp"
+#include "machine/wall_clock.hpp"
 #include "memory/bus.hpp"
 #include "memory/rdram.hpp"
 #include "memory/rdram_interface.hpp"
@@ -56,6 +57,10 @@ public:
     // instruction du jeu, copié en mémoire. Faux s'il n'y arrive pas en une seconde.
     bool run_to_entry_point();
 
+    // L'heure du joueur, pour les horloges à pile. Elle avance ensuite avec la
+    // console ; l'hôte la redonne après avoir relu un état.
+    void set_time(Seconds seconds) noexcept { wall_clock_.set(seconds); }
+
     void set_controller(std::size_t port, const ControllerState& state) { peripheral_chip_.port(port).set_controller(state); }
     void insert_accessory(std::size_t port, Accessory accessory) { peripheral_chip_.port(port).insert(accessory); }
     // Le Rumble Pak de cette manette fait tourner son moteur.
@@ -96,6 +101,7 @@ private:
     std::shared_ptr<SaveData> save_;
     SaveType save_type_;
     Scheduler scheduler_;
+    WallClock wall_clock_{scheduler_};
     InterruptPins pins_;
     Rdram rdram_;
     RdramInterface rdram_interface_;
