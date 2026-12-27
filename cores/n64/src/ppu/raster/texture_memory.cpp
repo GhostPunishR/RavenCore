@@ -27,7 +27,7 @@ namespace {
     return image.address + texel_bytes(image.size, t * image.width + s);
 }
 
-[[nodiscard]] std::array<std::uint8_t, 8> read_word(const Rdram& ram, std::uint32_t address) noexcept {
+[[nodiscard]] std::array<std::uint8_t, 8> read_word(const RdramCells& ram, std::uint32_t address) noexcept {
     std::array<std::uint8_t, 8> word;
     ram.copy_out(address & 0x00FFFFFFU, word);
     return word;
@@ -77,7 +77,7 @@ void TextureMemory::store(const Word& word, std::uint32_t target, bool odd_line,
     }
 }
 
-void TextureMemory::load_tile(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
+void TextureMemory::load_tile(const RdramCells& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
     const std::uint32_t first = load.s_low >> 2U;
     const std::uint32_t words = words_of(image, row_texels(load));
     const std::uint32_t top = load.t_low >> 2U;
@@ -92,7 +92,7 @@ void TextureMemory::load_tile(const Rdram& ram, const ImageDescriptor& image, co
     }
 }
 
-void TextureMemory::load_block(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
+void TextureMemory::load_block(const RdramCells& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
     const std::uint32_t words = words_of(image, block_texels(load));
     const std::uint32_t source = source_address(image, load.s_low, load.t_low);
     std::uint32_t line = 0; // en 1.11
@@ -105,7 +105,7 @@ void TextureMemory::load_block(const Rdram& ram, const ImageDescriptor& image, c
 
 // Une couleur remplit un mot de 64 bits. Une image à 16 bits en donne une par
 // point ; les autres, une par mot de 64 bits, la première de chacun.
-void TextureMemory::load_palette(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
+void TextureMemory::load_palette(const RdramCells& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
     const std::uint32_t source = source_address(image, load.s_low >> 2U, load.t_low >> 2U);
     const std::uint32_t step = palette_step(image);
     const std::uint32_t entries = palette_entries(image, load);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "memory/rdram.hpp"
+#include "memory/rdram_cells.hpp"
 #include "ppu/raster/fragment_batch.hpp"
 #include "ppu/raster/tile.hpp"
 
@@ -13,7 +13,7 @@ namespace ravenemu::n64 {
 
 class ColorImage {
 public:
-    ColorImage(Rdram& ram, const ImageDescriptor& image) noexcept : ram_(ram), image_(image) {}
+    ColorImage(RdramCells& ram, const ImageDescriptor& image) noexcept : ram_(ram), image_(image) {}
 
     void read_coverage(FragmentBatch& batch) const noexcept;
     // Les trois couleurs, sur huit bits ; à 16 bits, les trois bits de poids
@@ -33,7 +33,7 @@ private:
         return (image.address + texel_bytes(image.size, pixel)) & 0x00FFFFFFU;
     }
 
-    Rdram& ram_;
+    RdramCells& ram_;
     const ImageDescriptor& image_;
 };
 

@@ -88,6 +88,11 @@ void DisplayProcessor::run() noexcept {
     read_ahead();
     if (syncing_ || (status_ & frozen) != 0) return;
     busy_until_ = std::max(busy_until_, scheduler_.now);
+    execute_waiting();
+    drawing_.publish();
+}
+
+void DisplayProcessor::execute_waiting() noexcept {
     while (busy_until_ < scheduler_.now + slice && !syncing_) {
         // Une commande peut arriver en plusieurs fois.
         if (queue_.size() == 0) return;
@@ -97,7 +102,8 @@ void DisplayProcessor::run() noexcept {
         status_ |= pipe_busy | clock_running;
         syncing_ = is_full_sync(command[0]);
         busy_until_ += rcp_cycles(forecast_.follow(command));
-        commands_.execute(command);
+        const DrawingRank rank = drawing_.push(command);
+        for (const MemoryArea& area : forecast_.areas()) ram_.claims().claim(area.address, area.bytes, area.written, rank);
         queue_.pop(length);
         read_ahead();
     }

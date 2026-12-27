@@ -1,6 +1,6 @@
 #pragma once
 
-#include "memory/rdram.hpp"
+#include "memory/rdram_cells.hpp"
 #include "ppu/raster/command_decoder.hpp"
 #include "ppu/raster/rasterizer.hpp"
 #include "ppu/raster/render_state.hpp"
@@ -14,7 +14,7 @@ namespace ravenemu::n64 {
 
 class CommandProcessor {
 public:
-    explicit CommandProcessor(Rdram& ram) noexcept : ram_(ram), rasterizer_(ram, textures_, state_) {}
+    explicit CommandProcessor(RdramCells& ram) noexcept : ram_(ram), rasterizer_(ram, textures_, state_) {}
 
     void execute(CommandWords command) noexcept;
     [[nodiscard]] const RenderState& state() const noexcept { return state_; }
@@ -25,7 +25,7 @@ public:
 private:
     void load(std::uint64_t word) noexcept;
 
-    Rdram& ram_;
+    RdramCells& ram_;
     RenderState state_;
     TextureMemory textures_;
     Rasterizer rasterizer_;

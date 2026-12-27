@@ -156,7 +156,7 @@ void drawing_goes_on() {
         rdp::color_image(TexelFormat::rgba, TexelSize::bits32, 32, image), rdp::scissor(0, 0, 128, 64),
         rdp::texture_image(TexelFormat::rgba, TexelSize::bits32, 8, texture), rdp::tile(TexelFormat::rgba, TexelSize::bits32, 2, 0),
         rdp::load_tile(0, 0, 28, 4), rdp::modes(rdp::color_texture | rdp::no_dither), rdp::show(rdp::texel0), textured[0]});
-    machine.rdram().write_hidden(0x100, 2);
+    machine.rdram().cells().write_hidden(0x100, 2);
     const auto half_way = machine.save_state();
     continue_both(machine, [&](Machine& it) {
         check(it.rdram().hidden(0x100) == 2, "bits cachés gardés");

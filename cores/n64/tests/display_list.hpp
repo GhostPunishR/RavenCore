@@ -162,7 +162,7 @@ struct Canvas {
     static constexpr std::uint32_t texture = 0x120000;
 
     Rdram ram{Rdram::standard_size};
-    CommandProcessor processor{ram};
+    CommandProcessor processor{ram.cells()};
     DrawingForecast forecast;
 
     explicit Canvas(TexelSize size = TexelSize::bits32, TexelFormat format = TexelFormat::rgba) {

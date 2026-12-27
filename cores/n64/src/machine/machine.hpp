@@ -104,6 +104,8 @@ public:
     [[nodiscard]] Bus& bus() noexcept { return bus_; }
     [[nodiscard]] Rdram& rdram() noexcept { return rdram_; }
     [[nodiscard]] Scheduler& scheduler() noexcept { return scheduler_; }
+    // Dessiner sur un autre fil (par défaut) ou sur-le-champ : même résultat.
+    void set_threaded(bool threaded) noexcept { display_.set_threaded(threaded); }
     [[nodiscard]] SignalProcessor& signal_processor() noexcept { return signal_; }
     [[nodiscard]] ScalarUnit& signal_program() noexcept { return signal_program_; }
 

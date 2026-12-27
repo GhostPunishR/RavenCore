@@ -17,7 +17,7 @@ namespace ravenemu::n64 {
 
 class Rasterizer {
 public:
-    Rasterizer(Rdram& ram, const TextureMemory& textures, const RenderState& state) noexcept
+    Rasterizer(RdramCells& ram, const TextureMemory& textures, const RenderState& state) noexcept
         : textures_(textures), state_(state), image_(ram, state.color_image), texture_unit_(textures, state), depth_(ram, state), blender_(state) {}
 
     // Un réglage a changé : à refaire avant le prochain tracé.
