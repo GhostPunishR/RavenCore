@@ -31,7 +31,7 @@ cmake --build build --parallel
 ctest --test-dir build -R gba_rom_ --output-on-failure
 ```
 
-Le script vérifie le SHA-256 de chaque ROM, et le runner le revérifie (`--rom-sha256`). Une autre version d'une ROM ne peut donc pas fausser le verdict en silence.
+Le script vérifie le SHA-256 de chaque ROM, et le runner le revérifie (`--rom-sha256`). Une autre version d'une ROM ne peut donc pas fausser le verdict en silence. La CI garde les fichiers téléchargés dans le cache de GitHub Actions, pour ne pas dépendre de leur serveur à chaque passage ; le script les vérifie de la même façon.
 
 ## Protocole du runner
 

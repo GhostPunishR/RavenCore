@@ -17,6 +17,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Public GBA and GB/GBC test suites: pinned commits or releases, SHA-256
       # checked, never stored in the repository.
+      # The cache spares their servers, which sometimes answer 503; the scripts
+      # check every file it gives back, and download what is missing or wrong.
+      - name: Cache the public test ROMs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/gba-test-roms/*.gba
+            ${{ runner.temp }}/gb-test-roms/*.zip
+          key: public-test-roms-${{ hashFiles('cores/gba/tests/external_test_roms.txt', 'cores/gbc/tests/fetch_test_roms.sh') }}
       - name: Fetch public GBA test ROMs
         run: cores/gba/tests/fetch_test_roms.sh "$RUNNER_TEMP/gba-test-roms"
       - name: Fetch public GB/GBC test ROMs
@@ -108,6 +117,13 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Cache the public test ROMs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/gba-test-roms/*.gba
+            ${{ runner.temp }}/gb-test-roms/*.zip
+          key: public-test-roms-${{ hashFiles('cores/gba/tests/external_test_roms.txt', 'cores/gbc/tests/fetch_test_roms.sh') }}
       - name: Fetch public GBA test ROMs
         run: cores/gba/tests/fetch_test_roms.sh "$RUNNER_TEMP/gba-test-roms"
       - name: Fetch public GB/GBC test ROMs
