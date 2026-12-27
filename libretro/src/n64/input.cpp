@@ -78,7 +78,7 @@ n64::ControllerState read_pad(unsigned port) {
 
 } // namespace
 
-void N64Controllers::announce() {
+void N64Controllers::announce(bool voice) {
     std::vector<retro_input_descriptor> descriptors;
     for (unsigned port = 0; port < count; ++port) {
         for (const auto& key : keys) descriptors.push_back({port, RETRO_DEVICE_JOYPAD, 0, key.id, key.name});
@@ -90,6 +90,7 @@ void N64Controllers::announce() {
         add_stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, "C-Left / C-Right", "C-Up / C-Down");
     }
     descriptors.push_back({0, RETRO_DEVICE_JOYPAD, 0, gameshark_key, "GameShark"});
+    if (voice) descriptors.push_back({0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3, "Micro : choisir un mot (avec la croix)"});
     descriptors.push_back({0, 0, 0, 0, nullptr});
     env_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, descriptors.data());
 
@@ -107,9 +108,13 @@ void N64Controllers::connect(std::size_t port, bool connected) noexcept {
     if (port < count) connected_[port] = connected;
 }
 
-void N64Controllers::read(n64::Machine& machine) const {
+void N64Controllers::read(n64::Machine& machine, bool without_pad) const {
     for (unsigned port = 0; port < count; ++port) {
-        machine.set_controller(port, connected_[port] && input_cb ? read_pad(port) : n64::ControllerState{.connected = connected_[port]});
+        auto state = connected_[port] && input_cb ? read_pad(port) : n64::ControllerState{.connected = connected_[port]};
+        if (port == 0 && without_pad) {
+            for (const auto button : {Button::up, Button::down, Button::left, Button::right}) state.release(button);
+        }
+        machine.set_controller(port, state);
     }
 }
 

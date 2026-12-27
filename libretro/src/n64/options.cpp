@@ -31,11 +31,16 @@ void declare() {
         "Le Controller Pak garde les sauvegardes de certains jeux ; le Rumble Pak fait vibrer la manette ; le Transfer Pak lit une "
         "cartouche Game Boy. Automatique : un Transfer Pak si une cartouche a été chargée pour cette manette, un Controller Pak "
         "sinon. Appliqué en jeu, comme si on changeait l'accessoire.";
-    static const std::array<OptionSpec, 6> specs{{
+    static const std::array<OptionSpec, 7> specs{{
         {accessory_keys[0], "Accessoire de la manette 1", accessory_info, "input", accessories},
         {accessory_keys[1], "Accessoire de la manette 2", accessory_info, "input", accessories},
         {accessory_keys[2], "Accessoire de la manette 3", accessory_info, "input", accessories},
         {accessory_keys[3], "Accessoire de la manette 4", accessory_info, "input", accessories},
+        {"ravenemu_n64_voice_unit", "Micro (VRU)",
+         "L'appareil de « Hey You, Pikachu! », à la place de la manette 4. Automatique : pour les jeux qui s'en servent. Sans micro, "
+         "tenir R3 et chercher un mot avec la croix : il est dit au relâchement, dès que le jeu écoute.",
+         "input",
+         {{"auto", "Automatique"}, {"enabled", "Branché"}, {"disabled", "Absent"}}},
         {"ravenemu_n64_save_type", "Puce de sauvegarde",
          "La puce de la cartouche. Automatique convient presque toujours ; à changer pour un jeu qui ne sauvegarde pas. Appliqué au "
          "chargement du jeu.",
@@ -63,6 +68,12 @@ Accessory accessory(std::size_t port, bool has_game_pak) {
     if (option_is(key, "transfer_pak")) return Accessory::transfer_pak;
     if (option_is(key, "none")) return Accessory::none;
     return has_game_pak ? Accessory::transfer_pak : Accessory::controller_pak;
+}
+
+VoiceUnit voice_unit() {
+    if (option_is("ravenemu_n64_voice_unit", "enabled")) return VoiceUnit::present;
+    if (option_is("ravenemu_n64_voice_unit", "disabled")) return VoiceUnit::absent;
+    return VoiceUnit::automatic;
 }
 
 SaveType save_type() {

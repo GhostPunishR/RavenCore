@@ -48,7 +48,7 @@ foreach(system IN ITEMS gbc gba)
 endforeach()
 # Not yet in the published archives (package.sh): the owner decides when.
 ravenemu_libretro_core(nds nds_raven_core src/nds/nds_libretro.cpp src/nds/options.cpp src/nds/screens.cpp)
-ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/game_paks.cpp src/n64/input.cpp src/n64/n64_libretro.cpp src/n64/options.cpp)
+ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/game_paks.cpp src/n64/input.cpp src/n64/n64_libretro.cpp src/n64/options.cpp src/n64/voice.cpp)
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
 # it comes, RavenGBC set to Game Boy Color hardware, a GBA game on RavenGBA.
@@ -87,8 +87,8 @@ if(BUILD_TESTING)
     target_link_libraries(libretro_smoke_nds PRIVATE ravenemu_nds_libretro)
     add_test(NAME libretro_smoke_nds COMMAND libretro_smoke_nds)
     # RavenN64, on cartridges written for the tests, the same way: alone, then
-    # with Game Boy cartridges in its Transfer Paks.
-    foreach(scenario IN ITEMS "" _transfer)
+    # with Game Boy cartridges in its Transfer Paks, then with a microphone.
+    foreach(scenario IN ITEMS "" _transfer _voice)
         set(test libretro_smoke_n64${scenario})
         add_executable(${test} tests/n64${scenario}_smoke.cpp)
         target_include_directories(${test} PRIVATE include

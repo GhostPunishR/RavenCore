@@ -8,6 +8,8 @@
 //   l'horloge de la cartouche (32 octets), qui suit celle de l'appareil.
 // - Transfer Paks : des cartouches Game Boy chargées avec le jeu, une par manette
 //   (n64/game_paks.hpp).
+// - Micro : l'appareil à commande vocale, à la place de la manette 4
+//   (n64/voice.hpp).
 // - Codes de triche : les codes GameShark (cheats/gameshark.hpp), une fois par
 //   trame ; le bouton de l'appareil est L3.
 // - RetroAchievements : la mémoire centrale (n64/achievements.hpp).
@@ -23,6 +25,7 @@
 #include "n64/game_paks.hpp"
 #include "n64/input.hpp"
 #include "n64/options.hpp"
+#include "n64/voice.hpp"
 
 #ifndef RAVENEMU_VERSION
 #error "RAVENEMU_VERSION comes from the CMake project version"
@@ -61,6 +64,7 @@ struct Game {
     std::unique_ptr<n64::Machine> machine;
     bool started = false; // la console a tourné depuis son allumage
     N64GamePaks game_paks;
+    N64Voice voice;
     n64::GameShark cheats;
     N64AchievementMemory achievement_memory;
     std::size_t state_capacity = 0;
@@ -71,9 +75,10 @@ std::unique_ptr<Game> game;
 // Le frontend peut brancher les manettes avant de charger le jeu.
 N64Controllers controllers;
 
-void plug_accessories(n64::Machine& machine, const N64GamePaks& game_paks) {
+void plug_accessories(n64::Machine& machine, Game& owner) {
     for (std::size_t port = 0; port < N64Controllers::count; ++port)
-        machine.insert_accessory(port, n64_options::accessory(port, game_paks.game(port) != nullptr));
+        machine.insert_accessory(port, n64_options::accessory(port, owner.game_paks.game(port) != nullptr));
+    owner.voice.plug(machine);
 }
 
 void set_time(n64::Machine& machine) {
@@ -84,12 +89,12 @@ void set_time(n64::Machine& machine) {
 }
 
 // Une console à l'allumage, avec les réglages pris au chargement du jeu.
-std::unique_ptr<n64::Machine> new_machine(const Game& owner) {
+std::unique_ptr<n64::Machine> new_machine(Game& owner) {
     auto machine = std::make_unique<n64::Machine>(
         owner.rom, n64::MachineOptions{.expansion_pak = owner.expansion_pak, .save_type = owner.save_type, .save = owner.save});
     set_time(*machine);
     for (std::size_t port = 0; port < N64GamePaks::count; ++port) machine->insert_game_pak(port, owner.game_paks.game(port));
-    plug_accessories(*machine, owner.game_paks);
+    plug_accessories(*machine, owner);
     return machine;
 }
 
@@ -232,7 +237,7 @@ bool load(const retro_game_info* info, std::span<const retro_game_info> game_boy
         loaded->machine = new_machine(*loaded);
         loaded->state_capacity = state_header + loaded->machine->save_state().size() + n64::Machine::state_growth;
         game = std::move(loaded);
-        controllers.announce();
+        controllers.announce(N64Voice::wanted(*game->rom));
         game->achievement_memory.declare(game->machine->rdram().bytes());
         return true;
     } catch (const std::exception& error) {
@@ -276,9 +281,10 @@ void retro_run(void) {
     try {
         if (poll_cb) poll_cb();
         auto& machine = *game->machine;
-        if (n64_options::updated()) plug_accessories(machine, game->game_paks);
+        if (n64_options::updated()) plug_accessories(machine, *game);
         game->game_paks.import_saves_once();
-        controllers.read(machine);
+        game->voice.update(machine);
+        controllers.read(machine, game->voice.choosing());
         start_console();
         machine.run_field();
         game->cheats.run(machine.rdram(), controllers.gameshark_button());
@@ -325,7 +331,7 @@ bool retro_unserialize(const void* data, std::size_t size) {
         before = std::make_unique<const n64::SaveData>(*game->save);
         machine->load_state(states->front());
         set_time(*machine);
-        plug_accessories(*machine, game->game_paks);
+        plug_accessories(*machine, *game);
         game->machine = std::move(machine);
         game->started = true;
         return true;

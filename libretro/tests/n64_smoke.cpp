@@ -214,7 +214,7 @@ void metadata_test() {
     check(std::string{system.library_name} == "RavenN64" && std::string{system.library_version} == RAVENEMU_VERSION, "nom et version");
     check(std::string{system.valid_extensions} == "z64|n64|v64" && !system.need_fullpath, "extensions");
     check(retro_api_version() == RETRO_API_VERSION, "version de l'interface");
-    check(declared_options.size() == 6, "six options");
+    check(declared_options.size() == 7, "sept options");
 }
 
 void refused_rom_test() {
