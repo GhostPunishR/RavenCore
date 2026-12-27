@@ -7,7 +7,9 @@ namespace ravenemu::n64 {
 void Cpu::branch(std::uint32_t op, bool taken) noexcept {
     // L'instruction qui suit un branchement s'exécute toujours, pris ou non.
     delay_slot_ = true;
-    if (taken) next_pc_ = current_pc_ + 4U + (immediate(op) << 2U);
+    if (!taken) return;
+    next_pc_ = current_pc_ + 4U + (immediate(op) << 2U);
+    if (next_pc_ == current_pc_) skip_waiting_loop();
 }
 
 void Cpu::branch_likely(std::uint32_t op, bool taken) noexcept {
@@ -23,6 +25,21 @@ void Cpu::branch_likely(std::uint32_t op, bool taken) noexcept {
 void Cpu::jump_to(std::uint64_t target) noexcept {
     delay_slot_ = true;
     next_pc_ = target;
+    if (target == current_pc_) skip_waiting_loop();
+}
+
+// Un branchement sur lui-même suivi d'un NOP : le jeu n'a plus rien à faire et
+// attend une interruption. Rien ne change d'un tour à l'autre que le temps, et
+// seule une date de l'ordonnanceur peut l'en sortir : autant y aller d'un coup,
+// par tours entiers, pour y arriver au même endroit de la boucle.
+void Cpu::skip_waiting_loop() noexcept {
+    constexpr Cycles turn = 2U * SystemControl::instruction_cycles;
+    // Dans la même page que le branchement, le NOP se lit comme lui sans échec.
+    const bool same_page = (pc_ & 0xFFFU) != 0 && (pc_ & 3U) == 0;
+    std::uint32_t physical = 0;
+    if (scheduler_.now >= scheduler_.next() || !same_page || !translate(pc_, Access::fetch, physical)) return;
+    if (physical >= rdram_.size() || rdram_.read<std::uint32_t>(physical) != 0) return;
+    scheduler_.now += (scheduler_.next() - scheduler_.now) / turn * turn;
 }
 
 void Cpu::execute(std::uint32_t op) noexcept {

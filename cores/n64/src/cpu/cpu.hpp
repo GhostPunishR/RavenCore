@@ -92,6 +92,7 @@ private:
     void branch(std::uint32_t op, bool taken) noexcept;
     void branch_likely(std::uint32_t op, bool taken) noexcept;
     void jump_to(std::uint64_t target) noexcept;
+    void skip_waiting_loop() noexcept;
 
     // integer_unit.cpp
     void add_checked(unsigned target, std::uint64_t a, std::uint64_t b) noexcept;
