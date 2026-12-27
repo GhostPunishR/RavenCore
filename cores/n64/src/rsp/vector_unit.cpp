@@ -3,36 +3,6 @@
 namespace ravenemu::n64 {
 namespace {
 
-using Operations = std::array<VectorOperation, 64>;
-
-Operations make_operations() noexcept {
-    Operations operations{};
-    for (unsigned function = 0; function < operations.size(); ++function) {
-        const unsigned family = function >> 3U;
-        operations[function] = family < 2    ? find_product(function)
-                               : family == 4 ? find_selection(function)
-                               : family == 6 ? find_division(function)
-                                             : find_arithmetic(function);
-    }
-    return operations;
-}
-
-const Operations operations = make_operations();
-
-LaneVector apply_element(const Lanes& source, unsigned element) noexcept {
-    if (element >= 8) return LaneVector(source[element & 7U]);
-    const LaneVector whole(source);
-    switch (element) {
-    case 2: return whole.repeat<2>();
-    case 3: return whole.repeat<3>();
-    case 4: return whole.repeat<4>();
-    case 5: return whole.repeat<5>();
-    case 6: return whole.repeat<6>();
-    case 7: return whole.repeat<7>();
-    default: return whole;
-    }
-}
-
 // Les drapeaux d'un registre : un bit par voie, sur un octet.
 std::uint32_t pack(LaneVector flags) noexcept {
     const Lanes lanes = flags.lanes();
@@ -52,11 +22,14 @@ constexpr std::uint32_t sign_extend(std::uint32_t half) noexcept {
 
 } // namespace
 
-void VectorUnit::execute(std::uint32_t code) noexcept {
-    const VectorCode fields{code};
-    const LaneVector s(state_.registers[fields.s()].lanes);
-    const LaneVector t = apply_element(state_.registers[fields.t()].lanes, fields.element());
-    state_.registers[fields.d()].lanes = operations[fields.function()](state_, s, t, fields).lanes();
+VectorHandler find_handler(VectorCode code) noexcept {
+    const unsigned function = code.function();
+    const unsigned family = function >> 3U;
+    const auto& by_element = family < 2    ? find_product(function)
+                             : family == 4 ? find_selection(function)
+                             : family == 6 ? find_division(function)
+                                           : find_arithmetic(function);
+    return by_element[code.element()];
 }
 
 std::uint32_t VectorUnit::read_element(unsigned index, unsigned byte) const noexcept {

@@ -110,15 +110,15 @@ LaneVector move_lane(VectorState& state, LaneVector, LaneVector t, VectorCode co
 
 } // namespace
 
-VectorOperation find_division(unsigned function) noexcept {
+const VectorHandlers& find_division(unsigned function) noexcept {
     switch (function & 7U) {
-    case 0: return divide<false, false>; // VRCP
-    case 1: return divide<false, true>;  // VRCPL
-    case 3: return move_lane;            // VMOV
-    case 4: return divide<true, false>;  // VRSQ
-    case 5: return divide<true, true>;   // VRSQL
-    case 7: return leave_unchanged;      // VNOP
-    default: return exchange_high_half;  // VRCPH, VRSQH
+    case 0: return handlers<divide<false, false>>; // VRCP
+    case 1: return handlers<divide<false, true>>;  // VRCPL
+    case 3: return handlers<move_lane>;            // VMOV
+    case 4: return handlers<divide<true, false>>;  // VRSQ
+    case 5: return handlers<divide<true, true>>;   // VRSQL
+    case 7: return handlers<leave_unchanged>;      // VNOP
+    default: return handlers<exchange_high_half>;  // VRCPH, VRSQH
     }
 }
 

@@ -60,7 +60,7 @@ void Machine::boot() noexcept {
 }
 
 void Machine::boot_from(const Rom& image, bool in_drive) noexcept {
-    std::copy_n(image.bytes().begin(), Rom::boot_size, signal_.memory().begin());
+    signal_.place_boot_program(image.bytes().first(Rom::boot_size));
     const auto chip = boot_chip(image);
 
     cpu_.set_reg(11, signal_memory + 0x40U);

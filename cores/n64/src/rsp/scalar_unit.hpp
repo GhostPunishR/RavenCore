@@ -1,11 +1,13 @@
 #pragma once
 
 #include "ppu/display_processor.hpp"
+#include "rsp/program_step.hpp"
 #include "rsp/signal_processor.hpp"
 #include "rsp/vector_unit.hpp"
 
 #include <array>
 #include <cstdint>
+#include <utility>
 
 // Unité scalaire du RSP : un MIPS de 32 bits sans multiplication, sans
 // exception et sans mémoire virtuelle. Il lit son programme dans l'IMEM, ses
@@ -30,13 +32,22 @@ public:
     void serialize(Archive& archive) { archive(vectors_, registers_); }
 
 private:
-    void execute(std::uint32_t code) noexcept;
-    void execute_special(std::uint32_t code) noexcept;
+    // Redécode ce qui a été écrit dans l'IMEM.
+    void decode_changes() noexcept;
+    [[nodiscard]] static ProgramStep decode(std::uint32_t code) noexcept;
+
+    // Une fonction par code : `opcode`, ou `function` pour les instructions
+    // SPECIAL, est connu à la compilation, et il ne reste que son cas.
+    template <unsigned opcode>
+    [[nodiscard]] std::uint32_t execute(std::uint32_t code, std::uint32_t following) noexcept;
+    template <unsigned function>
+    [[nodiscard]] std::uint32_t execute_special(std::uint32_t code, std::uint32_t following) noexcept;
+    template <unsigned... opcode>
+    [[nodiscard]] static constexpr std::array<ScalarHandler, 64> make_handlers(std::integer_sequence<unsigned, opcode...>) noexcept;
+    template <unsigned... function>
+    [[nodiscard]] static constexpr std::array<ScalarHandler, 64> make_special_handlers(std::integer_sequence<unsigned, function...>) noexcept;
     void execute_system(std::uint32_t code) noexcept;
     void execute_vector_move(std::uint32_t code) noexcept;
-    void branch(bool taken, std::uint32_t code) noexcept;
-    void jump(std::uint32_t address) noexcept;
-    [[nodiscard]] std::uint32_t link() const noexcept;
     template <class T>
     [[nodiscard]] T load(std::uint32_t address) const noexcept;
     template <class T>
@@ -46,6 +57,7 @@ private:
     DisplayProcessor& display_;
     VectorUnit vectors_;
     std::array<std::uint32_t, 32> registers_{};
+    std::array<ProgramStep, SignalProcessor::bank_size / 4U> program_{}; // l'IMEM décodée
 };
 
 } // namespace ravenemu::n64

@@ -17,6 +17,16 @@ std::uint32_t SignalProcessor::read_memory(std::uint32_t address) const noexcept
 
 void SignalProcessor::write_memory(std::uint32_t address, std::uint32_t value) noexcept {
     store_big_endian(memory_.data() + (address & 0x1FFCU), value);
+    if ((address & bank_size) != 0) mark_program(address & 0xFFCU, 4);
+}
+
+void SignalProcessor::mark_program(std::uint32_t offset, std::uint32_t bytes) noexcept {
+    change_.first = std::min(change_.first, offset / 4U);
+    change_.end = std::max(change_.end, (offset + bytes) / 4U);
+}
+
+void SignalProcessor::place_boot_program(std::span<const std::uint8_t> bytes) noexcept {
+    std::ranges::copy(bytes.first(std::min(bytes.size(), bank_size)), memory_.begin());
 }
 
 std::uint32_t SignalProcessor::read(std::uint32_t address) noexcept {
@@ -104,6 +114,7 @@ void SignalProcessor::run_dma(std::uint32_t length, bool to_rdram) noexcept {
             const std::span<std::uint8_t> cell{memory_.data() + (bank | offset), 8};
             if (to_rdram) rdram_.copy_in(rdram_address, cell);
             else rdram_.copy_out(rdram_address, cell);
+            if (!to_rdram && bank != 0) mark_program(offset, 8);
             offset = (offset + 8U) & 0xFF8U;
             rdram_address = (rdram_address + 8U) & 0x00FFFFF8U;
         }
