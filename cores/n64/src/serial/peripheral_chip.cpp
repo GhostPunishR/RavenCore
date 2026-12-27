@@ -38,6 +38,7 @@ void PeripheralChip::before_read() noexcept {
             continue;
         }
         if (sent == skip_channel || sent == reset_channel) {
+            if (sent == reset_channel && channel < port_count) ports_[channel].reset();
             ++position;
             ++channel;
             continue;

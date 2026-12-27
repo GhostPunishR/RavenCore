@@ -1,13 +1,11 @@
 #include "serial/controller_port.hpp"
 
+#include "serial/joybus_checksum.hpp"
+
 #include <algorithm>
 
 namespace ravenemu::n64 {
 namespace {
-
-// Les adresses vont par blocs de 32 octets : leurs cinq bits bas sont libres, et
-// portent une somme de contrôle des onze autres.
-constexpr std::uint32_t block_mask = 0xFFE0;
 
 constexpr std::uint8_t accessory_present = 0x01;
 constexpr std::uint8_t accessory_absent = 0x02;
@@ -19,26 +17,6 @@ constexpr std::uint32_t rumble_identity = 0x8000;
 constexpr std::uint32_t rumble_motor = 0xC000;
 constexpr std::uint8_t rumble_mark = 0x80;
 
-// Reste de la division par x^5 + x^4 + x^2 + 1.
-constexpr std::uint32_t address_checksum(std::uint32_t address) noexcept {
-    std::uint32_t remainder = 0;
-    for (unsigned bit = 16; bit-- > 5;) {
-        const bool divide = ((remainder >> 4U) & 1U) != ((address >> bit) & 1U);
-        remainder = ((remainder << 1U) & 0x1FU) ^ (divide ? 0x15U : 0U);
-    }
-    return remainder;
-}
-
-// Le même calcul sur 32 octets, avec x^8 + x^7 + x^2 + 1.
-std::uint8_t data_checksum(std::span<const std::uint8_t> data) noexcept {
-    std::uint32_t remainder = 0;
-    for (const auto byte : data) {
-        remainder ^= byte;
-        for (int bit = 0; bit < 8; ++bit) remainder = ((remainder << 1U) & 0xFFU) ^ ((remainder & 0x80U) != 0 ? 0x85U : 0U);
-    }
-    return static_cast<std::uint8_t>(remainder);
-}
-
 } // namespace
 
 void ControllerPort::insert(Accessory accessory) noexcept {
@@ -49,7 +27,16 @@ void ControllerPort::insert(Accessory accessory) noexcept {
     transfer_pak_.unplug();
 }
 
+void ControllerPort::plug_voice_unit(VoiceRegion region) {
+    if (!voice_unit_) voice_unit_.emplace(region);
+}
+
+void ControllerPort::reset() noexcept {
+    if (voice_unit_) voice_unit_->reset();
+}
+
 JoybusReply ControllerPort::answer(std::span<const std::uint8_t> sent) noexcept {
+    if (voice_unit_) return voice_unit_->answer(sent);
     if (!controller_.connected) return {};
     switch (static_cast<JoybusCommand>(sent[0])) {
     case JoybusCommand::identify:
@@ -74,8 +61,8 @@ JoybusReply ControllerPort::identity() noexcept {
 
 bool ControllerPort::take_address(std::span<const std::uint8_t> sent, std::uint32_t& address) noexcept {
     const std::uint32_t word = (static_cast<std::uint32_t>(sent[0]) << 8U) | sent[1];
-    address = word & block_mask;
-    address_refused_ = address_checksum(address) != (word & ~block_mask);
+    address = word & joybus_block_mask;
+    address_refused_ = joybus_address_checksum(address) != (word & ~joybus_block_mask);
     return !address_refused_;
 }
 
@@ -92,7 +79,7 @@ JoybusReply ControllerPort::read_accessory(std::span<const std::uint8_t> sent) n
     if (answers && accessory_ == Accessory::controller_pak) std::ranges::copy(pak_.subspan(address % pak_.size(), block_size), data.begin());
     if (answers && accessory_ == Accessory::rumble_pak && address >= rumble_identity && address < rumble_motor) std::ranges::fill(data, rumble_mark);
     if (answers && accessory_ == Accessory::transfer_pak) transfer_pak_.read(address, data);
-    const auto checksum = data_checksum(data);
+    const auto checksum = joybus_data_checksum(data);
     reply.bytes[block_size] = answers ? checksum : static_cast<std::uint8_t>(~checksum);
     return reply;
 }
@@ -105,7 +92,7 @@ JoybusReply ControllerPort::write_accessory(std::span<const std::uint8_t> sent) 
     if (answers && accessory_ == Accessory::controller_pak) std::ranges::copy(data, pak_.subspan(address % pak_.size(), block_size).begin());
     if (answers && accessory_ == Accessory::rumble_pak && address >= rumble_motor) motor_ = (data.back() & 1U) != 0;
     if (answers && accessory_ == Accessory::transfer_pak) transfer_pak_.write(address, data);
-    const auto checksum = data_checksum(data);
+    const auto checksum = joybus_data_checksum(data);
     return {answers ? checksum : static_cast<std::uint8_t>(~checksum)};
 }
 

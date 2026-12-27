@@ -65,6 +65,11 @@ public:
     void insert_accessory(std::size_t port, Accessory accessory) { peripheral_chip_.port(port).insert(accessory); }
     // La cartouche Game Boy du Transfer Pak de cette manette, partagée avec l'hôte.
     void insert_game_pak(std::size_t port, std::shared_ptr<gbc::GamePak> game) { peripheral_chip_.port(port).insert_game(std::move(game)); }
+    // Le micro, à la place d'une manette. Il faut lui donner du son à chaque trame ;
+    // nul s'il n'est pas branché sur cette prise.
+    void plug_voice_unit(std::size_t port, VoiceRegion region) { peripheral_chip_.port(port).plug_voice_unit(region); }
+    void unplug_voice_unit(std::size_t port) { peripheral_chip_.port(port).unplug_voice_unit(); }
+    [[nodiscard]] VoiceUnit* voice_unit(std::size_t port) { return peripheral_chip_.port(port).voice_unit(); }
     // Le Rumble Pak de cette manette fait tourner son moteur.
     [[nodiscard]] bool rumbling(std::size_t port) const { return peripheral_chip_.port(port).rumbling(); }
 
@@ -74,9 +79,9 @@ public:
     // console. La machine est alors à moitié restaurée : ne plus s'en servir.
     void load_state(std::span<const std::uint8_t> bytes);
     // Ce qu'un état peut compter d'octets de plus que celui d'une machine neuve :
-    // un tampon de son et une image entrelacée.
-    static constexpr std::size_t state_growth =
-        AudioOutput::maximum_frames * sizeof(AudioOutput::Frame) + VideoFrame::maximum_width * VideoFrame::maximum_height * 4U + 64U;
+    // un tampon de son, une image entrelacée et quatre micros.
+    static constexpr std::size_t state_growth = AudioOutput::maximum_frames * sizeof(AudioOutput::Frame)
+        + VideoFrame::maximum_width * VideoFrame::maximum_height * 4U + PeripheralChip::port_count * VoiceUnit::largest_state + 64U;
 
     [[nodiscard]] const std::shared_ptr<const Rom>& rom() const noexcept { return rom_; }
     [[nodiscard]] SaveData& save_data() noexcept { return *save_; }

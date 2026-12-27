@@ -26,7 +26,7 @@ enum class JoybusCommand : std::uint8_t {
 // La réponse d'un appareil. Vide : il n'y en a pas, ou il ne connaît pas la
 // commande.
 struct JoybusReply {
-    std::array<std::uint8_t, 33> bytes{};
+    std::array<std::uint8_t, 37> bytes{}; // le micro envoie la plus longue
     std::size_t length = 0;
 
     JoybusReply() = default;

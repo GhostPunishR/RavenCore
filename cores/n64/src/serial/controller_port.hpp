@@ -4,15 +4,17 @@
 #include "input/controller.hpp"
 #include "serial/joybus.hpp"
 #include "serial/transfer_pak.hpp"
+#include "serial/voice_unit.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 
-// Une prise de manette, avec ce qu'on y a branché : la manette, et l'accessoire
-// dans la manette.
+// Une prise de manette, avec ce qu'on y a branché : la manette et l'accessoire
+// dans la manette, ou le micro.
 namespace ravenemu::n64 {
 
 enum class Accessory : std::uint8_t { none, controller_pak, rumble_pak, transfer_pak };
@@ -27,6 +29,13 @@ public:
     void insert_game(std::shared_ptr<gbc::GamePak> game) noexcept { transfer_pak_.insert(std::move(game)); }
     [[nodiscard]] bool rumbling() const noexcept { return motor_; }
 
+    // Le micro prend la place de la manette, qui revient quand on le débranche.
+    void plug_voice_unit(VoiceRegion region);
+    void unplug_voice_unit() noexcept { voice_unit_.reset(); }
+    [[nodiscard]] VoiceUnit* voice_unit() noexcept { return voice_unit_ ? &*voice_unit_ : nullptr; }
+
+    void reset() noexcept;
+
     [[nodiscard]] JoybusReply answer(std::span<const std::uint8_t> sent) noexcept;
 
     template <class Archive>
@@ -34,6 +43,13 @@ public:
         archive(controller_.connected, controller_.buttons, controller_.stick_x, controller_.stick_y);
         archive(accessory_, changed_, address_refused_, motor_, transfer_pak_);
         archive.require(accessory_ <= Accessory::transfer_pak);
+        bool voice = voice_unit_.has_value();
+        archive(voice);
+        if constexpr (Archive::loading) {
+            voice_unit_.reset();
+            if (voice) voice_unit_.emplace();
+        }
+        if (voice) archive(*voice_unit_);
     }
 
 private:
@@ -52,6 +68,7 @@ private:
     bool address_refused_ = false; // la dernière adresse reçue était fausse
     bool motor_ = false;
     TransferPak transfer_pak_;
+    std::optional<VoiceUnit> voice_unit_;
 };
 
 } // namespace ravenemu::n64

@@ -51,6 +51,15 @@ add_library(n64_raven_core STATIC
     src/serial/peripheral_chip.cpp
     src/serial/serial_interface.cpp
     src/serial/transfer_pak.cpp
+    src/serial/voice_unit.cpp
+    src/voice/heard_speech.cpp
+    src/voice/kana.cpp
+    src/voice/phone.cpp
+    src/voice/sound_codes.cpp
+    src/voice/speech_analyzer.cpp
+    src/voice/speech_recorder.cpp
+    src/voice/spelling.cpp
+    src/voice/word_matcher.cpp
 )
 target_include_directories(n64_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 # Le Transfer Pak lit de vraies cartouches Game Boy : celles du cœur GB/GBC.
@@ -66,7 +75,7 @@ if(BUILD_TESTING)
     # Un exécutable par composant, sur des programmes écrits dans les tests :
     # processeur, TLB, flottants, mémoire et interfaces, console assemblée, RSP,
     # RDP, sauvegardes, accessoires des manettes, son, états instantanés.
-    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture save accessory audio state cheat clock transfer_pak)
+    foreach(component cpu tlb float memory machine signal vector vector_memory display raster texture save accessory audio state cheat clock transfer_pak voice voice_unit)
         add_executable(n64_raven_${component}_tests tests/n64_${component}_test.cpp)
         target_include_directories(n64_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n64_raven_${component}_tests PRIVATE n64_raven_core)
