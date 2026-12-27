@@ -41,12 +41,12 @@ namespace {
 
 } // namespace
 
-std::uint32_t Rasterizer::draw(const Primitive& primitive) noexcept {
+void Rasterizer::draw(const Primitive& primitive) noexcept {
     if (!configured_) configure();
     switch (state_.modes.cycle_type) {
-    case CycleType::fill: return fill(primitive);
-    case CycleType::copy: return copy(primitive);
-    default: return shade(primitive);
+    case CycleType::fill: fill(primitive); break;
+    case CycleType::copy: copy(primitive); break;
+    default: shade(primitive); break;
     }
 }
 
@@ -61,44 +61,35 @@ void Rasterizer::configure() noexcept {
 }
 
 // Remplissage : la couleur de 32 bits se répète le long de la mémoire.
-std::uint32_t Rasterizer::fill(const Primitive& primitive) noexcept {
+void Rasterizer::fill(const Primitive& primitive) noexcept {
     EdgeWalker walker(primitive, state_.scissor, true);
     EdgeRow row;
-    std::uint32_t points = 0;
     while (walker.next(row)) {
-        points += row_points(row);
         const std::uint32_t line = static_cast<std::uint32_t>(row.y) * state_.color_image.width;
         image_.fill_row(line + static_cast<std::uint32_t>(row.first), row_points(row), state_.fill_color);
     }
-    return points;
 }
 
-std::uint32_t Rasterizer::copy(const Primitive& primitive) noexcept {
+void Rasterizer::copy(const Primitive& primitive) noexcept {
     EdgeWalker walker(primitive, state_.scissor, true);
     EdgeRow row;
-    std::uint32_t points = 0;
     while (walker.next(row)) {
-        points += row_points(row);
         copy_row(primitive, row);
     }
-    return points;
 }
 
-std::uint32_t Rasterizer::shade(const Primitive& primitive) noexcept {
+void Rasterizer::shade(const Primitive& primitive) noexcept {
     texture_unit_.begin(combiner_.texture_needs(), primitive.tile, primitive.highest_level,
                         {{primitive.texture[0].across, primitive.texture[1].across, primitive.texture[2].across},
                          {primitive.texture[0].down, primitive.texture[1].down, primitive.texture[2].down}});
     depth_.begin(primitive.depth.across, primitive.depth.down);
     EdgeWalker walker(primitive, state_.scissor, false);
     EdgeRow row;
-    std::uint32_t points = 0;
     while (walker.next(row)) {
-        points += row_points(row);
         trim(row);
         emit(primitive, row);
     }
     flush();
-    return points;
 }
 
 void Rasterizer::trim(EdgeRow& row) const noexcept {

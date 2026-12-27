@@ -5,6 +5,7 @@
 #include "memory/rdram.hpp"
 #include "ppu/command_queue.hpp"
 #include "ppu/raster/command_processor.hpp"
+#include "ppu/raster/drawing_forecast.hpp"
 
 #include <array>
 #include <cstddef>
@@ -38,6 +39,7 @@ public:
     void serialize(Archive& archive) {
         archive(commands_, start_, end_, current_, waiting_end_, status_, span_, queue_, busy_until_, syncing_);
         archive.require(((start_ | end_ | current_ | waiting_end_) & ~address_mask) == 0 && busy_until_ <= Scheduler::latest);
+        if constexpr (Archive::loading) forecast_.restart(commands_.state());
     }
 
 private:
@@ -69,6 +71,7 @@ private:
     MipsInterface& mips_;
     Scheduler& scheduler_;
     CommandProcessor commands_;
+    DrawingForecast forecast_;
 
     std::uint32_t start_ = 0;
     std::uint32_t end_ = 0;

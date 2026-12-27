@@ -34,9 +34,11 @@ add_library(n64_raven_core STATIC
     src/ppu/raster/blender.cpp
     src/ppu/raster/color_combiner.cpp
     src/ppu/raster/color_image.cpp
+    src/ppu/raster/command_decoder.cpp
     src/ppu/raster/command_processor.cpp
     src/ppu/raster/copy_painter.cpp
     src/ppu/raster/depth_unit.cpp
+    src/ppu/raster/drawing_forecast.cpp
     src/ppu/raster/edge_walker.cpp
     src/ppu/raster/rasterizer.cpp
     src/ppu/raster/texel_reader.cpp

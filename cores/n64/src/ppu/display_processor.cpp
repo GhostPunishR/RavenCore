@@ -9,7 +9,7 @@ namespace {
 // Ce que le RDP exécute d'avance avant de rendre la main, pour que CURRENT et
 // l'interruption de fin arrivent à peu près quand la console les donnerait.
 constexpr Cycles slice = rcp_cycles(20'000);
-static_assert(CommandQueue::capacity >= CommandProcessor::longest, "une commande tient entière dans la file");
+static_assert(CommandQueue::capacity >= longest_command, "une commande tient entière dans la file");
 
 } // namespace
 
@@ -91,12 +91,13 @@ void DisplayProcessor::run() noexcept {
     while (busy_until_ < scheduler_.now + slice && !syncing_) {
         // Une commande peut arriver en plusieurs fois.
         if (queue_.size() == 0) return;
-        const std::size_t length = CommandProcessor::length(queue_.front(1)[0]);
+        const std::size_t length = command_length(queue_.front(1)[0]);
         if (queue_.size() < length) return;
         const auto command = queue_.front(length);
         status_ |= pipe_busy | clock_running;
-        syncing_ = CommandProcessor::is_full_sync(command[0]);
-        busy_until_ += rcp_cycles(commands_.execute(command));
+        syncing_ = is_full_sync(command[0]);
+        busy_until_ += rcp_cycles(forecast_.follow(command));
+        commands_.execute(command);
         queue_.pop(length);
         read_ahead();
     }

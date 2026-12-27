@@ -2,6 +2,7 @@
 
 #include "memory/rdram.hpp"
 #include "ppu/raster/command_processor.hpp"
+#include "ppu/raster/drawing_forecast.hpp"
 
 #include <array>
 #include <cstddef>
@@ -162,6 +163,7 @@ struct Canvas {
 
     Rdram ram{Rdram::standard_size};
     CommandProcessor processor{ram};
+    DrawingForecast forecast;
 
     explicit Canvas(TexelSize size = TexelSize::bits32, TexelFormat format = TexelFormat::rgba) {
         run({rdp::color_image(format, size, width, image), rdp::depth_image(depth), rdp::scissor(0, 0, width * 4, height * 4)});
@@ -171,8 +173,10 @@ struct Canvas {
     std::uint32_t run(std::span<const rdp::Word> words) {
         std::uint32_t time = 0;
         for (std::size_t at = 0; at < words.size();) {
-            const std::size_t length = CommandProcessor::length(words[at]);
-            time += processor.execute(words.subspan(at, length));
+            const std::size_t length = command_length(words[at]);
+            const auto command = words.subspan(at, length);
+            time += forecast.follow(command);
+            processor.execute(command);
             at += length;
         }
         return time;

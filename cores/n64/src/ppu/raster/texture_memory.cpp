@@ -33,7 +33,32 @@ namespace {
     return word;
 }
 
+// Points d'une ligne de LOAD_TILE ou de LOAD_TLUT, et de LOAD_BLOCK.
+[[nodiscard]] std::uint32_t row_texels(const TextureLoad& load) noexcept { return ((load.s_high >> 2U) - (load.s_low >> 2U) + 1U) & 0x3FFU; }
+[[nodiscard]] std::uint32_t block_texels(const TextureLoad& load) noexcept { return ((load.s_high - load.s_low) & 0xFFFU) + 1U; }
+[[nodiscard]] std::uint32_t words_of(const ImageDescriptor& image, std::uint32_t texels) noexcept { return (texel_bytes(image.size, texels) + 7U) / 8U; }
+// Octets entre deux couleurs d'une palette.
+[[nodiscard]] std::uint32_t palette_step(const ImageDescriptor& image) noexcept { return image.size == TexelSize::bits16 ? 2U : 8U; }
+[[nodiscard]] std::uint32_t palette_entries(const ImageDescriptor& image, const TextureLoad& load) noexcept {
+    const std::uint32_t step = palette_step(image);
+    return (texel_bytes(image.size, row_texels(load)) + step - 1U) / step;
+}
+
 } // namespace
+
+TextureSource texture_source(const ImageDescriptor& image, LoadKind kind, const TextureLoad& load) noexcept {
+    const std::uint32_t top = load.t_low >> 2U;
+    const std::uint32_t bottom = load.t_high >> 2U;
+    switch (kind) {
+    case LoadKind::tile: {
+        if (bottom < top) return {};
+        const std::uint32_t start = source_address(image, load.s_low >> 2U, top);
+        return {start, source_address(image, load.s_low >> 2U, bottom) - start + words_of(image, row_texels(load)) * 8U};
+    }
+    case LoadKind::block: return {source_address(image, load.s_low, load.t_low), words_of(image, block_texels(load)) * 8U};
+    default: return {source_address(image, load.s_low >> 2U, top) & ~1U, palette_entries(image, load) * palette_step(image)};
+    }
+}
 
 void TextureMemory::store(const Word& word, std::uint32_t target, bool odd_line, const Tile& tile) noexcept {
     const std::uint32_t swap = odd_line ? 4U : 0U;
@@ -54,8 +79,7 @@ void TextureMemory::store(const Word& word, std::uint32_t target, bool odd_line,
 
 void TextureMemory::load_tile(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
     const std::uint32_t first = load.s_low >> 2U;
-    const std::uint32_t count = ((load.s_high >> 2U) - first + 1U) & 0x3FFU;
-    const std::uint32_t words = (texel_bytes(image.size, count) + 7U) / 8U;
+    const std::uint32_t words = words_of(image, row_texels(load));
     const std::uint32_t top = load.t_low >> 2U;
     const std::uint32_t bottom = load.t_high >> 2U;
     for (std::uint32_t t = top; t <= bottom; ++t) {
@@ -69,8 +93,7 @@ void TextureMemory::load_tile(const Rdram& ram, const ImageDescriptor& image, co
 }
 
 void TextureMemory::load_block(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
-    const std::uint32_t count = ((load.s_high - load.s_low) & 0xFFFU) + 1U;
-    const std::uint32_t words = (texel_bytes(image.size, count) + 7U) / 8U;
+    const std::uint32_t words = words_of(image, block_texels(load));
     const std::uint32_t source = source_address(image, load.s_low, load.t_low);
     std::uint32_t line = 0; // en 1.11
     for (std::uint32_t word = 0; word < words; ++word) {
@@ -83,11 +106,9 @@ void TextureMemory::load_block(const Rdram& ram, const ImageDescriptor& image, c
 // Une couleur remplit un mot de 64 bits. Une image à 16 bits en donne une par
 // point ; les autres, une par mot de 64 bits, la première de chacun.
 void TextureMemory::load_palette(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept {
-    const std::uint32_t first = load.s_low >> 2U;
-    const std::uint32_t count = ((load.s_high >> 2U) - first + 1U) & 0x3FFU;
-    const std::uint32_t source = source_address(image, first, load.t_low >> 2U);
-    const std::uint32_t step = image.size == TexelSize::bits16 ? 2U : 8U;
-    const std::uint32_t entries = (texel_bytes(image.size, count) + step - 1U) / step;
+    const std::uint32_t source = source_address(image, load.s_low >> 2U, load.t_low >> 2U);
+    const std::uint32_t step = palette_step(image);
+    const std::uint32_t entries = palette_entries(image, load);
     for (std::uint32_t entry = 0; entry < entries; ++entry) {
         const auto color = ram.read<std::uint16_t>((source + entry * step) & 0x00FFFFFEU);
         Word word;

@@ -25,6 +25,16 @@ struct TextureLoad {
     std::uint16_t t_high = 0; // pour LOAD_BLOCK, l'avance de ligne par mot de 64 bits, en 1.11
 };
 
+enum class LoadKind : std::uint8_t { palette, block, tile };
+
+// Ce qu'un chargement lit de l'image : `bytes` à la suite, lignes sautées
+// comprises.
+struct TextureSource {
+    std::uint32_t address = 0;
+    std::uint32_t bytes = 0;
+};
+[[nodiscard]] TextureSource texture_source(const ImageDescriptor& image, LoadKind kind, const TextureLoad& load) noexcept;
+
 class TextureMemory {
 public:
     static constexpr std::uint32_t size = 4096;

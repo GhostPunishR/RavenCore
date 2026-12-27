@@ -23,8 +23,7 @@ public:
     // Un réglage a changé : à refaire avant le prochain tracé.
     void state_changed() noexcept { configured_ = false; }
 
-    // Rend le nombre de points parcourus.
-    std::uint32_t draw(const Primitive& primitive) noexcept;
+    void draw(const Primitive& primitive) noexcept;
 
     // Entre deux figures, il ne reste que le bruit et la dernière couleur.
     template <class Archive>
@@ -35,10 +34,10 @@ public:
 
 private:
     void configure() noexcept;
-    std::uint32_t fill(const Primitive& primitive) noexcept;
-    std::uint32_t copy(const Primitive& primitive) noexcept;
+    void fill(const Primitive& primitive) noexcept;
+    void copy(const Primitive& primitive) noexcept;
     void copy_row(const Primitive& primitive, const EdgeRow& row) noexcept;
-    std::uint32_t shade(const Primitive& primitive) noexcept;
+    void shade(const Primitive& primitive) noexcept;
 
     // Coupe les bouts d'une ligne qui ne seraient jamais écrits.
     void trim(EdgeRow& row) const noexcept;
