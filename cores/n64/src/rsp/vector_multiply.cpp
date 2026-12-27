@@ -137,24 +137,24 @@ LaneVector round_accumulator(VectorState& state, LaneVector, LaneVector t, Vecto
 
 } // namespace
 
-VectorOperation find_product(unsigned function) noexcept {
+const VectorHandlers& find_product(unsigned function) noexcept {
     switch (function) {
-    case 0x00: return multiply<rounded_fraction, Result::bounded_middle, false>;  // VMULF
-    case 0x01: return multiply<rounded_fraction, Result::positive_middle, false>; // VMULU
-    case 0x02: return round_accumulator<false>;                                   // VRNDP
-    case 0x03: return multiply_macroblock;                                        // VMULQ
-    case 0x04: return multiply<low, Result::low, false>;                          // VMUDL
-    case 0x05: return multiply<middle, Result::bounded_middle, false>;            // VMUDM
-    case 0x06: return multiply<normal, Result::low, false>;                       // VMUDN
-    case 0x07: return multiply<high, Result::bounded_middle, false>;              // VMUDH
-    case 0x08: return multiply<fraction, Result::bounded_middle, true>;           // VMACF
-    case 0x09: return multiply<fraction, Result::positive_middle, true>;          // VMACU
-    case 0x0A: return round_accumulator<true>;                                    // VRNDN
-    case 0x0B: return round_macroblock;                                           // VMACQ
-    case 0x0C: return multiply<low, Result::bounded_low, true>;                   // VMADL
-    case 0x0D: return multiply<middle, Result::bounded_middle, true>;             // VMADM
-    case 0x0E: return multiply<normal, Result::bounded_low, true>;                // VMADN
-    default: return multiply<high, Result::bounded_middle, true>;                 // VMADH
+    case 0x00: return handlers<multiply<rounded_fraction, Result::bounded_middle, false>>;  // VMULF
+    case 0x01: return handlers<multiply<rounded_fraction, Result::positive_middle, false>>; // VMULU
+    case 0x02: return handlers<round_accumulator<false>>;                                   // VRNDP
+    case 0x03: return handlers<multiply_macroblock>;                                        // VMULQ
+    case 0x04: return handlers<multiply<low, Result::low, false>>;                          // VMUDL
+    case 0x05: return handlers<multiply<middle, Result::bounded_middle, false>>;            // VMUDM
+    case 0x06: return handlers<multiply<normal, Result::low, false>>;                       // VMUDN
+    case 0x07: return handlers<multiply<high, Result::bounded_middle, false>>;              // VMUDH
+    case 0x08: return handlers<multiply<fraction, Result::bounded_middle, true>>;           // VMACF
+    case 0x09: return handlers<multiply<fraction, Result::positive_middle, true>>;          // VMACU
+    case 0x0A: return handlers<round_accumulator<true>>;                                    // VRNDN
+    case 0x0B: return handlers<round_macroblock>;                                           // VMACQ
+    case 0x0C: return handlers<multiply<low, Result::bounded_low, true>>;                   // VMADL
+    case 0x0D: return handlers<multiply<middle, Result::bounded_middle, true>>;             // VMADM
+    case 0x0E: return handlers<multiply<normal, Result::bounded_low, true>>;                // VMADN
+    default: return handlers<multiply<high, Result::bounded_middle, true>>;                 // VMADH
     }
 }
 

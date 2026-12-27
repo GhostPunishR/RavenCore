@@ -30,11 +30,15 @@ struct EdgeRow {
 // sous-ligne, le coin haut gauche en premier.
 [[nodiscard]] std::uint8_t covered_samples(const EdgeRow& row, std::int32_t x) noexcept;
 
+// Les lignes à tracer : toutes, ou une sur deux quand deux fils se les partagent.
+// Dans une image entrelacée, une sur deux de celles de la trame en cours.
+enum class Rows : std::uint8_t { all, even, odd, none };
+
 class EdgeWalker {
 public:
     // `whole_points` : les modes de copie et de remplissage ne connaissent que
     // des points entiers, bord droit compris.
-    EdgeWalker(const Primitive& primitive, const Scissor& scissor, bool whole_points) noexcept;
+    EdgeWalker(const Primitive& primitive, const Scissor& scissor, bool whole_points, Rows rows = Rows::all) noexcept;
 
     // Passe à la ligne suivante qui touche quelque chose ; faux à la fin.
     [[nodiscard]] bool next(EdgeRow& row) noexcept;
@@ -47,6 +51,7 @@ private:
     const Primitive& primitive_;
     const Scissor& scissor_;
     bool whole_points_;
+    Rows rows_;
     std::int32_t line_;
     std::int32_t last_line_;
     std::int32_t row_ = 0;

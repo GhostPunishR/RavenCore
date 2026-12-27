@@ -271,7 +271,7 @@ bool load(const retro_game_info* info, std::span<const retro_game_info> game_boy
         loaded->state_capacity = state_header + loaded->machine->save_state().size() + n64::Machine::state_growth;
         game = std::move(loaded);
         controllers.announce(N64Voice::wanted(*game->rom));
-        game->achievement_memory.declare(game->machine->rdram().bytes());
+        game->achievement_memory.declare(game->machine->rdram());
         return true;
     } catch (const std::exception& error) {
         game.reset();
@@ -322,7 +322,7 @@ void retro_run(void) {
         start_console();
         machine.run_field();
         game->cheats.run(machine.rdram(), controllers.gameshark_button());
-        game->achievement_memory.refresh(machine.rdram().bytes());
+        game->achievement_memory.refresh(machine.rdram());
         game->game_paks.update_saves();
         game->disk.update_saves();
         controllers.rumble(machine);

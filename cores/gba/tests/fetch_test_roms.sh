@@ -16,7 +16,7 @@ while read -r name url sha256 _; do
     case "$name" in ''|\#*) continue ;; esac
     rom="$destination/$name.gba"
     if [ ! -f "$rom" ] || [ "$(digest "$rom")" != "$sha256" ]; then
-        curl --fail --silent --show-error --location --retry 3 --output "$rom" "$url"
+        curl --fail --silent --show-error --location --retry 8 --output "$rom" "$url"
     fi
     actual="$(digest "$rom")"
     if [ "$actual" != "$sha256" ]; then

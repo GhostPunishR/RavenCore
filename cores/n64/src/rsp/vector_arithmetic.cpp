@@ -66,22 +66,22 @@ LaneVector add_unused(VectorState& state, LaneVector s, LaneVector t, VectorCode
 
 } // namespace
 
-VectorOperation find_arithmetic(unsigned function) noexcept {
+const VectorHandlers& find_arithmetic(unsigned function) noexcept {
     switch (function) {
-    case 0x10: return add<false>;                          // VADD
-    case 0x11: return add<true>;                           // VSUB
-    case 0x13: return apply_sign;                          // VABS
-    case 0x14: return add_with_carry<false>;               // VADDC
-    case 0x15: return add_with_carry<true>;                // VSUBC
-    case 0x1D: return read_part;                           // VSAR
-    case 0x28: return combine<Logic::conjunction, false>;  // VAND
-    case 0x29: return combine<Logic::conjunction, true>;   // VNAND
-    case 0x2A: return combine<Logic::disjunction, false>;  // VOR
-    case 0x2B: return combine<Logic::disjunction, true>;   // VNOR
-    case 0x2C: return combine<Logic::difference, false>;   // VXOR
-    case 0x2D: return combine<Logic::difference, true>;    // VNXOR
-    case 0x3F: return leave_unchanged;                     // VNULL
-    default: return add_unused;
+    case 0x10: return handlers<add<false>>;                          // VADD
+    case 0x11: return handlers<add<true>>;                           // VSUB
+    case 0x13: return handlers<apply_sign>;                          // VABS
+    case 0x14: return handlers<add_with_carry<false>>;               // VADDC
+    case 0x15: return handlers<add_with_carry<true>>;                // VSUBC
+    case 0x1D: return handlers<read_part>;                           // VSAR
+    case 0x28: return handlers<combine<Logic::conjunction, false>>;  // VAND
+    case 0x29: return handlers<combine<Logic::conjunction, true>>;   // VNAND
+    case 0x2A: return handlers<combine<Logic::disjunction, false>>;  // VOR
+    case 0x2B: return handlers<combine<Logic::disjunction, true>>;   // VNOR
+    case 0x2C: return handlers<combine<Logic::difference, false>>;   // VXOR
+    case 0x2D: return handlers<combine<Logic::difference, true>>;    // VNXOR
+    case 0x3F: return handlers<leave_unchanged>;                     // VNULL
+    default: return handlers<add_unused>;
     }
 }
 

@@ -1,5 +1,6 @@
 #include "rsp/scalar_unit.hpp"
 
+#include "rsp/vector_memory.hpp"
 #include "support/big_endian.hpp"
 
 #include <type_traits>
@@ -16,15 +17,35 @@ constexpr std::uint32_t signed_immediate(std::uint32_t code) noexcept {
 }
 constexpr bool less(std::uint32_t a, std::uint32_t b) noexcept { return static_cast<std::int32_t>(a) < static_cast<std::int32_t>(b); }
 constexpr bool negative(std::uint32_t value) noexcept { return (value >> 31U) != 0; }
+constexpr std::uint32_t after(std::uint32_t address) noexcept { return (address + 4U) & SignalProcessor::counter_mask; }
 
 } // namespace
 
 void ScalarUnit::run(std::uint32_t count) noexcept {
-    for (; count != 0 && signal_.running(); --count) {
-        execute(signal_.fetch());
-        registers_[0] = 0;
-        signal_.finish_instruction();
-    }
+    if (signal_.program_changed()) decode_changes();
+    if (count == 0 || !signal_.running()) return;
+    const bool one_step = signal_.stops_at_each_step();
+    std::uint32_t current = signal_.program_counter();
+    std::uint32_t next = signal_.next_counter();
+    do {
+        const ProgramStep& step = program_[current / 4U];
+        current = next;
+        if (step.vector != nullptr) {
+            vectors_.execute(step.vector, step.code);
+            next = after(next);
+            if (one_step && !signal_.finish_instruction()) break;
+        } else {
+            next = step.scalar(*this, step.code, next);
+            registers_[0] = 0;
+            if (!signal_.finish_instruction()) break;
+        }
+    } while (--count != 0);
+    signal_.set_counters(current, next);
+}
+
+void ScalarUnit::decode_changes() noexcept {
+    const auto change = signal_.take_program_change();
+    for (std::uint32_t index = change.first; index < change.end; ++index) program_[index] = decode(signal_.instruction(index));
 }
 
 // Une adresse non alignée est permise : les octets se suivent, et la DMEM
@@ -52,34 +73,30 @@ void ScalarUnit::store(std::uint32_t address, std::uint32_t value) noexcept {
     }
 }
 
-void ScalarUnit::jump(std::uint32_t address) noexcept { signal_.jump(address); }
-
-void ScalarUnit::branch(bool taken, std::uint32_t code) noexcept {
-    // Au moment d'exécuter, le compteur désigne déjà l'instruction suivante.
-    if (taken) jump(signal_.program_counter() + (signed_immediate(code) << 2U));
-}
-
-std::uint32_t ScalarUnit::link() const noexcept { return (signal_.program_counter() + 4U) & 0xFFCU; }
-
-void ScalarUnit::execute(std::uint32_t code) noexcept {
+template <unsigned opcode>
+std::uint32_t ScalarUnit::execute(std::uint32_t code, std::uint32_t following) noexcept {
+    std::uint32_t next = after(following);
+    const auto jump = [&](std::uint32_t address) { next = address & SignalProcessor::counter_mask; };
+    const auto branch = [&](bool taken) {
+        if (taken) jump(following + (signed_immediate(code) << 2U));
+    };
     const std::uint32_t rs = registers_[rs_of(code)];
     auto& rt = registers_[rt_of(code)];
     const std::uint32_t address = rs + signed_immediate(code);
     const auto extended = [](auto value) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::make_signed_t<decltype(value)>>(value))); };
-    switch (code >> 26U) {
-    case 0x00: execute_special(code); break;
+    switch (opcode) {
     case 0x01: { // BLTZ, BGEZ et leurs formes avec retour, notées dans rt
         const bool taken = negative(rs) != ((code & 0x10000U) != 0);
-        if ((code & 0x100000U) != 0) registers_[31] = link();
-        branch(taken, code);
+        if ((code & 0x100000U) != 0) registers_[31] = after(following);
+        branch(taken);
         break;
     }
-    case 0x03: registers_[31] = link(); [[fallthrough]]; // JAL
-    case 0x02: jump(code << 2U); break;                  // J
-    case 0x04: branch(rs == rt, code); break;
-    case 0x05: branch(rs != rt, code); break;
-    case 0x06: branch(negative(rs) || rs == 0, code); break;
-    case 0x07: branch(!negative(rs) && rs != 0, code); break;
+    case 0x03: registers_[31] = after(following); [[fallthrough]]; // JAL
+    case 0x02: jump(code << 2U); break;                            // J
+    case 0x04: branch(rs == rt); break;
+    case 0x05: branch(rs != rt); break;
+    case 0x06: branch(negative(rs) || rs == 0); break;
+    case 0x07: branch(!negative(rs) && rs != 0); break;
     case 0x08: // ADDI n'a pas d'exception de débordement ici
     case 0x09: rt = address; break;
     case 0x0A: rt = less(rs, signed_immediate(code)) ? 1U : 0U; break;
@@ -89,10 +106,7 @@ void ScalarUnit::execute(std::uint32_t code) noexcept {
     case 0x0E: rt = rs ^ (code & 0xFFFFU); break;
     case 0x0F: rt = code << 16U; break;
     case 0x10: execute_system(code); break;
-    case 0x12:
-        if ((code & 0x02000000U) != 0) vectors_.execute(code);
-        else execute_vector_move(code);
-        break;
+    case 0x12: execute_vector_move(code); break;
     case 0x20: rt = extended(load<std::uint8_t>(address)); break;
     case 0x21: rt = extended(load<std::uint16_t>(address)); break;
     case 0x23:
@@ -102,27 +116,28 @@ void ScalarUnit::execute(std::uint32_t code) noexcept {
     case 0x28: store<std::uint8_t>(address, rt); break;
     case 0x29: store<std::uint16_t>(address, rt); break;
     case 0x2B: store<std::uint32_t>(address, rt); break;
-    case 0x32: vectors_.load(code, rs, signal_.data()); break;
-    case 0x3A: vectors_.store(code, rs, signal_.data()); break;
     default: break; // un code inconnu ne fait rien : le RSP n'a pas d'exception
     }
+    return next;
 }
 
-void ScalarUnit::execute_special(std::uint32_t code) noexcept {
+template <unsigned function>
+std::uint32_t ScalarUnit::execute_special(std::uint32_t code, std::uint32_t following) noexcept {
+    std::uint32_t next = after(following);
     const std::uint32_t rs = registers_[rs_of(code)];
     const std::uint32_t rt = registers_[rt_of(code)];
     auto& rd = registers_[rd_of(code)];
     const unsigned shift = (code >> 6U) & 31U;
     const auto arithmetic_shift = [](std::uint32_t value, unsigned count) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(value) >> count); };
-    switch (code & 0x3FU) {
+    switch (function) {
     case 0x00: rd = rt << shift; break;
     case 0x02: rd = rt >> shift; break;
     case 0x03: rd = arithmetic_shift(rt, shift); break;
     case 0x04: rd = rt << (rs & 31U); break;
     case 0x06: rd = rt >> (rs & 31U); break;
     case 0x07: rd = arithmetic_shift(rt, rs & 31U); break;
-    case 0x09: rd = link(); [[fallthrough]]; // JALR
-    case 0x08: jump(rs); break;              // JR
+    case 0x09: rd = after(following); [[fallthrough]];           // JALR
+    case 0x08: next = rs & SignalProcessor::counter_mask; break; // JR
     case 0x0D: signal_.reach_break(); break;
     case 0x20:
     case 0x21: rd = rs + rt; break;
@@ -136,6 +151,36 @@ void ScalarUnit::execute_special(std::uint32_t code) noexcept {
     case 0x2B: rd = rs < rt ? 1U : 0U; break;
     default: break;
     }
+    return next;
+}
+
+template <unsigned... opcode>
+constexpr std::array<ScalarHandler, 64> ScalarUnit::make_handlers(std::integer_sequence<unsigned, opcode...>) noexcept {
+    return {[](ScalarUnit& unit, std::uint32_t code, std::uint32_t following) noexcept { return unit.execute<opcode>(code, following); }...};
+}
+template <unsigned... function>
+constexpr std::array<ScalarHandler, 64> ScalarUnit::make_special_handlers(std::integer_sequence<unsigned, function...>) noexcept {
+    return {[](ScalarUnit& unit, std::uint32_t code, std::uint32_t following) noexcept { return unit.execute_special<function>(code, following); }...};
+}
+
+template <unsigned... access>
+constexpr std::array<ScalarHandler, 64> ScalarUnit::make_vector_memory_handlers(std::integer_sequence<unsigned, access...>) noexcept {
+    return {[](ScalarUnit& unit, std::uint32_t code, std::uint32_t following) noexcept {
+        const std::uint32_t base = unit.registers_[rs_of(code)];
+        if constexpr (access < VectorUnit::access_count) unit.vectors_.load<access>(code, base, unit.signal_.data());
+        else if constexpr (access >= 32U && access < 32U + VectorUnit::access_count) unit.vectors_.store<access - 32U>(code, base, unit.signal_.data());
+        return after(following);
+    }...};
+}
+
+ProgramStep ScalarUnit::decode(std::uint32_t code) noexcept {
+    static constexpr auto handlers = make_handlers(std::make_integer_sequence<unsigned, 64>{});
+    static constexpr auto special_handlers = make_special_handlers(std::make_integer_sequence<unsigned, 64>{});
+    static constexpr auto vector_memory_handlers = make_vector_memory_handlers(std::make_integer_sequence<unsigned, 64>{});
+    const std::uint32_t opcode = code >> 26U;
+    if (opcode == 0x32 || opcode == 0x3A) return {nullptr, vector_memory_handlers[((code >> 11U) & 31U) + (opcode == 0x3A ? 32U : 0U)], code};
+    if (opcode == 0x12 && (code & 0x02000000U) != 0) return {find_handler(VectorCode{code}), nullptr, code};
+    return {nullptr, opcode == 0 ? special_handlers[code & 0x3FU] : handlers[opcode], code};
 }
 
 // COP0 : les registres du SP (0 à 7) et du RDP (8 à 15), les mêmes que voit le
@@ -146,7 +191,10 @@ void ScalarUnit::execute_system(std::uint32_t code) noexcept {
     auto& rt = registers_[rt_of(code)];
     switch (rs_of(code)) {
     case 0x00: rt = index < 8 ? signal_.read_from_program(address) : display_.read(address); break;
-    case 0x04: index < 8 ? signal_.write(address, rt) : display_.write(address, rt); break;
+    case 0x04:
+        index < 8 ? signal_.write(address, rt) : display_.write(address, rt);
+        if (signal_.program_changed()) decode_changes(); // une copie vers l'IMEM
+        break;
     default: break;
     }
 }

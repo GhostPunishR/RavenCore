@@ -103,6 +103,10 @@ public:
     [[nodiscard]] Cpu& cpu() noexcept { return cpu_; }
     [[nodiscard]] Bus& bus() noexcept { return bus_; }
     [[nodiscard]] Rdram& rdram() noexcept { return rdram_; }
+    [[nodiscard]] Scheduler& scheduler() noexcept { return scheduler_; }
+    // Dessiner sur un ou deux autres fils (selon la machine hôte, par défaut) ou
+    // sur-le-champ (0) : même résultat.
+    void set_drawing_threads(unsigned count) noexcept { display_.set_drawing_threads(count); }
     [[nodiscard]] SignalProcessor& signal_processor() noexcept { return signal_; }
     [[nodiscard]] ScalarUnit& signal_program() noexcept { return signal_program_; }
 

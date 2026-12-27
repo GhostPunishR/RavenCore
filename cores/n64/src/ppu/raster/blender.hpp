@@ -18,6 +18,7 @@ public:
     // Après tout changement d'état.
     void configure() noexcept;
     [[nodiscard]] bool uses_shade_alpha() const noexcept { return uses_shade_alpha_; }
+    [[nodiscard]] bool uses_noise() const noexcept { return uses_noise_; }
 
     // Calcule les couleurs à écrire, la couverture à garder, et les points qui
     // s'écrivent vraiment.
@@ -27,13 +28,8 @@ public:
     [[nodiscard]] const Lane<std::uint8_t>& coverage() const noexcept { return stored_coverage_; }
     [[nodiscard]] const Lane<std::uint8_t>& written() const noexcept { return written_; }
 
-    // Le reste se recalcule d'après les réglages.
-    template <class Archive>
-    void serialize(Archive& archive) { archive(noise_state_); }
-
 private:
     void prepare_dither(const FragmentBatch& batch) noexcept;
-    void fill_with_noise(Lane<std::uint8_t>& thresholds, std::size_t count) noexcept;
     void apply_coverage(const FragmentBatch& batch) noexcept;
     void select_written(const FragmentBatch& batch) noexcept;
     void blend(const FragmentBatch& batch, const ColorImage& image) noexcept;
@@ -45,7 +41,6 @@ private:
     void find_blended(const FragmentBatch& batch) noexcept;
     void store_coverage(const FragmentBatch& batch) noexcept;
     void dither_colors(std::size_t count) noexcept;
-    [[nodiscard]] std::uint32_t next_noise() noexcept;
 
     const RenderState& state_;
     ColorLanes colors_{};
@@ -58,9 +53,9 @@ private:
     Lane<std::uint8_t> blended_{};
     Lane<std::uint8_t> color_dither_{};
     Lane<std::uint8_t> alpha_dither_{};
-    std::uint32_t noise_state_ = 0x9E3779B9U;
     bool uses_memory_ = false;
     bool uses_shade_alpha_ = false;
+    bool uses_noise_ = false;
 };
 
 } // namespace ravenemu::n64

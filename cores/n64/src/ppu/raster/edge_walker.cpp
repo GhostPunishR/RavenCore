@@ -18,8 +18,8 @@ std::uint8_t covered_samples(const EdgeRow& row, std::int32_t x) noexcept {
     return static_cast<std::uint8_t>(samples);
 }
 
-EdgeWalker::EdgeWalker(const Primitive& primitive, const Scissor& scissor, bool whole_points) noexcept
-    : primitive_(primitive), scissor_(scissor), whole_points_(whole_points), line_(primitive.top >> 2),
+EdgeWalker::EdgeWalker(const Primitive& primitive, const Scissor& scissor, bool whole_points, Rows rows) noexcept
+    : primitive_(primitive), scissor_(scissor), whole_points_(whole_points), rows_(rows), line_(primitive.top >> 2),
       last_line_((std::min(primitive.bottom, scissor.bottom) - 1) >> 2), major_(std::int64_t{primitive.major.x} * 4),
       minor_(std::int64_t{primitive.upper.x} * 4) {
     // Une figure dont le milieu est avant la première ligne n'a que le bord du
@@ -30,7 +30,9 @@ EdgeWalker::EdgeWalker(const Primitive& primitive, const Scissor& scissor, bool 
 bool EdgeWalker::visible_line(std::int32_t y) const noexcept {
     // Le bord haut de la zone de tracé se compte en lignes entières.
     if (y < 0 || y < ((scissor_.top + 3) >> 2)) return false;
-    return !scissor_.one_field || ((y & 1) != 0) == scissor_.odd_field;
+    if (scissor_.one_field && ((y & 1) != 0) != scissor_.odd_field) return false;
+    if (rows_ == Rows::all) return true;
+    return (((scissor_.one_field ? y >> 1 : y) & 1) != 0) == (rows_ == Rows::odd);
 }
 
 void EdgeWalker::walk_quarter(std::int32_t y, unsigned quarter, EdgeRow& row) noexcept {

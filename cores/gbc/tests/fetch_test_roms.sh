@@ -17,7 +17,7 @@ else digest() { shasum -a 256 "$1" | cut -d' ' -f1; }
 fi
 
 if [ ! -f "$archive" ] || [ "$(digest "$archive")" != "$sha256" ]; then
-    curl --fail --silent --show-error --location --retry 3 --output "$archive" "$url"
+    curl --fail --silent --show-error --location --retry 8 --output "$archive" "$url"
 fi
 actual="$(digest "$archive")"
 if [ "$actual" != "$sha256" ]; then

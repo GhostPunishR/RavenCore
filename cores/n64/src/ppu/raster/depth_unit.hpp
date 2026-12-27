@@ -1,6 +1,6 @@
 #pragma once
 
-#include "memory/rdram.hpp"
+#include "memory/rdram_cells.hpp"
 #include "ppu/raster/fragment_batch.hpp"
 #include "ppu/raster/render_state.hpp"
 
@@ -11,7 +11,7 @@ namespace ravenemu::n64 {
 
 class DepthUnit {
 public:
-    DepthUnit(Rdram& ram, const RenderState& state) noexcept : ram_(ram), state_(state) {}
+    DepthUnit(RdramCells& ram, const RenderState& state) noexcept : ram_(ram), state_(state) {}
 
     // `slope_across` et `slope_down` : variation de la profondeur d'un point
     // au suivant, en s15.16.
@@ -29,7 +29,7 @@ private:
 
     [[nodiscard]] std::uint32_t address(std::uint32_t pixel) const noexcept { return (state_.depth_image + pixel * 2U) & 0x00FFFFFEU; }
 
-    Rdram& ram_;
+    RdramCells& ram_;
     const RenderState& state_;
     unsigned step_code_ = 0;
 };

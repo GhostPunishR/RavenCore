@@ -6,6 +6,7 @@
 #include "ppu/raster/depth_unit.hpp"
 #include "ppu/raster/edge_walker.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/point_noise.hpp"
 #include "ppu/raster/primitive.hpp"
 #include "ppu/raster/render_state.hpp"
 #include "ppu/raster/texture_unit.hpp"
@@ -17,28 +18,34 @@ namespace ravenemu::n64 {
 
 class Rasterizer {
 public:
-    Rasterizer(Rdram& ram, const TextureMemory& textures, const RenderState& state) noexcept
+    Rasterizer(RdramCells& ram, const TextureMemory& textures, const RenderState& state) noexcept
         : textures_(textures), state_(state), image_(ram, state.color_image), texture_unit_(textures, state), depth_(ram, state), blender_(state) {}
 
     // Un réglage a changé : à refaire avant le prochain tracé.
     void state_changed() noexcept { configured_ = false; }
 
-    // Rend le nombre de points parcourus.
-    std::uint32_t draw(const Primitive& primitive) noexcept;
+    void draw(const Primitive& primitive, Rows rows) noexcept;
+
+    // Le bruit et la dernière couleur d'un autre, les réglages étant les mêmes.
+    void copy_state(const Rasterizer& other) noexcept {
+        combiner_ = other.combiner_;
+        noise_ = other.noise_;
+        state_changed();
+    }
 
     // Entre deux figures, il ne reste que le bruit et la dernière couleur.
     template <class Archive>
     void serialize(Archive& archive) {
-        archive(combiner_, blender_);
+        archive(combiner_, noise_);
         if constexpr (Archive::loading) state_changed();
     }
 
 private:
     void configure() noexcept;
-    std::uint32_t fill(const Primitive& primitive) noexcept;
-    std::uint32_t copy(const Primitive& primitive) noexcept;
+    void fill(const Primitive& primitive) noexcept;
+    void copy(const Primitive& primitive) noexcept;
     void copy_row(const Primitive& primitive, const EdgeRow& row) noexcept;
-    std::uint32_t shade(const Primitive& primitive) noexcept;
+    void shade(const Primitive& primitive) noexcept;
 
     // Coupe les bouts d'une ligne qui ne seraient jamais écrits.
     void trim(EdgeRow& row) const noexcept;
@@ -54,11 +61,14 @@ private:
     DepthUnit depth_;
     ColorCombiner combiner_;
     Blender blender_;
+    PointNoise noise_;
     FragmentBatch batch_;
+    Rows rows_ = Rows::all; // de la figure en cours
     bool configured_ = false;
     bool shaded_ = false;   // la couleur interpolée sert à quelque chose
     bool textured_ = false; // la texture aussi
     bool deep_ = false;     // la profondeur interpolée aussi
+    bool noisy_ = false;    // et le bruit
 };
 
 } // namespace ravenemu::n64

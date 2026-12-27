@@ -1,5 +1,7 @@
 #include "ppu/raster/blender.hpp"
 
+#include "ppu/raster/point_noise.hpp"
+
 #include <algorithm>
 
 namespace ravenemu::n64 {
@@ -18,13 +20,6 @@ constexpr DitherMatrix bayer{0, 4, 1, 5, 4, 0, 5, 1, 3, 7, 2, 6, 7, 3, 6, 2};
 
 } // namespace
 
-std::uint32_t Blender::next_noise() noexcept {
-    noise_state_ ^= noise_state_ << 13U;
-    noise_state_ ^= noise_state_ >> 17U;
-    noise_state_ ^= noise_state_ << 5U;
-    return noise_state_ >> 16U;
-}
-
 void Blender::configure() noexcept {
     const bool two_cycles = state_.modes.cycle_type == CycleType::two_cycles;
     uses_memory_ = uses_shade_alpha_ = false;
@@ -33,6 +28,8 @@ void Blender::configure() noexcept {
         uses_memory_ = uses_memory_ || inputs.p == BlendColor::memory || inputs.q == BlendColor::memory;
         uses_shade_alpha_ = uses_shade_alpha_ || inputs.a == BlendAlpha::shade;
     }
+    uses_noise_ = state_.modes.color_dither == DitherPattern::noise || state_.modes.alpha_dither == AlphaDither::noise ||
+                  (state_.modes.alpha_compare && state_.modes.dither_alpha_compare);
 }
 
 void Blender::run(const FragmentBatch& batch, const ColorImage& image) noexcept {
@@ -63,14 +60,14 @@ void Blender::prepare_dither(const FragmentBatch& batch) noexcept {
     case AlphaDither::inverted:
         for (std::size_t i = 0; i < count; ++i) alpha_dither_[i] = color_dither_[i] ^ 7U;
         break;
-    case AlphaDither::noise: fill_with_noise(alpha_dither_, count); break;
+    case AlphaDither::noise:
+        for (std::size_t i = 0; i < count; ++i) alpha_dither_[i] = static_cast<std::uint8_t>(NoiseBits::alpha_dither(batch.noise[i]));
+        break;
     case AlphaDither::none: std::fill_n(alpha_dither_.begin(), count, std::uint8_t{0}); break;
     }
-    if (color == DitherPattern::noise) fill_with_noise(color_dither_, count);
-}
-
-void Blender::fill_with_noise(Lane<std::uint8_t>& thresholds, std::size_t count) noexcept {
-    for (std::size_t i = 0; i < count; ++i) thresholds[i] = static_cast<std::uint8_t>(next_noise() & 7U);
+    if (color == DitherPattern::noise) {
+        for (std::size_t i = 0; i < count; ++i) color_dither_[i] = static_cast<std::uint8_t>(NoiseBits::color_dither(batch.noise[i]));
+    }
 }
 
 // L'alpha peut réduire la couverture, et la couverture servir d'alpha.
@@ -112,7 +109,7 @@ void Blender::select_written(const FragmentBatch& batch) noexcept {
     const bool noisy = state_.modes.dither_alpha_compare;
     const std::int32_t fixed = state_.blend_color.alpha;
     for (std::size_t i = 0; i < count; ++i) {
-        const std::int32_t threshold = noisy ? static_cast<std::int32_t>(next_noise() & 0xFFU) : fixed;
+        const std::int32_t threshold = noisy ? static_cast<std::int32_t>(NoiseBits::alpha_threshold(batch.noise[i])) : fixed;
         written_[i] = alpha_[i] < threshold ? std::uint8_t{0} : written_[i];
     }
 }

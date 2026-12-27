@@ -2,12 +2,15 @@
 
 #include "cpu/exceptions.hpp"
 #include "cpu/float_unit.hpp"
+#include "cpu/instruction_index.hpp"
 #include "cpu/system_control.hpp"
 #include "machine/scheduler.hpp"
 #include "memory/bus.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 
 // Le VR4300 : processeur MIPS III de 64 bits, interprété instruction par
 // instruction. Ses caches ne sont pas émulés : la mémoire est toujours à jour.
@@ -74,6 +77,7 @@ private:
     [[nodiscard]] bool translate(std::uint64_t address, Access access, std::uint32_t& physical) noexcept;
     [[nodiscard]] bool translate_slow(std::uint64_t address, Access access, std::uint32_t& physical) noexcept;
     [[nodiscard]] bool translate_mapped(std::uint64_t address, Access access, std::uint32_t& physical) noexcept;
+    [[nodiscard]] bool find_recent_page(std::uint64_t address, bool writing, std::uint32_t& physical) const noexcept;
     [[nodiscard]] bool fetch(std::uint32_t& instruction) noexcept;
 
     template <class T>
@@ -81,17 +85,54 @@ private:
     template <class T>
     [[nodiscard]] bool store(std::uint64_t address, std::uint64_t value) noexcept;
 
+    // instructions.hpp : une fonction par instruction
+    using Instruction = void (*)(Cpu&, std::uint32_t) noexcept;
+    template <std::size_t... index>
+    [[nodiscard]] static constexpr std::array<Instruction, instruction_count> make_instructions(std::index_sequence<index...>) noexcept;
     void execute(std::uint32_t op) noexcept;
-    void execute_wide(std::uint32_t op) noexcept;
-    void execute_memory(std::uint32_t op) noexcept;
-    void execute_special(std::uint32_t op) noexcept;
-    void execute_special_wide(std::uint32_t op) noexcept;
-    void execute_register_immediate(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void instruction(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void compute(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void take_branch(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void access_memory(std::uint32_t op) noexcept;
+    template <unsigned index>
+    [[nodiscard]] std::uint64_t value_to_store(std::uint32_t op) const noexcept;
+    template <unsigned index, class T>
+    void receive(std::uint32_t op, T value) noexcept;
+    template <unsigned index>
+    [[nodiscard]] bool execute_float(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void execute_other(std::uint32_t op) noexcept;
+
+    // quick_run.cpp : les mêmes instructions, quand elles ne peuvent pas échouer
+    enum class Outcome : std::uint8_t {
+        done,
+        branched, // `pc_`, `next_pc_` et `delay_slot_` disent la suite
+        raised,   // une exception flottante
+        refused   // rien n'est fait : à step() de l'exécuter
+    };
+    using QuickInstruction = Outcome (*)(Cpu&, std::uint32_t, std::uint64_t) noexcept;
+    template <unsigned first, std::size_t... offset>
+    [[nodiscard]] static constexpr std::array<QuickInstruction, sizeof...(offset)> make_quick_group(std::index_sequence<offset...>) noexcept;
+    template <std::size_t... code>
+    [[nodiscard]] static constexpr std::array<QuickInstruction, 64> make_quick_codes(std::index_sequence<code...>) noexcept;
+    template <unsigned code>
+    [[nodiscard]] static Outcome quick_code(Cpu& cpu, std::uint32_t op, std::uint64_t pc) noexcept;
+    template <unsigned index>
+    [[nodiscard]] Outcome quick_instruction(std::uint32_t op, std::uint64_t pc) noexcept;
+    [[nodiscard]] bool reaches_memory(std::uint64_t address, unsigned size, bool writing, std::uint32_t& physical) const noexcept;
+    template <unsigned index>
+    [[nodiscard]] bool leads_to_itself(std::uint32_t op, std::uint64_t pc) const noexcept;
+    [[nodiscard]] bool run_quickly() noexcept;
 
     // branches
     void branch(std::uint32_t op, bool taken) noexcept;
     void branch_likely(std::uint32_t op, bool taken) noexcept;
     void jump_to(std::uint64_t target) noexcept;
+    void skip_waiting_loop() noexcept;
 
     // integer_unit.cpp
     void add_checked(unsigned target, std::uint64_t a, std::uint64_t b) noexcept;
@@ -106,9 +147,7 @@ private:
         if (condition) raise(Exception::trap);
     }
 
-    // memory_unit.cpp
-    template <class T, bool Signed>
-    void load_register(std::uint32_t op) noexcept;
+    // memory_unit.cpp, et instructions.hpp pour les modèles
     void load_word_part(std::uint32_t op, bool left) noexcept;
     void load_double_part(std::uint32_t op, bool left) noexcept;
     void store_word_part(std::uint32_t op, bool left) noexcept;
@@ -117,15 +156,10 @@ private:
     void load_linked(std::uint32_t op) noexcept;
     template <class T>
     void store_conditional(std::uint32_t op) noexcept;
-    template <class T>
-    void load_float(std::uint32_t op) noexcept;
-    template <class T>
-    void store_float(std::uint32_t op) noexcept;
     void cache_operation(std::uint32_t op) noexcept;
 
     // coprocessors.cpp
     void execute_system(std::uint32_t op) noexcept;
-    void execute_float(std::uint32_t op) noexcept;
     void execute_unused_coprocessor(std::uint32_t op) noexcept;
     void write_system(unsigned index, std::uint64_t value) noexcept;
     [[nodiscard]] bool require_coprocessor(unsigned number) noexcept;

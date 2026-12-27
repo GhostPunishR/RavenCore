@@ -80,4 +80,14 @@ bool Cpu::translate_mapped(std::uint64_t address, Access access, std::uint32_t& 
     return true;
 }
 
+// La même traduction, sans jamais échouer ni rien changer, si elle a déjà servi.
+bool Cpu::find_recent_page(std::uint64_t address, bool writing, std::uint32_t& physical) const noexcept {
+    const std::uint64_t page = address >> 12U;
+    const auto& cached = pages_[static_cast<std::size_t>(page % pages_.size())];
+    if (system_.wide_addresses() || static_cast<std::uint32_t>(address) >= 0x80000000U) return false;
+    if (cached.page != page || cached.version != system_.translation_version() || (writing && !cached.writable)) return false;
+    physical = cached.physical | (static_cast<std::uint32_t>(address) & 0xFFFU);
+    return true;
+}
+
 } // namespace ravenemu::n64

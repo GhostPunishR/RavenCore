@@ -27,9 +27,9 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - **Sauvegardes** : EEPROM de 4 et 16 Kbit, SRAM jusqu'à quatre bancs, FlashRAM, quatre Controller Paks déjà formatés et l'horloge de la cartouche, dans un seul fichier de 264 224 octets. La puce se reconnaît à la façon dont le jeu lui parle, à une courte liste de jeux ou à l'en-tête des jeux amateurs ; une option permet de la choisir.
   - **Accessoires des manettes** : Controller Pak et Rumble Pak, avec leurs sommes de contrôle.
   - **Son** : ramené à 48 000 Hz quelle que soit la cadence du jeu, sans couture entre deux tampons, en calcul entier.
-  - **États instantanés** : format « RVNS » version 2, 9,7 Mo avec l'Expansion Pak, sauvegardes comprises. Un état abîmé, tronqué ou d'une autre ROM est refusé.
+  - **États instantanés** : format « RVNS » version 3, 9,7 Mo avec l'Expansion Pak, sauvegardes comprises. Un état abîmé, tronqué ou d'une autre ROM est refusé.
   - Tests : `n64_raven_save`, `n64_raven_accessory`, `n64_raven_audio` et `n64_raven_state`.
-- **Cœur Nintendo 64, trois premières étapes** (`cores/n64/`) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a pas encore d'API C, et n'est pas destiné à RavenEmu.
+- **Cœur Nintendo 64, trois premières étapes** (`cores/n64/`) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a pas encore d'API C.
   - **VR4300** : instructions entières de 32 et 64 bits, branchements, accès mal alignés, LL et SC, TLB, exceptions, compteur. Flottants simples et doubles dans les quatre arrondis, avec leurs causes d'exception.
   - **Console** : RDRAM de 4 ou 8 Mio, bus, cartouche dans ses trois ordres d'octets, copies de la cartouche et du RSP, interruptions, manettes, tampons audio, image de 16 et 32 bits, entrelacée ou non, NTSC et PAL.
   - **Démarrage direct** : l'état que laisse la PIF, puis le programme de démarrage de la cartouche.
@@ -50,6 +50,15 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - Test : `nds_raven_anti_aliasing`, couverture des bords (diagonale, quart de point, bord entre deux points, carré, point, segment), mélange sur le plan d'effacement et sur une surface cachée tracée avant ou après, translucides, maillage sans couture, marquage des bords, ombre d'alpha 31 et rendu par bandes.
 
 ### Modifié
+
+- **Cœur Nintendo 64 environ 2,6 fois plus rapide** ([plan](docs/n64_plan.md)). Au premier essai sur un téléphone, un jeu du commerce tournait en dessous de sa vitesse. Sur la machine de développement, en moyenne sur huit scènes de ce jeu, une trame passe de 15,0 à 5,8 ms. Aucune mesure n'a encore été faite sur un téléphone.
+  - **Tracés du RDP sur un ou deux autres fils** (`ppu/drawing_threads.hpp`, `ppu/drawing_partition.hpp`, `memory/drawing_claims.hpp`) : deux si l'appareil a au moins quatre cœurs, une ligne sur deux chacun. La machine n'attend que les tracés qui touchent à la mémoire qu'elle lit ou écrit.
+  - **VR4300** : boucle courte pour les instructions courantes (`cpu/quick_run.cpp`), et boucles d'attente sautées d'un coup.
+  - **RSP** : programmes décodés une fois, à l'écriture de l'IMEM ; copies DMA par rangées entières.
+  - **Le bruit du RDP** dépend de la place du point et du numéro de la figure, et non plus de l'ordre des tracés. Les effets de neige et de tramage aléatoire changent donc d'aspect.
+  - **États instantanés : version 3.** Ceux de la version 2 sont refusés.
+  - Preuves, en local : 14 scènes de 150 trames et deux démarrages identiques octet pour octet avant et après (images, son, états), au bruit du RDP près ; même résultat avec zéro, un ou deux fils de tracé.
+  - Tests : `n64_raven_quick_run` et `n64_raven_drawing` (nouveaux), tracés au hasard avec zéro, un et deux fils pendant que la machine lit et écrit la mémoire. ThreadSanitizer ne signale rien sur `n64_raven_drawing` et `n64_raven_machine`.
 
 - **RavenNDS environ trois fois moins coûteux**, avec les mêmes images, le même son et les mêmes états. En local, sur Pokémon Argent SoulSilver, 14 parties et 6 200 images sont identiques octet pour octet avant et après. Instructions exécutées par image (`valgrind --tool=callgrind`, en millions) :
 

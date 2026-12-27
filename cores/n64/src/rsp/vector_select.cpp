@@ -83,16 +83,16 @@ LaneVector clip_ones_complement(VectorState& state, LaneVector s, LaneVector t, 
 
 } // namespace
 
-VectorOperation find_selection(unsigned function) noexcept {
+const VectorHandlers& find_selection(unsigned function) noexcept {
     switch (function & 7U) {
-    case 0: return compare<Comparison::less>;             // VLT
-    case 1: return compare<Comparison::equal>;            // VEQ
-    case 2: return compare<Comparison::different>;        // VNE
-    case 3: return compare<Comparison::greater_or_equal>; // VGE
-    case 4: return clip_low;                              // VCL
-    case 5: return clip_high;                             // VCH
-    case 6: return clip_ones_complement;                  // VCR
-    default: return merge;                                // VMRG
+    case 0: return handlers<compare<Comparison::less>>;             // VLT
+    case 1: return handlers<compare<Comparison::equal>>;            // VEQ
+    case 2: return handlers<compare<Comparison::different>>;        // VNE
+    case 3: return handlers<compare<Comparison::greater_or_equal>>; // VGE
+    case 4: return handlers<clip_low>;                              // VCL
+    case 5: return handlers<clip_high>;                             // VCH
+    case 6: return handlers<clip_ones_complement>;                  // VCR
+    default: return handlers<merge>;                                // VMRG
     }
 }
 

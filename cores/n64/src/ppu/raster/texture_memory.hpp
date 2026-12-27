@@ -1,6 +1,6 @@
 #pragma once
 
-#include "memory/rdram.hpp"
+#include "memory/rdram_cells.hpp"
 #include "ppu/raster/tile.hpp"
 
 #include <array>
@@ -25,14 +25,24 @@ struct TextureLoad {
     std::uint16_t t_high = 0; // pour LOAD_BLOCK, l'avance de ligne par mot de 64 bits, en 1.11
 };
 
+enum class LoadKind : std::uint8_t { palette, block, tile };
+
+// Ce qu'un chargement lit de l'image : `bytes` à la suite, lignes sautées
+// comprises.
+struct TextureSource {
+    std::uint32_t address = 0;
+    std::uint32_t bytes = 0;
+};
+[[nodiscard]] TextureSource texture_source(const ImageDescriptor& image, LoadKind kind, const TextureLoad& load) noexcept;
+
 class TextureMemory {
 public:
     static constexpr std::uint32_t size = 4096;
     static constexpr std::uint32_t upper_half = 2048;
 
-    void load_tile(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept;
-    void load_block(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept;
-    void load_palette(const Rdram& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept;
+    void load_tile(const RdramCells& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept;
+    void load_block(const RdramCells& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept;
+    void load_palette(const RdramCells& ram, const ImageDescriptor& image, const Tile& tile, const TextureLoad& load) noexcept;
 
     // `address` se replie sur les 4 Kio ; pour 16 bits, il est pair.
     [[nodiscard]] std::uint8_t byte(std::uint32_t address) const noexcept { return bytes_[address & (size - 1U)]; }

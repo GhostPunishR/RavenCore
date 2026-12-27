@@ -1,8 +1,10 @@
 #include "check.hpp"
 #include "test_program.hpp"
 
+#include <array>
 #include <exception>
 #include <iostream>
+#include <string>
 
 // Le VR4300 : calcul entier, branchements, accès mémoire et exceptions.
 namespace {
@@ -177,6 +179,33 @@ void compare_raises_an_interrupt() {
     check((bench.system(SystemControl::cause) & 0x8000U) == 0, "écrire Compare l'acquitte");
 }
 
+// Une boucle qui n'attend qu'une interruption est sautée d'un coup : le
+// processeur doit arriver au même endroit, à la même date, qu'en la parcourant.
+void waiting_loops_are_skipped_exactly() {
+    struct Loop {
+        const char* name;
+        std::uint32_t branch;
+        std::uint32_t slot;
+    };
+    constexpr std::uint32_t jump_to_itself = 0x08000000U | ((static_cast<std::uint32_t>(Bench::code_address) & 0x0FFFFFFFU) >> 2U);
+    const std::array<Loop, 3> loops{{{"branchement", mips::beq(0, 0, -1), mips::nop},
+                                     {"saut", jump_to_itself, mips::nop},
+                                     {"compteur dans la boucle", mips::beq(0, 0, -1), mips::addiu(1, 1, 1)}}};
+    for (const auto& loop : loops) {
+        for (const Cycles wait : {2U, 4U, 6U, 1000U, 1001U, 1002U, 1003U}) {
+            Bench skipped, walked;
+            for (Bench* bench : {&skipped, &walked}) {
+                bench->run({loop.branch, loop.slot}, 1);
+                bench->cpu.jump(Bench::code_address);
+                bench->machine.scheduler().at(Event::video_interrupt, bench->machine.scheduler().now + wait);
+            }
+            skipped.cpu.run();
+            while (walked.machine.scheduler().now < walked.machine.scheduler().next()) walked.cpu.step();
+            check(skipped.machine.save_state() == walked.machine.save_state(), std::string(loop.name) + ", attente de " + std::to_string(wait));
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -192,6 +221,7 @@ int main() {
         bad_addresses_are_reported();
         coprocessors_can_be_switched_off();
         compare_raises_an_interrupt();
+        waiting_loops_are_skipped_exactly();
     } catch (const std::exception& error) {
         std::cerr << "n64_cpu_test : " << error.what() << '\n';
         return 1;
