@@ -136,6 +136,7 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 - **États instantanés abîmés au hasard**, chargés puis joués sous ASan et UBSan : 765 chargés, 315 refusés. Aucune erreur. Écrire un état de 9,7 Mo prend environ 3 ms et le relire 7 ms sur la machine de développement.
 - **Sauvegardes, son et états, tests éprouvés** : 98 erreurs introduites une à une dans une copie du code. Les tests du dépôt les attrapent toutes.
 - **Même image qu'avant l'étape 4** pour 382 ROMs de Peter Lemon, 30 trames chacune, et même vitesse.
+- **Mêmes états instantanés** octet pour octet entre un programme de 32 bits (GCC) et un de 64 bits (Clang), sur neuf ROMs.
 - **ROMs de Peter Lemon** (domaine public) : 122 ROMs des dossiers `HelloWorld`, `CPUTest` et `FrameBuffer`, 30 trames chacune, comparées aux images publiées avec elles, au cadrage vertical près. **94 donnent la même image.** Les 28 autres :
 
 | ROMs | Raison |
