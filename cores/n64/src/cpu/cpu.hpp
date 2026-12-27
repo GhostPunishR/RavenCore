@@ -2,12 +2,15 @@
 
 #include "cpu/exceptions.hpp"
 #include "cpu/float_unit.hpp"
+#include "cpu/instruction_index.hpp"
 #include "cpu/system_control.hpp"
 #include "machine/scheduler.hpp"
 #include "memory/bus.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 
 // Le VR4300 : processeur MIPS III de 64 bits, interprété instruction par
 // instruction. Ses caches ne sont pas émulés : la mémoire est toujours à jour.
@@ -81,12 +84,23 @@ private:
     template <class T>
     [[nodiscard]] bool store(std::uint64_t address, std::uint64_t value) noexcept;
 
+    // instructions.hpp : une fonction par instruction
+    using Instruction = void (*)(Cpu&, std::uint32_t) noexcept;
+    template <std::size_t... index>
+    [[nodiscard]] static constexpr std::array<Instruction, instruction_count> make_instructions(std::index_sequence<index...>) noexcept;
     void execute(std::uint32_t op) noexcept;
-    void execute_wide(std::uint32_t op) noexcept;
-    void execute_memory(std::uint32_t op) noexcept;
-    void execute_special(std::uint32_t op) noexcept;
-    void execute_special_wide(std::uint32_t op) noexcept;
-    void execute_register_immediate(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void instruction(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void compute(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void take_branch(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void access_memory(std::uint32_t op) noexcept;
+    template <unsigned index>
+    [[nodiscard]] bool execute_float(std::uint32_t op) noexcept;
+    template <unsigned index>
+    void execute_other(std::uint32_t op) noexcept;
 
     // branches
     void branch(std::uint32_t op, bool taken) noexcept;
@@ -107,7 +121,7 @@ private:
         if (condition) raise(Exception::trap);
     }
 
-    // memory_unit.cpp
+    // memory_unit.cpp, et instructions.hpp pour les modèles
     template <class T, bool Signed>
     void load_register(std::uint32_t op) noexcept;
     void load_word_part(std::uint32_t op, bool left) noexcept;
@@ -126,7 +140,6 @@ private:
 
     // coprocessors.cpp
     void execute_system(std::uint32_t op) noexcept;
-    void execute_float(std::uint32_t op) noexcept;
     void execute_unused_coprocessor(std::uint32_t op) noexcept;
     void write_system(unsigned index, std::uint64_t value) noexcept;
     [[nodiscard]] bool require_coprocessor(unsigned number) noexcept;

@@ -1,7 +1,7 @@
 #include "cpu/cpu.hpp"
 
-// Instructions des coprocesseurs : le système (0), les flottants (1) et le
-// coprocesseur 2, que la console n'a pas mais dont le VR4300 garde un registre.
+// Instructions des coprocesseurs : le système (0) et le coprocesseur 2, que la
+// console n'a pas mais dont le VR4300 garde un registre.
 namespace ravenemu::n64 {
 namespace {
 
@@ -47,28 +47,6 @@ void Cpu::execute_system(std::uint32_t op) noexcept {
     case condition_branch: break; // reconnus, sans effet
     default: raise(Exception::reserved_instruction); break;
     }
-}
-
-void Cpu::execute_float(std::uint32_t op) noexcept {
-    if (!require_coprocessor(1)) return;
-    const auto target = rt(op);
-    const auto source = rd(op);
-    bool done = true;
-    switch (rs(op)) {
-    case move_from: set_reg(target, extend(floats_.read_word(source))); break;
-    case move_wide_from: set_reg(target, floats_.read_double(source)); break;
-    case control_from: set_reg(target, extend(floats_.read_control(source))); break;
-    case move_to: floats_.write_word(source, static_cast<std::uint32_t>(registers_[target])); break;
-    case move_wide_to: floats_.write_double(source, registers_[target]); break;
-    case control_to: done = floats_.write_control(source, static_cast<std::uint32_t>(registers_[target])); break;
-    case condition_branch: {
-        const bool taken = floats_.condition_met() == ((target & 1U) != 0);
-        (target & 2U) != 0 ? branch_likely(op, taken) : branch(op, taken);
-        break;
-    }
-    default: done = floats_.execute(op); break;
-    }
-    if (!done) raise(Exception::floating_point);
 }
 
 void Cpu::execute_unused_coprocessor(std::uint32_t op) noexcept {
