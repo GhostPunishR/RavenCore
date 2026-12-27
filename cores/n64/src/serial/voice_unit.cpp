@@ -186,7 +186,7 @@ Pronunciation VoiceUnit::read_american(std::span<const std::uint16_t> values) co
 
 Pronunciation VoiceUnit::expected_word(std::size_t word) const {
     if (word >= words_.size()) return {};
-    if (word / 16 < mask_.size() && ((mask_[word / 16] >> (word % 16)) & 1U) == 0) return {};
+    if (word / 16 < mask_.size() && (static_cast<unsigned>(mask_[word / 16]) >> (word % 16) & 1U) == 0) return {};
     const auto& values = words_[word].values;
     return region_ == VoiceRegion::american ? read_american(values) : from_kana(values);
 }
