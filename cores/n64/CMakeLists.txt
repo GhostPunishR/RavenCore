@@ -1,5 +1,5 @@
-# Cœur Nintendo 64, en construction : pas encore d'API publique, d'installation
-# ni de cœur Libretro. Son processeur, un MIPS, lui est propre.
+# Cœur Nintendo 64, en construction : pas encore d'API publique ni
+# d'installation. Son processeur, un MIPS, lui est propre.
 add_library(n64_raven_core STATIC
     src/apu/audio_interface.cpp
     src/apu/audio_output.cpp
