@@ -42,6 +42,7 @@ SaveType homebrew_save_type(std::uint8_t setting) noexcept {
 } // namespace
 
 SaveType declared_save_type(const Rom& rom) noexcept {
+    if (!rom.present()) return SaveType::none;
     const auto image = rom.bytes();
     if (image[0x3C] == 'E' && image[0x3D] == 'D') return homebrew_save_type(image[0x3F]);
     const std::array<char, 2> code{static_cast<char>(image[0x3C]), static_cast<char>(image[0x3D])};

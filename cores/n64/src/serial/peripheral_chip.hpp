@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cartridge/eeprom.hpp"
+#include "cartridge/real_time_clock.hpp"
 #include "cartridge/save_data.hpp"
 #include "serial/controller_port.hpp"
 
@@ -10,7 +11,7 @@
 #include <span>
 
 // La PIF : un petit processeur à part, qui surveille le démarrage et parle aux
-// manettes et à l'EEPROM de la cartouche. Le jeu lui laisse des commandes dans
+// manettes, à l'EEPROM et à l'horloge de la cartouche. Le jeu lui laisse des commandes dans
 // ses 64 octets de RAM ; le dernier octet dit quoi en faire. Sa ROM de démarrage
 // n'est pas émulée : elle appartient à Nintendo, et machine/direct_boot.cpp en
 // refait l'effet.
@@ -21,9 +22,10 @@ public:
     static constexpr std::size_t ram_size = 64;
     static constexpr std::size_t port_count = 4;
 
-    PeripheralChip(SaveData& save, Eeprom::Size eeprom) noexcept
+    // `clock` : la cartouche a une horloge.
+    PeripheralChip(SaveData& save, Eeprom::Size eeprom, const WallClock& wall_clock, bool clock) noexcept
         : ports_{ControllerPort{save.pak(0)}, ControllerPort{save.pak(1)}, ControllerPort{save.pak(2)}, ControllerPort{save.pak(3)}},
-          eeprom_(save.eeprom(), eeprom) {}
+          eeprom_(save.eeprom(), eeprom), clock_(save.clock(), wall_clock, clock) {}
 
     [[nodiscard]] ControllerPort& port(std::size_t index) { return ports_.at(index); }
     [[nodiscard]] const ControllerPort& port(std::size_t index) const { return ports_.at(index); }
@@ -47,7 +49,9 @@ private:
     void exchange(std::size_t channel, std::size_t header, std::size_t sent, std::size_t expected) noexcept;
 
     std::array<ControllerPort, port_count> ports_;
-    Eeprom eeprom_; // au bout du cinquième canal
+    // Au bout du cinquième canal.
+    Eeprom eeprom_;
+    RealTimeClock clock_;
     std::array<std::uint8_t, ram_size> ram_{};
     bool exchanges_ready_ = false;
 };

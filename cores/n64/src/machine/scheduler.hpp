@@ -27,6 +27,8 @@ enum class Event : std::uint8_t {
     cartridge_write,  // fin d'une écriture du processeur sur le bus du PI
     serial_dma,       // fin d'un DMA du SI
     audio_buffer,     // fin d'un tampon du AI
+    disk_command,     // fin d'une commande du lecteur 64DD
+    disk_sector,      // secteur suivant sous la tête du lecteur 64DD
     count
 };
 

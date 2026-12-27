@@ -64,9 +64,10 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `serial/` | port série, câble link ; manettes du N64 et leurs accessoires | ✓ | ✓ | | ✓ |
 | `infrared/` | infrarouge : port du GBC, cartouches HuC1, HuC3 et cartouches DS à infrarouge | ✓ | | ✓ | |
 | `bios/` | BIOS émulé (HLE) | | ✓ | ✓ | |
+| `cheats/` | codes de triche : Action Replay DS, GameShark du N64 | | | ✓ | ✓ |
 | `support/` | petits outils (bits, ordre des octets) | ✓ | ✓ | | ✓ |
 
-Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `cheats/` (codes Action Replay DS), `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel) du N64.
+Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel), `disk/` (lecteur 64DD) et `voice/` (reconnaissance vocale) du N64.
 
 ### Cœur GB/GBC : un fichier par composant
 

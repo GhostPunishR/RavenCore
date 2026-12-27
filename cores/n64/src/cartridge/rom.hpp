@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -30,8 +31,12 @@ public:
     static constexpr std::size_t boot_size = 0x1000; // en-tête et programme de démarrage
     static constexpr std::size_t maximum_size = 0xFC00000; // du bas de la zone à la PIF
 
-    // Lève CartridgeError si ce n'est pas une image de cartouche N64.
+    // Lève RomLoadError si ce n'est pas une image de cartouche N64.
     explicit Rom(std::vector<std::uint8_t> image);
+    // Le port de la cartouche, vide : un disque 64DD se joue seul.
+    [[nodiscard]] static std::shared_ptr<const Rom> none();
+
+    [[nodiscard]] bool present() const noexcept { return !image_.empty(); }
 
     [[nodiscard]] const RomHeader& header() const noexcept { return header_; }
     [[nodiscard]] std::span<const std::uint8_t> bytes() const noexcept { return image_; }
@@ -47,6 +52,8 @@ public:
     }
 
 private:
+    Rom() = default;
+
     std::vector<std::uint8_t> image_;
     RomHeader header_;
     mutable std::optional<std::array<std::uint8_t, 32>> hash_;

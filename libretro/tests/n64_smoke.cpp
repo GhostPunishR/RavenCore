@@ -1,7 +1,7 @@
 #include <libretro.h>
 
 #include "check.hpp"
-#include "test_rom.hpp"
+#include "n64_program.hpp"
 
 #include <algorithm>
 #include <array>
@@ -32,58 +32,14 @@ namespace {
 using ravenemu::testing::check;
 using namespace ravenemu::n64::testing;
 
-constexpr std::uint32_t screen = 0x00100000, commands = 0x2000, answers = 0x2080, sound = 0x3000, save_copy = 0x4000;
+constexpr std::uint32_t commands = 0x2000, answers = 0x2080, sound = 0x3000, save_copy = 0x4000;
 
-// Le programme, et de quoi l'écrire.
-struct Program {
-    enum Register : unsigned { zero, video, pixels, serial, cartridge, audio, ram, t0, t1, reply, address };
-    static constexpr unsigned and_ = 0x24, or_ = 0x25;
-
-    std::vector<std::uint32_t> code;
-
-    void add(std::uint32_t word) { code.push_back(word); }
-    void load(unsigned target, std::uint32_t value) {
-        add(mips::lui(target, value >> 16U));
-        add(mips::ori(target, target, value & 0xFFFFU));
-    }
-    void store(unsigned base, int offset, std::uint32_t value) {
-        load(t0, value);
-        add(mips::sw(t0, base, offset));
-    }
-    // Attend que le bit 0 d'un registre d'état retombe.
-    void wait(unsigned base, int offset) {
-        add(mips::lw(t0, base, offset));
-        add(mips::nop);
-        add(mips::immediate(0x0C, t0, t0, 1)); // ANDI
-        add(mips::immediate(0x05, 0, t0, -4)); // BNE
-        add(mips::nop);
-    }
-    void exchange(std::uint32_t from, std::uint32_t to) {
-        store(serial, 0x00, from);
-        store(serial, 0x10, 0x1FC007C0);
-        wait(serial, 0x18);
-        store(serial, 0x00, to);
-        store(serial, 0x04, 0x1FC007C0);
-        wait(serial, 0x18);
-    }
-
+struct Program : N64Program {
     void prepare() {
         using namespace mips;
-        load(video, 0xA4400000);
-        load(pixels, 0xA0000000 + screen);
-        load(serial, 0xA4800000);
         load(cartridge, 0xA4600000);
         load(audio, 0xA4500000);
-        load(ram, 0xA0000000);
-        store(video, 0x04, screen);
-        store(video, 0x08, 320);
-        store(video, 0x18, 525);
-        store(video, 0x1C, 3093);
-        store(video, 0x24, 0x006C02EC);
-        store(video, 0x28, 0x002501FF);
-        store(video, 0x30, 0x200);
-        store(video, 0x34, 0x400);
-        store(video, 0x00, 0x303);
+        show_picture();
 
         // Le compteur de la SRAM.
         store(cartridge, 0x00, save_copy);
@@ -170,6 +126,8 @@ std::optional<retro_game_geometry> new_geometry;
 std::size_t described = 0, ports = 0;
 std::string last_message;
 std::array<int, 4> motors{};
+bool achievements = false;
+std::optional<retro_memory_descriptor> system_memory;
 
 bool set_motor(unsigned port, retro_rumble_effect effect, std::uint16_t strength) {
     check(effect == RETRO_RUMBLE_STRONG, "un seul moteur");
@@ -190,6 +148,13 @@ bool environment(unsigned command, void* value) {
         for (auto* info = static_cast<const retro_controller_info*>(value); info->types; ++info) ++ports;
         return true;
     case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: static_cast<retro_rumble_interface*>(value)->set_rumble_state = set_motor; return true;
+    case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS: achievements = *static_cast<const bool*>(value); return true;
+    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+        const auto& map = *static_cast<const retro_memory_map*>(value);
+        check(map.num_descriptors == 1, "une seule zone de mémoire");
+        system_memory = map.descriptors[0];
+        return true;
+    }
     case RETRO_ENVIRONMENT_SET_MESSAGE: last_message = static_cast<const retro_message*>(value)->msg; return true;
     case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: *static_cast<int*>(value) = av_flags; return true;
     case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *static_cast<unsigned*>(value) = 2; return true;
@@ -247,9 +212,9 @@ void metadata_test() {
     retro_system_info system{};
     retro_get_system_info(&system);
     check(std::string{system.library_name} == "RavenN64" && std::string{system.library_version} == RAVENEMU_VERSION, "nom et version");
-    check(std::string{system.valid_extensions} == "z64|n64|v64" && !system.need_fullpath, "extensions");
+    check(std::string{system.valid_extensions} == "z64|n64|v64|ndd" && !system.need_fullpath, "extensions");
     check(retro_api_version() == RETRO_API_VERSION, "version de l'interface");
-    check(declared_options.size() == 6, "six options");
+    check(declared_options.size() == 7, "sept options");
 }
 
 void refused_rom_test() {
@@ -267,7 +232,7 @@ void picture_and_sound_test() {
     check(info.geometry.max_width == 640 && info.geometry.max_height == 576, "taille maximale");
     check(std::abs(info.geometry.aspect_ratio - 4.0F / 3.0F) < 0.001F, "image en 4/3");
     check(retro_get_region() == RETRO_REGION_NTSC, "région");
-    check(described == 4 * 18 && ports == 4, "commandes des quatre manettes décrites");
+    check(described == 4 * 18 + 1 && ports == 4, "commandes des quatre manettes décrites");
     run(5);
     check(frame_width == 320 && frame_height > 200 && frame_pitch == frame_width * 4, "taille de l'image");
     samples.clear();
@@ -355,7 +320,7 @@ void rumble_test() {
 }
 
 void save_test(const std::vector<std::uint8_t>& rom) {
-    check(retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == sram_at + 0x20000 && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0, "taille de la sauvegarde");
+    check(retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == sram_at + 0x20000 + 32 && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0, "taille de la sauvegarde");
     const auto counter = [] { return frame[2]; };
     check(counter() == 0xFFFFFF, "SRAM neuve");
     const auto* address = save_ram();
@@ -404,6 +369,46 @@ void state_test() {
     check(frame[0] == 0 && frame_width == 320, "et le jeu continue");
 }
 
+// L'octet `address` de la console, là où RetroAchievements le cherche.
+std::uint8_t achievement_byte(std::uint32_t address) { return static_cast<const std::uint8_t*>(system_memory->ptr)[address ^ 3U]; }
+
+void achievements_test() {
+    check(achievements && system_memory && system_memory->flags == RETRO_MEMDESC_SYSTEM_RAM, "RetroAchievements annoncé");
+    check(system_memory->start == 0x80000000 && system_memory->len == 0x800000 && system_memory->offset == 0, "la mémoire centrale, à son adresse");
+    run(2);
+    // Le tampon de son : deux échantillons de 16 bits, 0x1000 et 0xF000.
+    check(achievement_byte(sound) == 0x10 && achievement_byte(sound + 1) == 0 && achievement_byte(sound + 2) == 0xF0, "par mots retournés");
+    held[RETRO_DEVICE_ID_JOYPAD_B] = true;
+    run(2);
+    check(achievement_byte(screen) == 0x80, "refaite à chaque trame");
+    held = {};
+    run(2);
+    check(achievement_byte(screen) == 0, "encore");
+}
+
+void cheat_test() {
+    // Un point que le jeu ne dessine pas.
+    constexpr std::size_t point = 10;
+    retro_cheat_set(0, true, "81100028 1234+8110002A 5600");
+    run(1);
+    check(frame[point] == 0, "le code s'applique après la trame");
+    run(1);
+    check(frame[point] == 0x123456, "puis se voit");
+    retro_cheat_reset();
+    retro_cheat_set(1, true, "8910002C ABCD");
+    run(2);
+    check(frame[point + 1] == 0, "le bouton GameShark n'est pas appuyé");
+    held[RETRO_DEVICE_ID_JOYPAD_L3] = true;
+    run(2);
+    check(frame[point + 1] == 0xABCD00, "il l'est");
+    held = {};
+    last_message.clear();
+    retro_cheat_set(2, true, "GAGNER");
+    check(last_message.find("code de triche 3") != std::string::npos, "un code refusé dit pourquoi");
+    retro_cheat_set(1, false, nullptr);
+    retro_cheat_reset();
+}
+
 void pal_test() {
     check(load(build_rom(program(), 'P')), "jeu européen");
     retro_system_av_info info{};
@@ -413,6 +418,7 @@ void pal_test() {
     const auto large = retro_serialize_size();
     set_option("ravenemu_n64_expansion_pak", "disabled");
     check(load(build_rom(program(), 'P')) && retro_serialize_size() < large, "sans Expansion Pak");
+    check(system_memory->len == 0x400000, "la carte mémoire non plus n'a que 4 Mio");
 }
 
 } // namespace
@@ -435,6 +441,8 @@ int main() {
         rumble_test();
         save_test(rom);
         state_test();
+        achievements_test();
+        cheat_test();
         pal_test();
         retro_unload_game();
         retro_deinit();

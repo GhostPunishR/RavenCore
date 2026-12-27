@@ -1,4 +1,5 @@
 #include "check.hpp"
+#include "joybus_host.hpp"
 #include "serial/peripheral_chip.hpp"
 #include "support/big_endian.hpp"
 
@@ -16,59 +17,11 @@
 namespace {
 
 using namespace ravenemu::n64;
+using namespace ravenemu::n64::testing;
 using ravenemu::testing::check;
 
-using Bytes = std::vector<std::uint8_t>;
-
-struct Reply {
-    std::uint8_t error = 0; // les deux bits hauts de la longueur attendue
-    Bytes bytes;
-};
-
-// La PIF seule, avec une manette dans la première prise.
-struct Bus {
-    explicit Bus(Eeprom::Size eeprom = Eeprom::Size::kbit4) : chip{*save, eeprom} { chip.port(0).set_controller({.connected = true}); }
-
-    std::unique_ptr<SaveData> save = std::make_unique<SaveData>();
-    PeripheralChip chip;
-
-    // Pose un échange sur un canal, le fait faire, et rend la réponse.
-    Reply send(std::size_t channel, const Bytes& sent, std::size_t expected) {
-        auto ram = chip.ram();
-        std::ranges::fill(ram, std::uint8_t{0});
-        std::size_t at = channel; // un zéro saute un canal
-        ram[at++] = static_cast<std::uint8_t>(sent.size());
-        ram[at++] = static_cast<std::uint8_t>(expected);
-        std::ranges::copy(sent, ram.begin() + static_cast<std::ptrdiff_t>(at));
-        at += sent.size();
-        const std::size_t answer = at;
-        ram[at + expected] = 0xFE;
-        ram[63] = 1;
-        chip.written();
-        chip.before_read();
-        Reply reply;
-        reply.error = ram[channel + 1] & 0xC0U;
-        reply.bytes.assign(ram.begin() + static_cast<std::ptrdiff_t>(answer), ram.begin() + static_cast<std::ptrdiff_t>(answer + expected));
-        return reply;
-    }
-    std::uint8_t status() { return send(0, {0x00}, 3).bytes[2]; }
-    // `address` porte déjà sa somme de contrôle.
-    Reply read_pak(std::uint32_t address) { return send(0, {0x02, static_cast<std::uint8_t>(address >> 8U), static_cast<std::uint8_t>(address)}, 33); }
-    Reply write_pak(std::uint32_t address, const Bytes& data) {
-        Bytes sent{0x03, static_cast<std::uint8_t>(address >> 8U), static_cast<std::uint8_t>(address)};
-        sent.insert(sent.end(), data.begin(), data.end());
-        return send(0, sent, 1);
-    }
-};
-
-Bytes counting(std::size_t count, std::uint8_t first = 0) {
-    Bytes bytes(count);
-    std::iota(bytes.begin(), bytes.end(), first);
-    return bytes;
-}
-
 void eeprom_answers_on_the_fifth_channel() {
-    Bus bus;
+    JoybusHost bus;
     check(bus.send(4, {0x00}, 3).bytes == Bytes{0x00, 0x80, 0x00}, "4 Kbit");
     check(bus.send(4, {0x04, 0x05}, 8).bytes == Bytes(8, 0xFF), "bloc vierge");
     Bytes write{0x05, 0x05};
@@ -80,19 +33,19 @@ void eeprom_answers_on_the_fifth_channel() {
     check(bus.send(4, {0x01}, 4).error == 0x80, "elle ne connaît pas les boutons");
     check(bus.send(4, {0x04}, 8).error == 0x80, "commande sans numéro de bloc");
 
-    Bus large{Eeprom::Size::kbit16};
+    JoybusHost large{Eeprom::Size::kbit16};
     check(large.send(4, {0xFF}, 3).bytes == Bytes{0x00, 0xC0, 0x00}, "16 Kbit");
     write[1] = 0xFF;
     static_cast<void>(large.send(4, write, 1));
     check(large.save->eeprom().back() == 0x37, "dernier bloc");
 
-    Bus none{Eeprom::Size::absent};
+    JoybusHost none{Eeprom::Size::absent};
     check(none.send(4, {0x00}, 3).error == 0x80, "pas de puce, pas de réponse");
     check(bus.send(5, {0x00}, 3).error == 0x80, "personne au bout du sixième canal");
 }
 
 void controllers_say_what_is_plugged_in() {
-    Bus bus;
+    JoybusHost bus;
     check(bus.send(0, {0x00}, 3).bytes == Bytes{0x05, 0x00, 0x02}, "une manette, sans accessoire");
     check(bus.send(1, {0x00}, 3).error == 0x80, "prise vide");
     bus.chip.port(0).insert(Accessory::controller_pak);
@@ -108,7 +61,7 @@ void controllers_say_what_is_plugged_in() {
 }
 
 void controller_pak_blocks_are_checked() {
-    Bus bus;
+    JoybusHost bus;
     bus.chip.port(0).insert(Accessory::controller_pak);
     // 0x0407 : l'adresse 0x0400 et sa somme de contrôle.
     const auto written = bus.write_pak(0x0407, counting(32));
@@ -133,7 +86,7 @@ void controller_pak_blocks_are_checked() {
 }
 
 void rumble_pak_turns_its_motor() {
-    Bus bus;
+    JoybusHost bus;
     bus.chip.port(0).insert(Accessory::rumble_pak);
     const auto identity = bus.read_pak(0x8001);
     check(std::all_of(identity.bytes.begin(), identity.bytes.end() - 1, [](std::uint8_t byte) { return byte == 0x80; }), "reconnaissable");

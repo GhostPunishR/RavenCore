@@ -67,6 +67,8 @@ Rom::Rom(std::vector<std::uint8_t> image) : image_(std::move(image)) {
     header_ = read_header(image_);
 }
 
+std::shared_ptr<const Rom> Rom::none() { return std::shared_ptr<const Rom>(new Rom); }
+
 const std::array<std::uint8_t, 32>& Rom::hash() const {
     if (!hash_) hash_ = ravenemu::detail::sha256(image_);
     return *hash_;

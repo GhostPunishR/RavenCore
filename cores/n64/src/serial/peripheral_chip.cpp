@@ -38,6 +38,7 @@ void PeripheralChip::before_read() noexcept {
             continue;
         }
         if (sent == skip_channel || sent == reset_channel) {
+            if (sent == reset_channel && channel < port_count) ports_[channel].reset();
             ++position;
             ++channel;
             continue;
@@ -61,7 +62,10 @@ void PeripheralChip::exchange(std::size_t channel, std::size_t header, std::size
     if (sent != 0) {
         const auto bytes = std::span<const std::uint8_t>{ram_}.subspan(header + 2, sent);
         if (channel < port_count) reply = ports_[channel].answer(bytes);
-        else if (channel == port_count) reply = eeprom_.answer(bytes);
+        if (channel == port_count) {
+            reply = eeprom_.answer(bytes);
+            if (reply.length == 0) reply = clock_.answer(bytes);
+        }
     }
     if (reply.length == 0) {
         status = static_cast<std::uint8_t>(status | no_device);
