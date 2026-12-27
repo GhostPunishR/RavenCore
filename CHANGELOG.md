@@ -29,7 +29,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - **Son** : ramené à 48 000 Hz quelle que soit la cadence du jeu, sans couture entre deux tampons, en calcul entier.
   - **États instantanés** : format « RVNS » version 2, 9,7 Mo avec l'Expansion Pak, sauvegardes comprises. Un état abîmé, tronqué ou d'une autre ROM est refusé.
   - Tests : `n64_raven_save`, `n64_raven_accessory`, `n64_raven_audio` et `n64_raven_state`.
-- **Cœur Nintendo 64, trois premières étapes** (`cores/n64/`) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a pas encore d'API C, et n'est pas destiné à RavenEmu.
+- **Cœur Nintendo 64, trois premières étapes** (`cores/n64/`) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur et sans ROM de la PIF. Il n'a pas encore d'API C.
   - **VR4300** : instructions entières de 32 et 64 bits, branchements, accès mal alignés, LL et SC, TLB, exceptions, compteur. Flottants simples et doubles dans les quatre arrondis, avec leurs causes d'exception.
   - **Console** : RDRAM de 4 ou 8 Mio, bus, cartouche dans ses trois ordres d'octets, copies de la cartouche et du RSP, interruptions, manettes, tampons audio, image de 16 et 32 bits, entrelacée ou non, NTSC et PAL.
   - **Démarrage direct** : l'état que laisse la PIF, puis le programme de démarrage de la cartouche.

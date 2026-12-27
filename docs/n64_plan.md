@@ -1,6 +1,6 @@
 # Cœur Nintendo 64 : plan
 
-Ce document décrit le cœur Nintendo 64 de RavenCore (`cores/n64/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. Le cœur est en construction. Son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ; il n'a pas encore d'API C. **Il est destiné à RetroArch, pas à l'application RavenEmu** : c'est une décision du propriétaire. **Un seul jeu du commerce y a été essayé**, sur ses premières minutes ; le reste des essais tient à des ROMs du domaine public.
+Ce document décrit le cœur Nintendo 64 de RavenCore (`cores/n64/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. Le cœur est en construction. Son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ; il n'a pas encore d'API C. Il s'essaie dans RetroArch et, sur décision du propriétaire, il entre dans RavenEmu Android, comme les autres cœurs. **Un seul jeu du commerce y a été essayé**, sur ses premières minutes ; le reste des essais tient à des ROMs du domaine public.
 
 ## Règles de travail
 
