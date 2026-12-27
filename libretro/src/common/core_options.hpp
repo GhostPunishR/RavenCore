@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-// Options d'un cœur, communes à RavenGBC, RavenGBA et RavenNDS : libellées en
+// Options d'un cœur, déclarées de la même façon par tous : libellées en
 // français et rangées par catégories pour un frontend qui connaît les options
 // v2 ; un plus ancien reçoit la liste simple « Libellé; a|b|c ». Le premier
 // choix est la valeur par défaut.
