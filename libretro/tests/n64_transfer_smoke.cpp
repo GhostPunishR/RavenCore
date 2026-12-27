@@ -121,8 +121,8 @@ bool load(const std::vector<std::uint8_t>& rom, const std::vector<std::uint8_t>&
 }
 
 void subsystem_test() {
-    check(subsystems.size() == 4, "d'une à quatre cartouches Game Boy");
-    for (std::size_t index = 0; index < subsystems.size(); ++index) {
+    check(subsystems.size() == 5, "d'une à quatre cartouches Game Boy, ou un disque");
+    for (std::size_t index = 0; index < 4; ++index) {
         const auto& info = subsystems[index];
         check(info.num_roms == index + 2, "le jeu N64 en plus");
         check(std::string{info.roms[0].valid_extensions} == "z64|n64|v64" && std::string{info.roms[1].valid_extensions} == "gb|gbc", "extensions");
