@@ -87,6 +87,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Corrigé
 
+- **CI : les ROMs de test publiques restent en cache.** Trois passages ont échoué avant toute compilation, parce que leur serveur répondait 503. Le cache de GitHub Actions garde les 15 ROMs GBA et l'archive GB/GBC (4,7 Mo), et leur SHA-256 est vérifié à chaque passage. Elles ne sont toujours pas dans le dépôt.
 - **3D NDS : `BOX_TEST` répond vraiment** (`ppu/geometry/polygon_assembler.cpp`). Un jeu demande ainsi si un objet est à l'écran avant de le dessiner ; RavenCore répondait toujours oui. Les six faces de la boîte passent maintenant par le même découpage que les polygones (GBATEK, « DS 3D Tests »). Une boîte qui contient tout le volume de vue est « dehors », comme l'écrit GBATEK.
   - GXSTAT bit 0 reste levé tant qu'un test attend dans le FIFO : à 0 trop tôt, le jeu lisait la réponse du test d'avant.
   - En local, sur Pokémon Argent SoulSilver, 40 à 70 % des tests répondent « dehors » au village, sur la route et au laboratoire : ces objets ne sont plus envoyés, et une image compte environ 2 % d'instructions de moins (`valgrind --tool=callgrind`).

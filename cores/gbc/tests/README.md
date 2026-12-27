@@ -145,7 +145,9 @@ ctest --test-dir build -R gbc_rom_ --output-on-failure
 ```
 
 Chaque test devient un test CTest `gbc_rom_<id>`. La CI Linux et la passe
-ASan/UBSan les exécutent tous.
+ASan/UBSan les exécutent tous. L'archive reste dans le cache de GitHub Actions
+d'un passage à l'autre, et `fetch_test_roms.sh` en vérifie l'empreinte à chaque
+fois.
 
 | Suite | Tests | Critère de réussite |
 | --- | --- | --- |
