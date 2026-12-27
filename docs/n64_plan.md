@@ -57,7 +57,7 @@ Quelques choix :
 - **Listes du RDP par tranches de 20 000 cycles du RCP**, placées par l'ordonnanceur. L'interruption de fin arrive quand la durée estimée du tracé est écoulée. Comme la console, le RDP lit jusqu'à 240 octets de commandes d'avance.
 
 - **Son à cadence fixe.** Chaque jeu choisit sa cadence et peut en changer ; la sortie est toujours à 48 000 Hz, silences compris. Chaque échantillon de sortie a sa date sur l'horloge de la console et se calcule entre ses quatre voisins, en entiers : le résultat ne dépend pas de l'hôte. Deux tampons qui se suivent se raccordent sans couture.
-- **États instantanés décrits une seule fois.** Chaque composant a une fonction `serialize`, qui sert à écrire et à relire, avec l'archive commune aux cœurs (`cores/common/`). Une valeur qui servira d'indice, de borne ou de date est vérifiée : un état abîmé est refusé. Le format commence par « RVNS », sa version (2), la console et l'empreinte de la ROM ; celles du disque 64DD et des cartouches Game Boy suivent. Il ne contient aucune taille propre à la plateforme.
+- **États instantanés décrits une seule fois.** Chaque composant a une fonction `serialize`, qui sert à écrire et à relire, avec l'archive commune aux cœurs (`cores/common/`). Une valeur qui servira d'indice, de borne ou de date est vérifiée : un état abîmé est refusé. Le format commence par « RVNS », sa version (3), la console et l'empreinte de la ROM ; celles du disque 64DD et des cartouches Game Boy suivent. Il ne contient aucune taille propre à la plateforme.
 
 ## Sauvegardes
 

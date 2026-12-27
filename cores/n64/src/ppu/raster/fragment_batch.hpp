@@ -29,6 +29,7 @@ struct alignas(64) FragmentBatch {
     // Couverture : zéro à huit huitièmes, et si le coin haut gauche en est.
     Lane<std::uint8_t> coverage;
     Lane<std::uint8_t> corner_covered;
+    Lane<std::uint32_t> noise; // si le combineur ou le mélangeur s'en sert
 
     // Interpolés en s15.16, puis réduits.
     Lane<std::int32_t> s, t, w;

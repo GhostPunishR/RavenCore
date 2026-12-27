@@ -16,7 +16,7 @@ namespace ravenemu::n64 {
 namespace {
 
 constexpr std::uint32_t magic = 0x52564E53; // « RVNS »
-constexpr std::uint16_t version = 2;
+constexpr std::uint16_t version = 3;
 constexpr std::uint8_t console = 4; // 0 : Game Boy, 2 : GBA, 3 : DS
 
 } // namespace

@@ -1,6 +1,7 @@
 #include "ppu/raster/color_combiner.hpp"
 
 #include "ppu/raster/nine_bit_color.hpp"
+#include "ppu/raster/point_noise.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -184,15 +185,6 @@ void ColorCombiner::run_chained(const FragmentBatch& batch, ColorLanes& result) 
     }
 }
 
-void ColorCombiner::prepare_noise(std::size_t count) noexcept {
-    for (std::size_t i = 0; i < count; ++i) {
-        noise_state_ ^= noise_state_ << 13U;
-        noise_state_ ^= noise_state_ >> 17U;
-        noise_state_ ^= noise_state_ << 5U;
-        noise_[i] = static_cast<std::int16_t>(((noise_state_ >> 16U) & 0xE0U) | 0x10U);
-    }
-}
-
 // Incrustation : l'alpha dit à quelle distance de la couleur clé on se trouve.
 void ColorCombiner::apply_key(const ColorLanes& raw, std::size_t count, ColorLanes& out) const noexcept {
     for (std::size_t i = 0; i < count; ++i) {
@@ -206,7 +198,9 @@ void ColorCombiner::apply_key(const ColorLanes& raw, std::size_t count, ColorLan
 
 void ColorCombiner::run(FragmentBatch& batch) noexcept {
     static constexpr ColorLanes nothing{};
-    if (uses_noise_) prepare_noise(batch.count);
+    if (uses_noise_) {
+        for (std::size_t i = 0; i < batch.count; ++i) noise_[i] = static_cast<std::int16_t>(NoiseBits::color(batch.noise[i]));
+    }
     ColorLanes result;
     if (chained_) {
         run_chained(batch, result);

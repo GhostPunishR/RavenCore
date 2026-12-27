@@ -21,13 +21,14 @@ public:
 
     [[nodiscard]] TextureNeeds texture_needs() const noexcept { return needs_; }
     [[nodiscard]] bool uses_shade() const noexcept { return uses_shade_; }
+    [[nodiscard]] bool uses_noise() const noexcept { return uses_noise_; }
 
     // Remplit `combined`, borné entre 0 et 255.
     void run(FragmentBatch& batch) noexcept;
 
     // Le reste se recalcule d'après les réglages.
     template <class Archive>
-    void serialize(Archive& archive) { archive(last_, noise_state_); }
+    void serialize(Archive& archive) { archive(last_); }
 
 private:
     // Le cycle d'une équation : le seul, ou l'un des deux. Les textures arrivent
@@ -77,7 +78,6 @@ private:
     [[nodiscard]] const std::int16_t* lane(Input input, const FragmentBatch& batch, const ColorLanes& previous) const noexcept;
     void run_cycle(const Cycle& cycle, const FragmentBatch& batch, const ColorLanes& previous, ColorLanes& out) const noexcept;
     void run_chained(const FragmentBatch& batch, ColorLanes& result) noexcept;
-    void prepare_noise(std::size_t count) noexcept;
     void apply_key(const ColorLanes& raw, std::size_t count, ColorLanes& out) const noexcept;
 
     alignas(64) std::array<Lane<std::int16_t>, constant_count> constants_{};
@@ -86,7 +86,6 @@ private:
     std::array<std::int16_t, 3> key_width_{};
     std::array<std::int16_t, 4> last_{}; // le résultat du dernier point, si `chained_`
     TextureNeeds needs_;
-    std::uint32_t noise_state_ = 0x2545F491U;
     bool two_cycles_ = false;
     bool chained_ = false; // le premier cycle lit le registre « combiné »
     bool chroma_key_ = false;

@@ -43,6 +43,7 @@ namespace {
 
 void Rasterizer::draw(const Primitive& primitive) noexcept {
     if (!configured_) configure();
+    noise_.next_primitive();
     switch (state_.modes.cycle_type) {
     case CycleType::fill: fill(primitive); break;
     case CycleType::copy: copy(primitive); break;
@@ -58,6 +59,7 @@ void Rasterizer::configure() noexcept {
     shaded_ = combiner_.uses_shade() || blender_.uses_shade_alpha();
     textured_ = needs.any();
     deep_ = state_.modes.depth_compare || state_.modes.depth_update;
+    noisy_ = combiner_.uses_noise() || blender_.uses_noise();
 }
 
 // Remplissage : la couleur de 32 bits se répète le long de la mémoire.
@@ -186,6 +188,9 @@ void Rasterizer::flush() noexcept {
         }
     }
     if (batch_.count != 0) {
+        if (noisy_) {
+            for (std::size_t i = 0; i < batch_.count; ++i) batch_.noise[i] = noise_.at(batch_.pixel[i]);
+        }
         texture_unit_.run(batch_);
         combiner_.run(batch_);
         blender_.run(batch_, image_);

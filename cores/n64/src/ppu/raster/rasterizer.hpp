@@ -6,6 +6,7 @@
 #include "ppu/raster/depth_unit.hpp"
 #include "ppu/raster/edge_walker.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/point_noise.hpp"
 #include "ppu/raster/primitive.hpp"
 #include "ppu/raster/render_state.hpp"
 #include "ppu/raster/texture_unit.hpp"
@@ -28,7 +29,7 @@ public:
     // Entre deux figures, il ne reste que le bruit et la dernière couleur.
     template <class Archive>
     void serialize(Archive& archive) {
-        archive(combiner_, blender_);
+        archive(combiner_, noise_);
         if constexpr (Archive::loading) state_changed();
     }
 
@@ -53,11 +54,13 @@ private:
     DepthUnit depth_;
     ColorCombiner combiner_;
     Blender blender_;
+    PointNoise noise_;
     FragmentBatch batch_;
     bool configured_ = false;
     bool shaded_ = false;   // la couleur interpolée sert à quelque chose
     bool textured_ = false; // la texture aussi
     bool deep_ = false;     // la profondeur interpolée aussi
+    bool noisy_ = false;    // et le bruit
 };
 
 } // namespace ravenemu::n64
