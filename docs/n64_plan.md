@@ -28,8 +28,8 @@ L'espace de noms est `ravenemu::n64`, la cible CMake `n64_raven_core`. Les dossi
 
 | Dossier | Contenu |
 | --- | --- |
-| `cpu/` | VR4300 : entiers (`integer_unit`), accès mémoire (`memory_unit`), registres système (`system_control`), TLB (`tlb`), flottants (`float_unit`, `float_arithmetic`), décodage et boucle (`interpreter`), exceptions (`cpu`) |
-| `memory/` | RDRAM et ses registres, bus physique |
+| `cpu/` | VR4300 : entiers (`integer_unit`), accès mémoire (`memory_unit`), registres système (`system_control`), TLB (`tlb`), flottants (`float_unit`, `float_arithmetic`), décodage et boucle (`interpreter`), boucle courte pour les instructions les plus courantes (`quick_run`), exceptions (`cpu`) |
+| `memory/` | RDRAM et ses registres, bus physique ; blocs dont un tracé en cours se sert encore (`drawing_claims`) |
 | `machine/` | Assemblage, ordonnanceur, démarrage direct, états instantanés (`machine_state`) |
 | `interrupts/` | Interface MIPS du RCP (MI) et lignes d'interruption du processeur |
 | `cartridge/` | Image de la cartouche dans ses trois ordres d'octets, en-tête, circuit de démarrage (CIC) ; sauvegardes (`save_data`), choix de la puce (`save_type`), EEPROM (`eeprom`), SRAM et FlashRAM (`save_memory`, `flash`), horloge (`real_time_clock`) |
@@ -39,8 +39,8 @@ L'espace de noms est `ravenemu::n64`, la cible CMake `n64_raven_core`. Les dossi
 | `serial/` | Interface série (SI), RAM de la PIF (`peripheral_chip`), prises des manettes et leurs accessoires (`controller_port`), format du Controller Pak (`controller_pak`), Transfer Pak (`transfer_pak`), appareil à commande vocale (`voice_unit`) |
 | `voice/` | Reconnaissance vocale : analyse du son (`speech_analyzer`, `speech_recorder`, `heard_speech`), sons de la parole (`phone`), prononciation des mots américains et japonais (`sound_codes`, `kana`) et de quoi les lire à l'écran (`spelling`), choix du mot (`word_matcher`) |
 | `input/` | État d'une manette |
-| `ppu/` | Interface vidéo (VI) ; registres du RDP et commandes lues d'avance (`display_processor`, `command_queue`) |
-| `ppu/raster/` | Tracé du RDP : commandes (`command_processor`), réglages (`render_modes`, `render_state`, `tile`), bords et couverture (`primitive`, `edge_walker`), assemblage (`rasterizer`), textures (`texture_memory`, `texel_reader`, `texture_coordinates`, `texture_unit`), combineur (`color_combiner`), profondeur (`depth_unit`, `depth_format`), mélange (`blender`), image en mémoire (`color_image`), copie (`copy_painter`) |
+| `ppu/` | Interface vidéo (VI) ; registres du RDP et commandes lues d'avance (`display_processor`, `command_queue`) ; tracés sur d'autres fils (`drawing_threads`) et où ils doivent s'attendre (`drawing_partition`) |
+| `ppu/raster/` | Tracé du RDP : commandes (`command_processor`, `command_decoder`), leur durée et les zones qu'elles touchent (`drawing_forecast`), réglages (`render_modes`, `render_state`, `tile`), bords et couverture (`primitive`, `edge_walker`), assemblage (`rasterizer`), textures (`texture_memory`, `texel_reader`, `texture_coordinates`, `texture_unit`), combineur (`color_combiner`), profondeur (`depth_unit`, `depth_format`), mélange (`blender`), bruit (`point_noise`), image en mémoire (`color_image`), copie (`copy_painter`) |
 | `apu/` | Interface audio (AI) et sortie à 48 000 Hz (`audio_output`) |
 | `rsp/` | RSP : mémoires, registres et DMA (`signal_processor`), unité scalaire (`scalar_unit`), unité vectorielle (`vector_unit` et ses opérations par famille : `vector_multiply`, `vector_arithmetic`, `vector_select`, `vector_divide`, `vector_memory`), huit voies calculées ensemble sur l'hôte (`lane_vector`) |
 
@@ -55,6 +55,10 @@ Quelques choix :
 - **RDP par lots de 64 points.** Les points d'une même primitive traversent ensemble chaque étape : bords et couverture, profondeur, texture, combineur, mélange, écriture. Un point caché sort du lot avant la texture. Chaque étape est une boucle simple, que le compilateur vectorise. Les réglages (équation du combineur, mode de mélange) sont décodés une fois par lot, pas par point.
 - **Effacer et copier ont leur propre chemin** : le remplissage écrit des mots entiers.
 - **Listes du RDP par tranches de 20 000 cycles du RCP**, placées par l'ordonnanceur. L'interruption de fin arrive quand la durée estimée du tracé est écoulée. Comme la console, le RDP lit jusqu'à 240 octets de commandes d'avance.
+- **Tracés du RDP sur un ou deux autres fils**, deux si l'hôte a au moins quatre cœurs. La durée d'un tracé et les zones qu'il touche se déduisent de sa commande seule : la machine continue sans attendre ses points. Chaque bloc de 256 octets de la RDRAM retient le dernier tracé qui l'écrit et le dernier qui s'en sert ; le processeur, le RSP, les DMA et l'affichage n'attendent que celui-là. À deux, chaque fil exécute toutes les commandes mais ne trace qu'une ligne sur deux. Ils se retrouvent quand une texture est prise dans l'image ou quand l'image change ; un seul trace les figures dont les lignes se mêlent. Le résultat est le même, octet pour octet, avec zéro, un ou deux fils.
+- **Bruit du RDP propre à chaque point** : il dépend de sa place et du numéro de la figure, pas de l'ordre des tracés.
+- **Boucles d'attente sautées.** Quand le processeur tourne dans une boucle vide jusqu'à la prochaine interruption, l'horloge avance d'un coup.
+- **Programmes du RSP décodés une fois**, à l'écriture de l'IMEM. Un jeu change rarement de programme, et exécute le même des milliers de fois par trame.
 
 - **Son à cadence fixe.** Chaque jeu choisit sa cadence et peut en changer ; la sortie est toujours à 48 000 Hz, silences compris. Chaque échantillon de sortie a sa date sur l'horloge de la console et se calcule entre ses quatre voisins, en entiers : le résultat ne dépend pas de l'hôte. Deux tampons qui se suivent se raccordent sans couture.
 - **États instantanés décrits une seule fois.** Chaque composant a une fonction `serialize`, qui sert à écrire et à relire, avec l'archive commune aux cœurs (`cores/common/`). Une valeur qui servira d'indice, de borne ou de date est vérifiée : un état abîmé est refusé. Le format commence par « RVNS », sa version (3), la console et l'empreinte de la ROM ; celles du disque 64DD et des cartouches Game Boy suivent. Il ne contient aucune taille propre à la plateforme.
@@ -130,9 +134,27 @@ Rien de cela n'a été essayé avec un vrai disque ni avec une vraie mémoire de
 | 2. RSP | Unité scalaire, unité vectorielle, synchronisation avec le processeur | Fait |
 | 3. RDP | Rendu logiciel : rectangles, triangles, textures, combineur, mélange, profondeur | Fait |
 | 4. Jeux | Sauvegardes (EEPROM, SRAM, FlashRAM, Controller Pak), Rumble Pak, son à cadence fixe, états instantanés, cœur Libretro d'essai ; Transfer Pak, horloge, micro, 64DD, codes GameShark et RetroAchievements | Fait ; reste à essayer avec des jeux |
-| 5. Vitesse | Mesures sur téléphone, puis recompilation dynamique et rendu sur plusieurs fils si nécessaire | À faire |
+| 5. Vitesse | Rendu sur d'autres fils, instructions décodées d'avance, boucles d'attente sautées ; mesures sur téléphone, puis recompilation dynamique si nécessaire | En cours : reste à mesurer sur un téléphone |
 
-**La vitesse est le principal risque.** Une Nintendo 64 demande bien plus de calcul qu'un DS : un processeur à 93,75 MHz, un processeur vectoriel et un rendu 3D texturé. Un interpréteur et un rendu logiciel peuvent ne pas suffire sur un téléphone. Une trame dure 16,7 ms. Sur la machine de développement (x86-64), le processeur seul en prend de 5 à 10. Le RSP en ajoute environ 6 s'il ne s'arrête jamais, sur un mélange d'instructions de toutes les familles :
+**La vitesse est le principal risque.** Une Nintendo 64 demande bien plus de calcul qu'un DS : un processeur à 93,75 MHz, un processeur vectoriel et un rendu 3D texturé. Un interpréteur et un rendu logiciel peuvent ne pas suffire sur un téléphone. Une trame dure 16,7 ms (20 ms en version européenne).
+
+Le premier essai sur un téléphone, avant l'étape 5, l'a confirmé : le jeu tournait en dessous de sa vitesse et le son craquait. Durée d'une trame de ce jeu (version européenne, 20 ms disponibles) sur la machine de développement (x86-64, quatre cœurs), les trames espacées comme à l'écran :
+
+| Scène | Avant, moyenne | Avant, 95 % des trames sous | Après, moyenne | Après, 95 % des trames sous |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 19,6 ms | 44,3 ms | 8,3 ms | 17,8 ms |
+| 2 | 9,8 ms | 11,8 ms | 2,4 ms | 3,2 ms |
+| 3 | 14,1 ms | 19,9 ms | 3,4 ms | 4,8 ms |
+| 5 | 17,8 ms | 33,8 ms | 8,7 ms | 19,1 ms |
+| 7 | 14,2 ms | 27,3 ms | 5,8 ms | 15,9 ms |
+| 11 | 12,1 ms | 21,8 ms | 4,0 ms | 11,4 ms |
+| 13 | 17,4 ms | 30,9 ms | 7,6 ms | 13,4 ms |
+| 14 | 15,0 ms | 28,6 ms | 6,2 ms | 14,7 ms |
+| **Moyenne** | **15,0 ms** | | **5,8 ms** | |
+
+Un jeu ne dessine pas à chaque trame : celles où il dessine coûtent bien plus que les autres. Le gain n'a pas encore été mesuré sur un téléphone.
+
+Les deux tableaux suivants datent d'avant l'étape 5. Le processeur seul prenait alors de 5 à 10 ms par trame. Le RSP en ajoutait environ 6 s'il ne s'arrêtait jamais, sur un mélange d'instructions de toutes les familles :
 
 | Instructions du RSP | Clang, ns par instruction | GCC |
 | --- | ---: | ---: |
@@ -154,7 +176,7 @@ Le RDP coûte selon la surface tracée. Une image de 320 × 240 compte 76 800 po
 | Petits triangles de 21 points, un cycle | 91 |
 | Petits triangles de 21 points, deux cycles | 109 |
 
-Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés sur tout l'écran coûtent donc de 13 à 16 ms : une trame entière à 60 images/s, avant le processeur et le RSP. Le rendu sur plusieurs fils de l'étape 5 sera sans doute nécessaire. Rien n'a été mesuré sur un téléphone.
+Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés sur tout l'écran coûtent donc de 13 à 16 ms : une trame entière à 60 images/s, avant le processeur et le RSP. C'est pourquoi le tracé va sur d'autres fils.
 
 ## Limites connues
 
@@ -179,7 +201,7 @@ Effacer l'image et la profondeur prend 22 µs. Trois couches de points filtrés 
 
 **En local**, hors du dépôt et de la CI :
 
-- **Un jeu du commerce** (3D, version européenne), par une manette scriptée : introduction, menus, dialogues, déplacements en intérieur et en extérieur, menu de pause, sauvegarde rechargée après extinction, puis 14 600 trames d'appuis au hasard. Ni plantage ni image cassée ; le son n'a ni saut ni saturation. Par le cœur Libretro : un état relu redonne la même suite, et deux codes GameShark ont l'effet attendu. Il lui faut 10 à 15 ms par trame de 20 ms sur la machine de développement, avec des pointes à 35 ms quand le jeu dessine ; jamais plus de 60 ms pour trois trames de suite dans les deux passages mesurés trame par trame.
+- **Un jeu du commerce** (3D, version européenne), par une manette scriptée : introduction, menus, dialogues, déplacements en intérieur et en extérieur, menu de pause, sauvegarde rechargée après extinction, puis 14 600 trames d'appuis au hasard. Ni plantage ni image cassée ; le son n'a ni saut ni saturation. Par le cœur Libretro : un état relu redonne la même suite, et deux codes GameShark ont l'effet attendu. Sa vitesse est à l'étape 5. Quatorze scènes de 150 trames et deux démarrages donnent les mêmes images, le même son et les mêmes états avant et après les optimisations, au bruit du RDP près.
 - **Flottants** : 512 000 additions, produits, quotients et racines, dans les quatre arrondis, comparés à un calcul exact en fractions. Aucun écart, avec GCC comme avec Clang.
 - **Entrées au hasard** : code, registres et images de cartouche aléatoires sous ASan et UBSan. Aucune erreur.
 - **RSP, deux écritures comparées** : une première version, voie par voie, et la version actuelle exécutent les mêmes 24 200 programmes tirés au hasard. Registres, drapeaux, accumulateur et DMEM sont identiques, avec Clang, GCC, en 32 bits et sans les vecteurs de l'hôte.
