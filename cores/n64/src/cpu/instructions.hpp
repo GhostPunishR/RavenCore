@@ -151,51 +151,49 @@ void Cpu::take_branch(std::uint32_t op) noexcept {
     }
 }
 
-template <class T, bool Signed>
-void Cpu::load_register(std::uint32_t op) noexcept {
-    T value{};
-    if (!load(registers_[rs(op)] + immediate(op), value)) return;
-    if constexpr (Signed) set_reg(rt(op), static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::make_signed_t<T>>(value))));
+// Un accès aligné : ce qu'il transporte, et le registre qu'il sert.
+template <unsigned index>
+struct MemoryAccess {
+    static constexpr bool writing = index == 0x28 || index == 0x29 || index == 0x2B || index == 0x39 || index == 0x3D || index == 0x3F;
+    static constexpr bool floating = instruction_kind(index) == InstructionKind::float_memory;
+    static constexpr bool signed_value = index == 0x20 || index == 0x21 || index == 0x23;
+    static constexpr unsigned size = index == 0x20 || index == 0x24 || index == 0x28                                       ? 1
+                                     : index == 0x21 || index == 0x25 || index == 0x29                                     ? 2
+                                     : index == 0x35 || index == 0x37 || index == 0x3D || index == 0x3F                    ? 8
+                                                                                                                           : 4;
+    using Value = std::conditional_t<size == 1, std::uint8_t, std::conditional_t<size == 2, std::uint16_t, std::conditional_t<size == 4, std::uint32_t, std::uint64_t>>>;
+};
+
+template <unsigned index>
+std::uint64_t Cpu::value_to_store(std::uint32_t op) const noexcept {
+    using Access = MemoryAccess<index>;
+    if constexpr (!Access::floating) return registers_[rt(op)];
+    else if constexpr (Access::size == 4) return floats_.read_word(rt(op));
+    else return floats_.read_double(rt(op));
+}
+
+template <unsigned index, class T>
+void Cpu::receive(std::uint32_t op, T value) noexcept {
+    using Access = MemoryAccess<index>;
+    if constexpr (Access::floating && Access::size == 4) floats_.write_word(rt(op), value);
+    else if constexpr (Access::floating) floats_.write_double(rt(op), value);
+    else if constexpr (Access::signed_value) set_reg(rt(op), static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::make_signed_t<T>>(value))));
     else set_reg(rt(op), value);
-}
-
-template <class T>
-void Cpu::load_float(std::uint32_t op) noexcept {
-    if (!require_coprocessor(1)) return;
-    T value{};
-    if (!load(registers_[rs(op)] + immediate(op), value)) return;
-    if constexpr (sizeof(T) == 4) floats_.write_word(rt(op), value);
-    else floats_.write_double(rt(op), value);
-}
-
-template <class T>
-void Cpu::store_float(std::uint32_t op) noexcept {
-    if (!require_coprocessor(1)) return;
-    const std::uint64_t value = sizeof(T) == 4 ? floats_.read_word(rt(op)) : floats_.read_double(rt(op));
-    static_cast<void>(store<T>(registers_[rs(op)] + immediate(op), value));
 }
 
 template <unsigned index>
 void Cpu::access_memory(std::uint32_t op) noexcept {
+    using Access = MemoryAccess<index>;
+    using Value = typename Access::Value;
+    if constexpr (Access::floating) {
+        if (!require_coprocessor(1)) return;
+    }
     const auto address = registers_[rs(op)] + immediate(op);
-    const auto value = registers_[rt(op)];
-    switch (index) {
-    case 0x20: load_register<std::uint8_t, true>(op); break;
-    case 0x21: load_register<std::uint16_t, true>(op); break;
-    case 0x23: load_register<std::uint32_t, true>(op); break;
-    case 0x24: load_register<std::uint8_t, false>(op); break;
-    case 0x25: load_register<std::uint16_t, false>(op); break;
-    case 0x27: load_register<std::uint32_t, false>(op); break;
-    case 0x28: static_cast<void>(store<std::uint8_t>(address, value)); break;
-    case 0x29: static_cast<void>(store<std::uint16_t>(address, value)); break;
-    case 0x2B: static_cast<void>(store<std::uint32_t>(address, value)); break;
-    case 0x31: load_float<std::uint32_t>(op); break;
-    case 0x35: load_float<std::uint64_t>(op); break;
-    case 0x37: load_register<std::uint64_t, false>(op); break;
-    case 0x39: store_float<std::uint32_t>(op); break;
-    case 0x3D: store_float<std::uint64_t>(op); break;
-    case 0x3F: static_cast<void>(store<std::uint64_t>(address, value)); break;
-    default: break;
+    if constexpr (Access::writing) {
+        static_cast<void>(store<Value>(address, value_to_store<index>(op)));
+    } else {
+        Value value{};
+        if (load(address, value)) receive<index>(op, value);
     }
 }
 

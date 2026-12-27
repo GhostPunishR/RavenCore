@@ -41,7 +41,9 @@ bool Cpu::fetch(std::uint32_t& instruction) noexcept {
 }
 
 void Cpu::run() noexcept {
-    while (scheduler_.now < scheduler_.next()) step();
+    while (scheduler_.now < scheduler_.next()) {
+        if (run_quickly()) step();
+    }
 }
 
 void Cpu::step() noexcept {

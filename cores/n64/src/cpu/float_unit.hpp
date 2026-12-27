@@ -74,4 +74,18 @@ private:
     bool full_ = true;
 };
 
+inline std::uint32_t FloatUnit::read_word(unsigned index) const noexcept {
+    if (full_ || (index & 1U) == 0) return static_cast<std::uint32_t>(registers_[index]);
+    return static_cast<std::uint32_t>(registers_[index & ~1U] >> 32U);
+}
+
+inline void FloatUnit::write_word(unsigned index, std::uint32_t value) noexcept {
+    if (full_ || (index & 1U) == 0) {
+        registers_[index] = (registers_[index] & 0xFFFFFFFF00000000ULL) | value;
+    } else {
+        auto& pair = registers_[index & ~1U];
+        pair = (pair & 0xFFFFFFFFULL) | (static_cast<std::uint64_t>(value) << 32U);
+    }
+}
+
 } // namespace ravenemu::n64

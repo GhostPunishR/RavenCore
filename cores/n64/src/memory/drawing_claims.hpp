@@ -31,7 +31,7 @@ class DrawingClaims {
 public:
     static constexpr std::uint32_t block_size = 256;
 
-    explicit DrawingClaims(std::size_t bytes) : blocks_(bytes / block_size), changed_(bytes / block_size, true) {}
+    explicit DrawingClaims(std::size_t bytes) : blocks_(bytes / block_size), changed_(bytes / block_size, true), drawn_pages_(bytes / page_size) {}
 
     void set_waiter(DrawingWaiter* waiter) noexcept { waiter_ = waiter; }
 
@@ -45,6 +45,7 @@ public:
             if (written) {
                 blocks_[index].written = rank;
                 changed_[index] = true;
+                drawn_pages_[index / (page_size / block_size)] = rank;
             }
         }
         latest_ = rank;
@@ -56,6 +57,12 @@ public:
         const std::size_t block = address / block_size;
         settle(blocks_[block].used);
         changed_[block] = true;
+    }
+    // Vrai si un tracé doit encore écrire dans la page de 4 Kio de cet octet.
+    [[nodiscard]] bool is_page_drawn(std::size_t address) noexcept {
+        const DrawingRank rank = drawn_pages_[address / page_size];
+        if (rank > finished_) [[unlikely]] finished_ = waiter_->wait_for(finished_);
+        return rank > finished_;
     }
     // Attend tous les tracés.
     void finish() noexcept { settle(latest_); }
@@ -75,6 +82,7 @@ public:
 
 private:
     static constexpr std::uint32_t address_space = 0x01000000;
+    static constexpr std::uint32_t page_size = 4096;
 
     struct Block {
         DrawingRank written = 0; // dernier tracé qui y écrit
@@ -87,6 +95,7 @@ private:
 
     std::vector<Block> blocks_;
     std::vector<std::uint8_t> changed_;
+    std::vector<DrawingRank> drawn_pages_; // dernier tracé qui écrit dans chaque page
     DrawingRank latest_ = 0;
     DrawingRank finished_ = 0; // le dernier que l'on sait fini
     DrawingWaiter* waiter_ = nullptr;

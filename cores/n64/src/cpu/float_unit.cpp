@@ -34,20 +34,6 @@ constexpr Bits<F> produced_nan = sizeof(F) == 4 ? Bits<F>{0x7FBFFFFFU} : static_
 
 } // namespace
 
-std::uint32_t FloatUnit::read_word(unsigned index) const noexcept {
-    if (full_ || (index & 1U) == 0) return static_cast<std::uint32_t>(registers_[index]);
-    return static_cast<std::uint32_t>(registers_[index & ~1U] >> 32U);
-}
-
-void FloatUnit::write_word(unsigned index, std::uint32_t value) noexcept {
-    if (full_ || (index & 1U) == 0) {
-        registers_[index] = (registers_[index] & 0xFFFFFFFF00000000ULL) | value;
-    } else {
-        auto& pair = registers_[index & ~1U];
-        pair = (pair & 0xFFFFFFFFULL) | (static_cast<std::uint64_t>(value) << 32U);
-    }
-}
-
 // Les opérations 32 bits lisent toujours la moitié basse. Sans registres
 // entiers, le premier opérande perd le bit bas de son numéro, pas le second.
 template <class F>
