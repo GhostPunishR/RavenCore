@@ -170,6 +170,8 @@ std::optional<retro_game_geometry> new_geometry;
 std::size_t described = 0, ports = 0;
 std::string last_message;
 std::array<int, 4> motors{};
+bool achievements = false;
+std::optional<retro_memory_descriptor> system_memory;
 
 bool set_motor(unsigned port, retro_rumble_effect effect, std::uint16_t strength) {
     check(effect == RETRO_RUMBLE_STRONG, "un seul moteur");
@@ -190,6 +192,13 @@ bool environment(unsigned command, void* value) {
         for (auto* info = static_cast<const retro_controller_info*>(value); info->types; ++info) ++ports;
         return true;
     case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: static_cast<retro_rumble_interface*>(value)->set_rumble_state = set_motor; return true;
+    case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS: achievements = *static_cast<const bool*>(value); return true;
+    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+        const auto& map = *static_cast<const retro_memory_map*>(value);
+        check(map.num_descriptors == 1, "une seule zone de mémoire");
+        system_memory = map.descriptors[0];
+        return true;
+    }
     case RETRO_ENVIRONMENT_SET_MESSAGE: last_message = static_cast<const retro_message*>(value)->msg; return true;
     case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: *static_cast<int*>(value) = av_flags; return true;
     case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *static_cast<unsigned*>(value) = 2; return true;
@@ -267,7 +276,7 @@ void picture_and_sound_test() {
     check(info.geometry.max_width == 640 && info.geometry.max_height == 576, "taille maximale");
     check(std::abs(info.geometry.aspect_ratio - 4.0F / 3.0F) < 0.001F, "image en 4/3");
     check(retro_get_region() == RETRO_REGION_NTSC, "région");
-    check(described == 4 * 18 && ports == 4, "commandes des quatre manettes décrites");
+    check(described == 4 * 18 + 1 && ports == 4, "commandes des quatre manettes décrites");
     run(5);
     check(frame_width == 320 && frame_height > 200 && frame_pitch == frame_width * 4, "taille de l'image");
     samples.clear();
@@ -404,6 +413,46 @@ void state_test() {
     check(frame[0] == 0 && frame_width == 320, "et le jeu continue");
 }
 
+// L'octet `address` de la console, là où RetroAchievements le cherche.
+std::uint8_t achievement_byte(std::uint32_t address) { return static_cast<const std::uint8_t*>(system_memory->ptr)[address ^ 3U]; }
+
+void achievements_test() {
+    check(achievements && system_memory && system_memory->flags == RETRO_MEMDESC_SYSTEM_RAM, "RetroAchievements annoncé");
+    check(system_memory->start == 0x80000000 && system_memory->len == 0x800000 && system_memory->offset == 0, "la mémoire centrale, à son adresse");
+    run(2);
+    // Le tampon de son : deux échantillons de 16 bits, 0x1000 et 0xF000.
+    check(achievement_byte(sound) == 0x10 && achievement_byte(sound + 1) == 0 && achievement_byte(sound + 2) == 0xF0, "par mots retournés");
+    held[RETRO_DEVICE_ID_JOYPAD_B] = true;
+    run(2);
+    check(achievement_byte(screen) == 0x80, "refaite à chaque trame");
+    held = {};
+    run(2);
+    check(achievement_byte(screen) == 0, "encore");
+}
+
+void cheat_test() {
+    // Un point que le jeu ne dessine pas.
+    constexpr std::size_t point = 10;
+    retro_cheat_set(0, true, "81100028 1234+8110002A 5600");
+    run(1);
+    check(frame[point] == 0, "le code s'applique après la trame");
+    run(1);
+    check(frame[point] == 0x123456, "puis se voit");
+    retro_cheat_reset();
+    retro_cheat_set(1, true, "8910002C ABCD");
+    run(2);
+    check(frame[point + 1] == 0, "le bouton GameShark n'est pas appuyé");
+    held[RETRO_DEVICE_ID_JOYPAD_L3] = true;
+    run(2);
+    check(frame[point + 1] == 0xABCD00, "il l'est");
+    held = {};
+    last_message.clear();
+    retro_cheat_set(2, true, "GAGNER");
+    check(last_message.find("code de triche 3") != std::string::npos, "un code refusé dit pourquoi");
+    retro_cheat_set(1, false, nullptr);
+    retro_cheat_reset();
+}
+
 void pal_test() {
     check(load(build_rom(program(), 'P')), "jeu européen");
     retro_system_av_info info{};
@@ -413,6 +462,7 @@ void pal_test() {
     const auto large = retro_serialize_size();
     set_option("ravenemu_n64_expansion_pak", "disabled");
     check(load(build_rom(program(), 'P')) && retro_serialize_size() < large, "sans Expansion Pak");
+    check(system_memory->len == 0x400000, "la carte mémoire non plus n'a que 4 Mio");
 }
 
 } // namespace
@@ -435,6 +485,8 @@ int main() {
         rumble_test();
         save_test(rom);
         state_test();
+        achievements_test();
+        cheat_test();
         pal_test();
         retro_unload_game();
         retro_deinit();

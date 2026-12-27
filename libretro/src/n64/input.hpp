@@ -21,6 +21,8 @@ public:
     void connect(std::size_t port, bool connected) noexcept;
     // Pose l'état des manettes dans la console.
     void read(ravenemu::n64::Machine& machine) const;
+    // Le bouton de l'appareil GameShark, sur la première manette.
+    [[nodiscard]] bool gameshark_button() const;
     // Fait vibrer les manettes dont le moteur tourne.
     void rumble(const ravenemu::n64::Machine& machine);
     void stop_rumble();

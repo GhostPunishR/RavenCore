@@ -48,7 +48,7 @@ foreach(system IN ITEMS gbc gba)
 endforeach()
 # Not yet in the published archives (package.sh): the owner decides when.
 ravenemu_libretro_core(nds nds_raven_core src/nds/nds_libretro.cpp src/nds/options.cpp src/nds/screens.cpp)
-ravenemu_libretro_core(n64 n64_raven_core src/n64/input.cpp src/n64/n64_libretro.cpp src/n64/options.cpp)
+ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/input.cpp src/n64/n64_libretro.cpp src/n64/options.cpp)
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
 # it comes, RavenGBC set to Game Boy Color hardware, a GBA game on RavenGBA.

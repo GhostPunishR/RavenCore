@@ -34,6 +34,9 @@ constexpr std::array<Key, 14> keys{{
     {RETRO_DEVICE_ID_JOYPAD_SELECT, Button::c_up, "C-Up"},
 }};
 
+// Le bouton de l'appareil GameShark, qui n'est pas sur la manette.
+constexpr unsigned gameshark_key = RETRO_DEVICE_ID_JOYPAD_L3;
+
 // Un manche d'origine va jusqu'à 80 environ ; un jeu réglé pour lui réagirait
 // mal à 127.
 constexpr int stick_range = 80;
@@ -86,6 +89,7 @@ void N64Controllers::announce() {
         add_stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, "Control Stick X", "Control Stick Y");
         add_stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, "C-Left / C-Right", "C-Up / C-Down");
     }
+    descriptors.push_back({0, RETRO_DEVICE_JOYPAD, 0, gameshark_key, "GameShark"});
     descriptors.push_back({0, 0, 0, 0, nullptr});
     env_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, descriptors.data());
 
@@ -108,6 +112,8 @@ void N64Controllers::read(n64::Machine& machine) const {
         machine.set_controller(port, connected_[port] && input_cb ? read_pad(port) : n64::ControllerState{.connected = connected_[port]});
     }
 }
+
+bool N64Controllers::gameshark_button() const { return input_cb && input_cb(0, RETRO_DEVICE_JOYPAD, 0, gameshark_key) != 0; }
 
 void N64Controllers::rumble(const n64::Machine& machine) {
     for (std::size_t port = 0; port < count; ++port) set_rumble(port, machine.rumbling(port));

@@ -5,12 +5,17 @@
 // - Manettes : quatre, avec leur accessoire (n64/input.hpp, n64/options.hpp).
 // - Sauvegardes : SAVE_RAM contient, dans l'ordre, l'EEPROM (2 Kio), les quatre
 //   Controller Paks (32 Kio chacun), puis la SRAM ou la FlashRAM (128 Kio).
+// - Codes de triche : les codes GameShark (cheats/gameshark.hpp), une fois par
+//   trame ; le bouton de l'appareil est L3.
+// - RetroAchievements : la mémoire centrale (n64/achievements.hpp).
 #include "common/frontend.hpp"
 #include "common/state_container.hpp"
 
 #include <libretro.h>
 
+#include "cheats/gameshark.hpp"
 #include "machine/machine.hpp"
+#include "n64/achievements.hpp"
 #include "n64/input.hpp"
 #include "n64/options.hpp"
 
@@ -24,6 +29,7 @@
 #include <exception>
 #include <memory>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -45,6 +51,9 @@ struct Game {
     n64::SaveType save_type = n64::SaveType::automatic;
     bool expansion_pak = true;
     std::unique_ptr<n64::Machine> machine;
+    bool started = false; // la console a tourné depuis son allumage
+    n64::GameShark cheats;
+    N64AchievementMemory achievement_memory;
     std::size_t state_capacity = 0;
     std::size_t width = 320, height = 240;
     bool run_error_logged = false;
@@ -63,6 +72,14 @@ std::unique_ptr<n64::Machine> new_machine(const Game& owner) {
         owner.rom, n64::MachineOptions{.expansion_pak = owner.expansion_pak, .save_type = owner.save_type, .save = owner.save});
     plug_accessories(*machine);
     return machine;
+}
+
+// Certains codes changent le programme du jeu avant sa première instruction : au
+// chargement, puis à chaque redémarrage.
+void start_console() {
+    if (std::exchange(game->started, true) || !game->cheats.patches_boot()) return;
+    if (game->machine->run_to_entry_point()) game->cheats.patch_boot(game->machine->rdram());
+    else log_line(RETRO_LOG_WARN, "codes de démarrage non appliqués : le jeu n'a pas démarré");
 }
 
 retro_game_geometry geometry(std::size_t width, std::size_t height) {
@@ -105,8 +122,8 @@ void retro_set_environment(retro_environment_t callback) {
     if (!env_cb) return;
     retro_log_callback logging{};
     log_cb = env_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) ? logging.log : nullptr;
-    // La carte mémoire de RetroAchievements n'est pas encore déclarée.
-    bool achievements = false;
+    // La carte mémoire vient avec le jeu (n64/achievements.hpp).
+    bool achievements = true;
     env_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
     n64_options::declare();
 }
@@ -157,6 +174,7 @@ bool retro_load_game(const struct retro_game_info* info) {
         loaded->state_capacity = state_header + loaded->machine->save_state().size() + n64::Machine::state_growth;
         game = std::move(loaded);
         controllers.announce();
+        game->achievement_memory.declare(game->machine->rdram().bytes());
         return true;
     } catch (const std::exception& error) {
         game.reset();
@@ -178,6 +196,7 @@ void retro_reset(void) {
     if (!game) return;
     try {
         game->machine = new_machine(*game);
+        game->started = false;
     } catch (const std::exception& error) {
         log_failure(RETRO_LOG_ERROR, "redémarrage refusé", error.what());
     }
@@ -189,7 +208,10 @@ void retro_run(void) {
         auto& machine = *game->machine;
         if (n64_options::updated()) plug_accessories(machine);
         controllers.read(machine);
+        start_console();
         machine.run_field();
+        game->cheats.run(machine.rdram(), controllers.gameshark_button());
+        game->achievement_memory.refresh(machine.rdram().bytes());
         controllers.rumble(machine);
         show_frame();
         // Le son sort de la console même quand le frontend n'en veut pas.
@@ -228,6 +250,7 @@ bool retro_unserialize(const void* data, std::size_t size) {
         machine->load_state(states->front());
         plug_accessories(*machine);
         game->machine = std::move(machine);
+        game->started = true;
         return true;
     } catch (const std::exception& error) {
         if (before) *game->save = *before;
@@ -235,9 +258,27 @@ bool retro_unserialize(const void* data, std::size_t size) {
         return false;
     }
 }
-// Les codes GameShark ne sont pas encore pris en charge.
-void retro_cheat_reset(void) {}
-void retro_cheat_set(unsigned, bool, const char*) {}
+void retro_cheat_reset(void) {
+    if (game) game->cheats.clear();
+}
+// Une entrée du menu : un code GameShark, ses lignes séparées par '+', des
+// espaces ou des retours à la ligne. Un code refusé dit pourquoi, à l'écran et
+// dans le journal ; sa place reste vide.
+void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+    if (!game) return;
+    try {
+        game->cheats.set(index, enabled && code && *code, code ? code : "");
+    } catch (const n64::GameSharkError& error) {
+        try {
+            const auto number = std::to_string(index + 1);
+            log_line(RETRO_LOG_WARN, "code de triche " + number + " refusé : " + error.what());
+            show_message(std::string{name} + " : code de triche " + number + " refusé (" + error.what() + ")");
+        } catch (const std::exception&) {
+        }
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "codes de triche non appliqués", error.what());
+    }
+}
 unsigned retro_get_region(void) { return is_pal() ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
 
 void* retro_get_memory_data(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? game->save->bytes().data() : nullptr; }
