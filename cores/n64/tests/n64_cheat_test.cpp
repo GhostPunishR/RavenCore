@@ -108,6 +108,8 @@ void repeated_writes() {
     check(memory.read<std::uint32_t>(0x160) == 0 && memory.read<std::uint8_t>(0x170) == 1, "condition fausse : ni répétition, ni écriture");
     run(memory, "D0000140 0005 50000401 0000 80000160 0005");
     check(memory.read<std::uint32_t>(0x160) == 0x05050505, "condition vraie : tout s'écrit");
+    run(memory, "50001101 0000 80000200 0009 80000220 0001");
+    check(memory.read<std::uint8_t>(0x210) == 9 && memory.read<std::uint8_t>(0x211) == 0 && memory.read<std::uint8_t>(0x221) == 0, "dix-sept fois, puis une");
     run(memory, "50000201 0000 88000180 0007");
     check(memory.read<std::uint16_t>(0x180) == 0, "un code à bouton se répète aussi");
     run(memory, "50000201 0000 88000180 0007", true);

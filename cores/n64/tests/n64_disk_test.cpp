@@ -80,11 +80,26 @@ void defective_tracks_are_skipped() {
     check(geometry.block_at(0, 157, 1).has_value(), "jusqu'à la dernière piste de la bande");
     check(geometry.block_at(1, 158 + 157, 1) == 858U, "sur la face 1 aussi");
 
+    // Chaque bande a sa propre liste, qui finit où commence la suivante.
+    std::array<std::uint8_t, 0xE8> uneven{};
+    uneven[0x08] = 1;
+    for (std::size_t band = 1; band < 16; ++band) uneven[0x08 + band] = 3;
+    uneven[0x20] = 5;
+    uneven[0x21] = 0;
+    uneven[0x22] = 2;
+    const DiskGeometry own_lists{0, uneven};
+    check(!own_lists.block_at(0, 5, 0) && own_lists.block_at(0, 0, 0) == 0U, "un défaut dans la première bande");
+    check(!own_lists.block_at(0, 158, 0) && own_lists.block_at(0, 159, 0) == 292U && !own_lists.block_at(0, 160, 0), "deux dans la suivante");
+    check(own_lists.block_at(0, 163, 0).has_value() && own_lists.block_at(0, 316, 0).has_value(), "sans ceux des autres bandes");
+
     // Une liste folle ne fait perdre aucun bloc.
     std::array<std::uint8_t, 0xE8> nonsense;
     nonsense.fill(0xFF);
     const DiskGeometry spoiled{3, nonsense};
     check(spoiled.offset(DiskGeometry::block_count) == disk_image_size && spoiled.block_at(0, 0, 0) == 0U, "description abîmée");
+    for (std::size_t i = 0x20; i < nonsense.size(); ++i) nonsense[i] = static_cast<std::uint8_t>(i - 0x20);
+    const DiskGeometry overfull{3, nonsense};
+    check(!overfull.block_at(0, 11, 0) && overfull.block_at(0, 12, 0) == 0U && overfull.block_at(0, 157, 0).has_value(), "jamais plus de défauts que de pistes de réserve");
 }
 
 void images_are_recognised() {
@@ -102,6 +117,9 @@ void images_are_recognised() {
     expect_failure<ravenemu::RomLoadError>([] { Disk{std::vector<std::uint8_t>(1000)}; }, "fichier trop court");
     expect_failure<ravenemu::RomLoadError>([] { Disk{std::vector<std::uint8_t>(disk_image_size)}; }, "disque vide");
     expect_failure<ravenemu::RomLoadError>([] { Disk{std::vector<std::uint8_t>(DiskGeometry::physical_size)}; }, "disque vide, par pistes");
+    auto development = build_disk(development_disk);
+    std::fill_n(development.begin() + 2 * 232 * 85, 2 * 232 * 85, std::uint8_t{0});
+    check(Disk{development}.region() == DiskRegion::development, "de secours aussi sur un disque de développement");
     auto unknown = build_disk(0x12345678);
     expect_failure<ravenemu::RomLoadError>([&] { Disk{unknown}; }, "région inconnue");
     // La description d'un disque de développement à la place de celle d'un disque du commerce.
@@ -149,6 +167,9 @@ void a_track_ordered_image_is_reordered() {
     for (std::size_t block = 0; block < DiskGeometry::block_count; ++block)
         check(std::ranges::equal(numbered.block(block), reordered.block(block)), "mêmes blocs");
     check(numbered.hash() == reordered.hash(), "même disque");
+    // Un premier exemplaire qui n'est pas d'un disque du commerce : le suivant sert.
+    std::fill_n(physical.begin(), 4, std::uint8_t{0});
+    check(Disk{physical}.region() == DiskRegion::japan, "description de secours");
 }
 
 void writes_are_reported() {
@@ -162,6 +183,10 @@ void writes_are_reported() {
     check(change && change->offset == 3 * 192 && change->length == 3 * 192, "l'étendue des écritures");
     check(disk.writable_area()[3 * 192] == 0xA5 && disk.writable_area()[6 * 192] == disk_byte(first_written_block, 6 * 192), "et rien à côté");
     check(!disk.take_change(), "une seule fois");
+    disk.write_sector(first_written_block, 5, sector);
+    disk.write_sector(first_written_block, 3, sector);
+    const auto backwards = disk.take_change();
+    check(backwards && backwards->offset == 3 * 192 && backwards->length == 3 * 192, "dans n'importe quel ordre");
     const auto before = disk.hash();
     disk.write_sector(100, 0, std::vector<std::uint8_t>(232, 1));
     check(!disk.take_change() && disk.hash() == before, "la partie figée n'est pas gardée");

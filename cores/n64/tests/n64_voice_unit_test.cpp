@@ -169,7 +169,15 @@ void dictionary_is_read() {
     check(game.unit().expected_word(3).size() == 33, "le mot le plus long tient dans quatre paquets");
     game.send_entry({0x0003, 0x0000, 0x0020, 0x0001, 0x0009, 0x1234, 0x0000}, 4);
     game.send_entry({0x0003, 0x0000, 0x0020, 0x0002, 0x0009, 0xFFD5, 0x0000}, 4);
-    check(game.unit().word_count() == 6 && game.unit().expected_word(4).empty() && game.unit().expected_word(5).empty(), "un mot abîmé garde sa place, vide");
+    // Un nombre de sons faux, puis un mot plus long que ne le permet l'appareil.
+    game.send_entry({0x0003, 0x0000, 0x0020, 0x0001, 0x0009, 0x000C, 0xFFCA, 0x0000}, 4);
+    Numbers endless{0x0003, 0x0000, 0x0020, 45};
+    endless.insert(endless.end(), 45, 0x009);
+    endless.push_back(static_cast<std::uint16_t>(0x10000 - (0x20 + 45 + 45 * 9)));
+    endless.push_back(0);
+    game.send_entry(endless, 6);
+    check(game.unit().word_count() == 8, "un mot abîmé garde sa place");
+    for (std::size_t i = 4; i < 8; ++i) check(game.unit().expected_word(i).empty(), "vide");
     game.run(2, 1);
     check(game.unit().word_count() == 0, "le dictionnaire s'efface");
     for (int i = 0; i < 260; ++i) game.send_american({0x009});
@@ -197,6 +205,12 @@ void mask_chooses_the_words() {
     check(expected == std::vector<std::size_t>({0, 15, 19}), "un bit par mot attendu");
     game.send_american({0x009});
     check(game.unit().word_count() == 21, "après un masque, un mot reste un mot");
+    // Un long dictionnaire : son masque vient dans le paquet qui suit son marqueur.
+    game.run(2, 160);
+    for (int i = 0; i < 160; ++i) game.send_american({0x009});
+    check(!game.unit().expected_word(1).empty(), "le masque d'avant est oublié");
+    game.send_entry({0x0004, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x8000}, 2);
+    check(game.unit().expected_word(0).empty() && game.unit().expected_word(158).empty() && !game.unit().expected_word(159).empty(), "seul le dernier mot est attendu");
 }
 
 void a_spoken_word_is_recognized() {
@@ -209,6 +223,7 @@ void a_spoken_word_is_recognized() {
     check(results.errors() == 0 && results.count() >= 1 && results.word(0) == 1, "le bon mot en premier");
     check(results.deviance(0) < 1300 && results.deviance(0) <= results.deviance(1) && results.deviance(1) <= results.deviance(2), "du plus proche au plus lointain");
     check(results.word(3) == 0x7FFF && results.word(4) == 0x7FFF, "trois mots, donc trois résultats");
+    check(results.deviance(1) > 1600 && results.count() == 1, "les autres ne comptent pas");
     check(results.numbers[4] > 1000 && results.numbers[4] < 2200 && results.numbers[5] > 800, "les niveaux d'une voix ordinaire");
     check(results.numbers[6] >= 300 && results.numbers[6] <= 420 && results.numbers[6] % 16 == 0, "la durée, en millisecondes");
     // Sans nouvel ordre, il n'écoute plus.
@@ -219,6 +234,18 @@ void a_spoken_word_is_recognized() {
     static_cast<void>(game.hear(say_oh()));
     const auto masked = game.results();
     check(masked.word(0) != 1 && masked.word(1) != 1 && masked.word(2) == 0x7FFF, "un mot non attendu n'est pas reconnu");
+}
+
+void only_the_closest_words_count() {
+    Game game;
+    game.run(2, 3);
+    // « oh », « awe » et « or » se ressemblent.
+    for (const auto& sounds : {Numbers{0x1F8}, Numbers{0x123}, Numbers{0x21C}}) game.send_american(sounds);
+    game.run(5, 0);
+    static_cast<void>(game.hear(say_oh()));
+    const auto results = game.results();
+    check(results.word(0) == 0 && results.deviance(1) < 1600, "un voisin serait accepté seul");
+    check(results.count() == 1 && results.deviance(1) > results.deviance(0) + 100, "mais ne compte pas derrière un mot bien plus proche");
 }
 
 void the_microphone_can_be_closed() {
@@ -239,6 +266,9 @@ void noise_is_refused() {
     static_cast<void>(game.hear(bang));
     const auto results = game.results();
     check(game.mode() == 0 && results.errors() == 0x4000 && results.count() == 0, "un choc n'est pas un mot");
+    game.run(5, 0);
+    static_cast<void>(game.hear(SpeechSynthesizer{}.pause(300).vowel(540, 1000, 2400, 60, 0.04).vowel(540, 1000, 2400, 8, 12).pause(700).samples_with_noise()));
+    check(game.mode() == 0 && game.results().word(0) == 0x7FFF, "un claquement après un souffle n'est comparé à rien");
 }
 
 void a_noisy_room_is_reported() {
@@ -309,6 +339,7 @@ int main() {
         japanese_dictionary_is_read();
         mask_chooses_the_words();
         a_spoken_word_is_recognized();
+        only_the_closest_words_count();
         the_microphone_can_be_closed();
         noise_is_refused();
         a_noisy_room_is_reported();

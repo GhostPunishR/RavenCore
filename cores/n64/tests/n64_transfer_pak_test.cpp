@@ -99,6 +99,7 @@ void the_window_shows_the_cartridge() {
 
     reader.set(0xB000, 0);
     check(reader.game_read(0xA000) == Bytes(32, 0), "fenêtre refermée");
+    reader.game_write(0xA000, 0x99); // sans effet : la RAM est vérifiée plus bas
     reader.set(0xB000, 1);
     check(reader.game_read(0x4000)[5] == 0x15, "rouverte : la cartouche a redémarré");
     check(reader.game_read(0xA000) == Bytes(32, 0xFF), "sa RAM est refermée");
@@ -106,6 +107,13 @@ void the_window_shows_the_cartridge() {
     check(reader.game_read(0xA000) == counting(32, 0x40), "mais gardée");
     reader.set(0xB000, 1);
     check(reader.game_read(0xA000) == counting(32, 0x40), "la rouvrir sans la fermer ne change rien");
+    reader.set(0x8000, 0x84);
+    check(reader.game_read(0xA000) == counting(32, 0x40), "allumer un lecteur allumé non plus");
+
+    reader.chip.port(0).insert(Accessory::none);
+    reader.chip.port(0).insert(Accessory::transfer_pak);
+    reader.set(0x8000, 0x84);
+    check(reader.game_read(0x4000) == Bytes(32, 0), "rebranché, sa fenêtre est fermée");
 }
 
 void bad_addresses_are_ignored() {

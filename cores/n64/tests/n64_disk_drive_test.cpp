@@ -29,6 +29,7 @@ constexpr std::uint32_t command_register = 0x05000508;
 constexpr std::uint32_t status_register = command_register;
 constexpr std::uint32_t track_register = 0x0500050C;
 constexpr std::uint32_t transfer_register = 0x05000510;
+constexpr std::uint32_t sector_register = 0x0500051C;
 constexpr std::uint32_t reset_register = 0x05000520;
 constexpr std::uint32_t sector_byte_register = 0x05000528;
 constexpr std::uint32_t identity_register = 0x05000540;
@@ -55,6 +56,7 @@ constexpr std::uint32_t clear_command_interrupt = 0x01000000;
 constexpr std::uint32_t second_block = 0x005A0000;
 
 constexpr std::uint32_t running = 0x80000000;
+constexpr std::uint32_t another_block = 0x01000000;
 constexpr std::uint32_t sector_errors = 0x00600000;
 
 // Un lecteur seul, et de quoi lui parler comme un jeu.
@@ -117,6 +119,7 @@ struct Drive {
             for (unsigned sector = 0; sector < 85; ++sector) {
                 const auto status = next_interrupt();
                 check(status && (*status & data_request) != 0 && (*status & c2_request) == 0, "un secteur attend");
+                check(((read(transfer_register) & another_block) != 0) == (block + 1 < blocks), "un autre bloc suit, ou non");
                 check((read(transfer_register) & sector_errors) == 0, "sans erreur");
                 std::vector<std::uint8_t> bytes(sector_size);
                 drive.read(sector_buffer, bytes);
@@ -131,6 +134,7 @@ struct Drive {
             std::vector<std::uint8_t> correction(4 * sector_size, std::uint8_t{0xEE});
             drive.read(c2_buffer, correction);
             check(std::ranges::all_of(correction, [](auto byte) { return byte == 0; }), "aucune erreur à corriger");
+            check((read(status_register) & c2_request) == 0, "la correction est prise");
         }
         check((read(transfer_register) & running) != 0, "le secteur vide passe encore");
         check(!next_interrupt() && (read(transfer_register) & running) == 0, "puis le transfert s'arrête seul");
@@ -172,7 +176,18 @@ void the_mechanism_obeys() {
     drive.command(0x0001, 0x0123);
     const auto near = drive.scheduler.now - before;
     drive.command(0x0001, 0x0496);
-    check(drive.scheduler.now - before - near > near && near > 0, "une piste plus loin prend plus de temps");
+    const auto far = drive.scheduler.now - before - near;
+    check(far > near && near > 0, "une piste plus loin prend plus de temps");
+    drive.command(0x0004);
+    const auto stopped = drive.scheduler.now;
+    drive.command(0x0001, 0x0123);
+    check(drive.scheduler.now - stopped > 2 * far, "relancer le moteur aussi");
+
+    drive.write(data_register, 0x02000000);
+    drive.write(command_register, 0x00010000);
+    drive.write(command_register, 0x00770000);
+    while ((drive.read(status_register) & busy) != 0) drive.advance();
+    check(drive.read(track_register) == 0x62000000 && (drive.read(status_register) & command_failed) == 0, "une commande à la fois");
 }
 
 void failures_have_a_cause() {
@@ -232,19 +247,20 @@ void tracks_are_read() {
 
 void a_transfer_takes_its_time() {
     Drive drive;
-    drive.command(0x0001, 0x0000);
+    drive.command(0x0001, 18);
     drive.transfer(read_mode, 232);
     check(!drive.interrupted(), "le premier secteur se fait attendre");
     drive.next_interrupt();
     const auto first = drive.scheduler.now;
     drive.next_interrupt();
     check(drive.scheduler.now - first > cpu_frequency / 10'000, "les suivants aussi");
+    drive.write(transfer_register, read_mode | start);
     // Le jeu ne prend pas acte : le disque attend, et rien n'est perdu.
     std::array<std::uint8_t, 232> bytes{};
     while (!drive.interrupted()) drive.advance();
     for (int i = 0; i < 10; ++i) drive.advance();
     drive.drive.read(sector_buffer, bytes);
-    check(std::ranges::equal(bytes, drive.disk->sector(0, 2)), "le secteur est toujours là");
+    check(std::ranges::equal(bytes, drive.disk->sector(24, 2)), "le secteur est toujours là, et relancer un transfert en cours n'y change rien");
     drive.write(transfer_register, reset_transfer);
     check(!drive.interrupted() && (drive.read(status_register) & data_request) == 0 && !drive.advance(), "un transfert s'abandonne");
 
@@ -253,6 +269,25 @@ void a_transfer_takes_its_time() {
         check(!drive.interrupted(), "interruption masquée");
         drive.advance();
     }
+    drive.write(reset_register, 0xAAAA0000);
+    check(drive.advance() && !drive.advance() && (drive.read(transfer_register) & running) == 0, "remettre le lecteur à zéro l'arrête");
+}
+
+void the_disk_turns() {
+    Drive drive;
+    drive.command(0x0001, 0x0000);
+    const auto first_sector = [&](std::uint32_t half, unsigned expected) {
+        drive.transfer(read_mode | half, 232);
+        drive.next_interrupt();
+        check(drive.read(sector_register) >> 24U == expected, "numéro du secteur suivant sur la piste");
+        drive.write(transfer_register, reset_transfer);
+        return drive.scheduler.now;
+    };
+    constexpr Cycles turn = 180 * BufferManager::sector_time;
+    const auto once = first_sector(0, 1);
+    drive.scheduler.now += 1'234'567;
+    check((first_sector(0, 1) - once) % turn == 0, "un secteur passe une fois par tour");
+    check((first_sector(second_block, 91) - once) % turn == turn / 2, "le second bloc un demi-tour plus loin");
 }
 
 void unreadable_sectors_are_reported() {
@@ -320,6 +355,9 @@ void the_program_area_is_protected() {
     // figée au-delà. Son premier bloc est le 1443.
     drive.command(0x000B, 0x0001);
     check((try_to_write(drive, 465) & write_protected) != 0, "le type déclaré décide");
+    check((drive.command(0x0008) & write_protected) == 0, "le refus ne vaut que pour cette commande");
+    drive.command(0x000B, 0x0008);
+    check((try_to_write(drive, 465) & write_protected) != 0, "un type inconnu ne permet rien");
     drive.command(0x000B, 0x0000);
     check((try_to_write(drive, 465) & write_protected) == 0 && drive.disk->sector(first_written_block + 1, 0)[0] == 0x77, "zone 3 d'un type 0");
     drive.command(0x0001, 465);
@@ -396,10 +434,15 @@ void the_drive_memory_starts_the_disk() {
     check(!console.machine.run_to_entry_point(), "le début du jeu n'est pas connu");
 
     // Elle ne va pas avec un disque américain : la mémoire vide la remplace.
-    Console american{{.disk = std::make_shared<Disk>(build_disk(american_disk)), .disk_firmware = firmware}};
+    const auto american_copy = std::make_shared<Disk>(build_disk(american_disk));
+    Console american{{.disk = american_copy, .disk_firmware = firmware}};
     check(american.machine.run_to_entry_point(), "démarrage direct");
     check(american.word(0x0609FF00) >> 24U == 0x04 && american.word(0x06001010) == 0x2129FFF8, "une mémoire de la bonne région");
     check(console.word(0x0609FF00) >> 24U == 0xC3, "japonaise");
+    image[0x9FF00] = 0x04;
+    Console matching{{.disk = american_copy, .disk_firmware = std::make_shared<const Rom>(image)}};
+    matching.machine.run_field();
+    check(matching.machine.rdram().read<std::uint32_t>(0x200000) == 0xDE, "l'américaine a une autre graine");
 }
 
 void a_cartridge_comes_first() {
@@ -432,6 +475,7 @@ void a_game_reads_through_the_bus() {
     console.write(sector_byte_register, 231U << 16U);
     console.write(transfer_register, read_mode | start);
     check(wait() && (console.word(status_register) & data_request) != 0, "le secteur aussi");
+    check((machine.cpu().system().read(13) & 0x800U) == 0, "lire STATUS en prend acte");
     console.copy(4, sector_buffer, 232);
     check(machine.rdram().read<std::uint8_t>(0x100000 + 231) == disk_byte(24, 231), "copié en mémoire");
     check((console.word(status_register) & data_request) == 0, "la demande est servie");
@@ -480,6 +524,7 @@ int main() {
         the_clock_is_set_and_read();
         tracks_are_read();
         a_transfer_takes_its_time();
+        the_disk_turns();
         unreadable_sectors_are_reported();
         tracks_are_written();
         the_program_area_is_protected();

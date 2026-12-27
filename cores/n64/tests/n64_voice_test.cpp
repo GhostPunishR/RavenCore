@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "speech_synthesizer.hpp"
+#include "voice/heard_speech.hpp"
 #include "voice/pronunciation.hpp"
 #include "voice/speech_analyzer.hpp"
 #include "voice/speech_recorder.hpp"
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -109,15 +111,15 @@ std::vector<Pronunciation> dictionary() {
 
 void words_are_recognized() {
     const auto words = dictionary();
-    // Un homme, une femme, un enfant qui parle bas.
-    for (const auto& [pitch, mouth, volume] : {std::array{110.0, 1.0, 6000.0}, std::array{200.0, 1.13, 5000.0}, std::array{260.0, 1.25, 1200.0}}) {
+    // Un homme, une femme, un enfant qui parle bas, un tout-petit.
+    for (const auto& [pitch, mouth, volume] : {std::array{110.0, 1.0, 6000.0}, std::array{200.0, 1.13, 5000.0}, std::array{260.0, 1.25, 1200.0}, std::array{300.0, 1.4, 3000.0}}) {
         for (std::size_t expected = 0; expected < words.size(); ++expected) {
             SpeechSynthesizer voice{pitch, mouth, volume};
             spoken_words()[expected].say(voice);
             const auto matches = match_words(frames_of(voice.samples_with_noise()), words);
             const auto name = std::string{spoken_words()[expected].name} + " à " + std::to_string(static_cast<int>(pitch)) + " Hz";
             check(matches.size() == words.size() && matches.front().word == expected, name + " est reconnu");
-            check(matches.front().distance < 0.85F && std::ranges::is_sorted(matches, {}, &WordMatch::distance), "du plus proche au plus lointain");
+            check(matches.front().distance < 0.62F && std::ranges::is_sorted(matches, {}, &WordMatch::distance), "du plus proche au plus lointain");
         }
     }
 }
@@ -136,9 +138,28 @@ void unknown_words_are_left_out() {
     check(match_words(noise, words).front().distance > 0.85F, "un bruit n'est pas un mot");
 }
 
+// Un micro qui favorise les aigus de 6 dB : une part en est retirée.
+void the_microphone_matters_less() {
+    SpeechSynthesizer voice;
+    spoken_words()[3].say(voice);
+    const auto plain = frames_of(voice.samples_with_noise());
+    auto coloured = plain;
+    for (auto& frame : coloured)
+        for (std::size_t band = frame.bands.size() / 2; band < frame.bands.size(); ++band) frame.bands[band] = static_cast<std::uint8_t>(frame.bands[band] + 12);
+    const auto expected = hear_speech(plain, 1), heard = hear_speech(coloured, 1);
+    float difference = 0, count = 0;
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+        if (expected.frames[i].voicing <= 0.5F || expected.frames[i].level <= -15) continue;
+        for (std::size_t band = 0; band < expected.frames[i].shape.size(); ++band) difference += std::abs(heard.frames[i].shape[band] - expected.frames[i].shape[band]);
+        count += static_cast<float>(expected.frames[i].shape.size());
+    }
+    check(count > 0 && difference / count < 2.4F, "moins des trois décibels d'écart de chaque côté");
+}
+
 struct Recording {
     std::vector<SpeechFrame> speech;
     std::size_t begins = 0, ends = 0; // trames
+    unsigned before = 0, after = 0;   // bruit de fond mesuré au début et à la fin
 };
 Recording record(const Samples& samples, SpeechRecorder& recorder, const std::function<bool(std::size_t)>& open = [](std::size_t) { return true; }) {
     Recording result;
@@ -146,8 +167,14 @@ Recording record(const Samples& samples, SpeechRecorder& recorder, const std::fu
     for (const auto& heard : frames_of(samples)) {
         recorder.hear(heard, open(frame));
         ++frame;
-        if (recorder.speaking() && result.begins == 0) result.begins = frame;
-        if (recorder.finished() && result.ends == 0) result.ends = frame;
+        if (recorder.speaking() && result.begins == 0) {
+            result.begins = frame;
+            result.before = recorder.background();
+        }
+        if (recorder.finished() && result.ends == 0) {
+            result.ends = frame;
+            result.after = recorder.background();
+        }
     }
     if (recorder.finished()) result.speech = recorder.speech();
     return result;
@@ -197,6 +224,7 @@ void recorder_obeys_the_microphone_switch() {
     recorder.start();
     const auto cut = record(endless, recorder);
     check(cut.ends != 0 && cut.speech.size() <= SpeechRecorder::longest, "une voix sans fin s'arrête au bout de quatre secondes");
+    check(cut.after == cut.before, "et n'est pas prise pour du bruit");
 }
 
 } // namespace
@@ -209,6 +237,7 @@ int main() {
         words_can_be_read();
         words_are_recognized();
         unknown_words_are_left_out();
+        the_microphone_matters_less();
         recorder_cuts_out_the_speech();
         recorder_ignores_noise();
         recorder_obeys_the_microphone_switch();

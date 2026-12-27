@@ -104,8 +104,10 @@ void time_passes_while_the_console_is_off() {
     Cartridge after{end_of_1999 + 86'400 + 5};
     std::ranges::copy(before.save.bytes(), after.save.bytes().begin());
     check(after.read(2) == Bytes{0x05, 0x00, 0x80, 0x02, 0x03, 0x01, 0x80, 0x00, 0x00}, "un jour et cinq secondes plus tard");
-    std::ranges::fill(after.save.clock(), std::uint8_t{0x7F});
-    check(after.read(2).size() == 9, "un fichier abîmé ne gêne pas");
+    std::ranges::fill(after.save.clock(), std::uint8_t{0xFF});
+    after.save.clock()[1] = 0x00;
+    after.save.clock()[16] = 0x7F;
+    check(after.read(2)[7] == 0x91, "un fichier abîmé ne mène pas au-delà de neuf mille ans");
 }
 
 // Ce que la PIF répond sur le canal de la cartouche.
