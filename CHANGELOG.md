@@ -14,7 +14,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - **Transfer Pak** : le jeu et une à quatre cartouches Game Boy, par « Charger un contenu ». Chaque cartouche garde sa sauvegarde, au format de RavenGBC.
   - **Micro** des jeux à commande vocale : celui de l'appareil. Sans micro, R3 et la croix choisissent un mot.
   - **Disques 64DD** (`.ndd`), seuls ou avec une cartouche. La mémoire du lecteur (`64DD_IPL.bin`) est facultative.
-  - Aucun jeu du commerce n'y a été essayé, ni aucune voix humaine, ni aucun vrai disque.
+  - Un seul jeu du commerce y a été essayé, sur ses premières minutes : il s'y joue, avec son image, son son et sa sauvegarde. Les accessoires, le micro et le 64DD n'ont servi à aucun vrai jeu.
   - Tests : `libretro_smoke_n64`, `_transfer`, `_voice` et `_disk`, sur des cartouches et un disque écrits pour eux.
 - **Cœur Nintendo 64 : accessoires, codes et disques** ([plan](docs/n64_plan.md)).
   - **Codes GameShark** (`cheats/`) : écritures, conditions, répétitions, bouton de l'appareil, écritures d'avant le démarrage.
