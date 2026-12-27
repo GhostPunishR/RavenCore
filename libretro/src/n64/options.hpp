@@ -9,7 +9,7 @@
 namespace ravenemu::libretro::n64_options {
 
 void declare();
-[[nodiscard]] ravenemu::n64::Accessory accessory(std::size_t port);
+[[nodiscard]] ravenemu::n64::Accessory accessory(std::size_t port, bool has_game_pak);
 [[nodiscard]] ravenemu::n64::SaveType save_type();
 [[nodiscard]] bool expansion_pak();
 // Vrai si le frontend signale un changement d'option depuis la dernière fois.

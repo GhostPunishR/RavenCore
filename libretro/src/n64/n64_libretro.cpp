@@ -6,6 +6,8 @@
 // - Sauvegardes : SAVE_RAM contient, dans l'ordre, l'EEPROM (2 Kio), les quatre
 //   Controller Paks (32 Kio chacun), la SRAM ou la FlashRAM (128 Kio), puis
 //   l'horloge de la cartouche (32 octets), qui suit celle de l'appareil.
+// - Transfer Paks : des cartouches Game Boy chargées avec le jeu, une par manette
+//   (n64/game_paks.hpp).
 // - Codes de triche : les codes GameShark (cheats/gameshark.hpp), une fois par
 //   trame ; le bouton de l'appareil est L3.
 // - RetroAchievements : la mémoire centrale (n64/achievements.hpp).
@@ -18,6 +20,7 @@
 #include "cheats/gameshark.hpp"
 #include "machine/machine.hpp"
 #include "n64/achievements.hpp"
+#include "n64/game_paks.hpp"
 #include "n64/input.hpp"
 #include "n64/options.hpp"
 
@@ -26,6 +29,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -42,6 +46,8 @@ namespace {
 namespace n64 = ravenemu::n64;
 
 constexpr const char* name = "RavenN64";
+constexpr const char* extensions = "z64|n64|v64";
+constexpr unsigned first_transfer_subsystem = 1;
 // Un état (common/state_container.hpp) a une taille fixe pendant le jeu : celle
 // d'une console neuve, plus ce qu'elle peut y ajouter.
 constexpr std::size_t state_header = 8;
@@ -54,6 +60,7 @@ struct Game {
     bool expansion_pak = true;
     std::unique_ptr<n64::Machine> machine;
     bool started = false; // la console a tourné depuis son allumage
+    N64GamePaks game_paks;
     n64::GameShark cheats;
     N64AchievementMemory achievement_memory;
     std::size_t state_capacity = 0;
@@ -64,8 +71,9 @@ std::unique_ptr<Game> game;
 // Le frontend peut brancher les manettes avant de charger le jeu.
 N64Controllers controllers;
 
-void plug_accessories(n64::Machine& machine) {
-    for (std::size_t port = 0; port < N64Controllers::count; ++port) machine.insert_accessory(port, n64_options::accessory(port));
+void plug_accessories(n64::Machine& machine, const N64GamePaks& game_paks) {
+    for (std::size_t port = 0; port < N64Controllers::count; ++port)
+        machine.insert_accessory(port, n64_options::accessory(port, game_paks.game(port) != nullptr));
 }
 
 void set_time(n64::Machine& machine) {
@@ -80,7 +88,8 @@ std::unique_ptr<n64::Machine> new_machine(const Game& owner) {
     auto machine = std::make_unique<n64::Machine>(
         owner.rom, n64::MachineOptions{.expansion_pak = owner.expansion_pak, .save_type = owner.save_type, .save = owner.save});
     set_time(*machine);
-    plug_accessories(*machine);
+    for (std::size_t port = 0; port < N64GamePaks::count; ++port) machine->insert_game_pak(port, owner.game_paks.game(port));
+    plug_accessories(*machine, owner.game_paks);
     return machine;
 }
 
@@ -121,6 +130,39 @@ void show_frame() {
     video_cb(empty ? black.data() : frame.pixels.data(), static_cast<unsigned>(width), static_cast<unsigned>(height), width * sizeof(std::uint32_t));
 }
 
+// Le jeu et une à quatre cartouches Game Boy, au menu « Charger un contenu »
+// du frontend, qui les demande toutes : un sous-système par nombre.
+void declare_subsystems() {
+    static const std::array<retro_subsystem_memory_info, N64GamePaks::count + 1> saves{{
+        {"srm", RETRO_MEMORY_SAVE_RAM},
+        {"srm", N64GamePaks::first_save_ram}, {"srm", N64GamePaks::first_save_ram + 1},
+        {"srm", N64GamePaks::first_save_ram + 2}, {"srm", N64GamePaks::first_save_ram + 3},
+    }};
+    static const std::array<retro_subsystem_rom_info, N64GamePaks::count + 1> roms{{
+        {"Jeu Nintendo 64", extensions, false, false, true, &saves[0], 1},
+        {"Jeu Game Boy de la manette 1", "gb|gbc", false, false, true, &saves[1], 1},
+        {"Jeu Game Boy de la manette 2", "gb|gbc", false, false, true, &saves[2], 1},
+        {"Jeu Game Boy de la manette 3", "gb|gbc", false, false, true, &saves[3], 1},
+        {"Jeu Game Boy de la manette 4", "gb|gbc", false, false, true, &saves[4], 1},
+    }};
+    static const std::array<retro_subsystem_info, N64GamePaks::count + 1> subsystems{{
+        {"Transfer Pak : 1 jeu Game Boy", "transfer1", roms.data(), 2, first_transfer_subsystem},
+        {"Transfer Pak : 2 jeux Game Boy", "transfer2", roms.data(), 3, first_transfer_subsystem + 1},
+        {"Transfer Pak : 3 jeux Game Boy", "transfer3", roms.data(), 4, first_transfer_subsystem + 2},
+        {"Transfer Pak : 4 jeux Game Boy", "transfer4", roms.data(), 5, first_transfer_subsystem + 3},
+        {},
+    }};
+    env_cb(RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO, const_cast<retro_subsystem_info*>(subsystems.data()));
+}
+
+void restore_game_paks(const N64GamePaks::Snapshot& before) {
+    try {
+        game->game_paks.restore(before);
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "cartouches Game Boy non rétablies", error.what());
+    }
+}
+
 } // namespace
 
 const char* ravenemu::libretro::core_name() noexcept { return name; }
@@ -136,6 +178,7 @@ void retro_set_environment(retro_environment_t callback) {
     bool achievements = true;
     env_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
     n64_options::declare();
+    declare_subsystems();
 }
 void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
 void retro_set_audio_sample(retro_audio_sample_t callback) { sample_cb = callback; }
@@ -151,7 +194,7 @@ void retro_get_system_info(struct retro_system_info* info) {
     if (!info) return;
     info->library_name = name;
     info->library_version = RAVENEMU_VERSION;
-    info->valid_extensions = "z64|n64|v64";
+    info->valid_extensions = extensions;
     info->need_fullpath = false;
     info->block_extract = false;
 }
@@ -162,7 +205,12 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
     info->timing.sample_rate = n64::Machine::sample_rate;
 }
 
-bool retro_load_game(const struct retro_game_info* info) {
+}
+
+namespace {
+
+// Le jeu, et les cartouches Game Boy de ses Transfer Paks s'il y en a.
+bool load(const retro_game_info* info, std::span<const retro_game_info> game_boy_games) {
     game.reset();
     if (!env_cb) return false;
     if (!info || !info->data || !info->size) {
@@ -180,6 +228,7 @@ bool retro_load_game(const struct retro_game_info* info) {
         loaded->rom = std::make_shared<const n64::Rom>(std::vector<std::uint8_t>(image.begin(), image.end()));
         loaded->save_type = n64_options::save_type();
         loaded->expansion_pak = n64_options::expansion_pak();
+        loaded->game_paks.load(game_boy_games);
         loaded->machine = new_machine(*loaded);
         loaded->state_capacity = state_header + loaded->machine->save_state().size() + n64::Machine::state_growth;
         game = std::move(loaded);
@@ -196,7 +245,18 @@ bool retro_load_game(const struct retro_game_info* info) {
         return false;
     }
 }
-bool retro_load_game_special(unsigned, const struct retro_game_info*, std::size_t) { return false; }
+} // namespace
+
+extern "C" {
+
+bool retro_load_game(const struct retro_game_info* info) { return load(info, {}); }
+bool retro_load_game_special(unsigned type, const struct retro_game_info* games, std::size_t count) {
+    if (games && type >= first_transfer_subsystem && type < first_transfer_subsystem + N64GamePaks::count && count == type - first_transfer_subsystem + 2)
+        return load(games, {games + 1, count - 1});
+    game.reset();
+    report_load_failure("sous-système inconnu");
+    return false;
+}
 void retro_unload_game(void) {
     controllers.stop_rumble();
     game.reset();
@@ -216,12 +276,14 @@ void retro_run(void) {
     try {
         if (poll_cb) poll_cb();
         auto& machine = *game->machine;
-        if (n64_options::updated()) plug_accessories(machine);
+        if (n64_options::updated()) plug_accessories(machine, game->game_paks);
+        game->game_paks.import_saves_once();
         controllers.read(machine);
         start_console();
         machine.run_field();
         game->cheats.run(machine.rdram(), controllers.gameshark_button());
         game->achievement_memory.refresh(machine.rdram().bytes());
+        game->game_paks.update_saves();
         controllers.rumble(machine);
         show_frame();
         // Le son sort de la console même quand le frontend n'en veut pas.
@@ -238,6 +300,7 @@ std::size_t retro_serialize_size(void) { return game ? game->state_capacity : 0;
 bool retro_serialize(void* data, std::size_t size) {
     if (!game || !data || size < game->state_capacity) return false;
     try {
+        game->game_paks.import_saves_once();
         StatePacker packer{static_cast<std::uint8_t*>(data), game->state_capacity, 1};
         if (packer.add(game->machine->save_state())) return true;
         log_line(RETRO_LOG_WARN, "état instantané plus grand que prévu");
@@ -252,19 +315,25 @@ bool retro_serialize(void* data, std::size_t size) {
 bool retro_unserialize(const void* data, std::size_t size) {
     if (!game || !data) return false;
     std::unique_ptr<const n64::SaveData> before;
+    N64GamePaks::Snapshot game_paks_before;
     try {
+        game->game_paks.import_saves_once();
+        game_paks_before = game->game_paks.snapshot();
         const auto states = unpack_states(static_cast<const std::uint8_t*>(data), size, 1);
         if (!states) return false;
         auto machine = new_machine(*game);
         before = std::make_unique<const n64::SaveData>(*game->save);
         machine->load_state(states->front());
         set_time(*machine);
-        plug_accessories(*machine);
+        plug_accessories(*machine, game->game_paks);
         game->machine = std::move(machine);
         game->started = true;
         return true;
     } catch (const std::exception& error) {
-        if (before) *game->save = *before;
+        if (before) {
+            *game->save = *before;
+            restore_game_paks(game_paks_before);
+        }
         log_failure(RETRO_LOG_WARN, "état refusé", error.what());
         return false;
     }
@@ -292,7 +361,17 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 }
 unsigned retro_get_region(void) { return is_pal() ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
 
-void* retro_get_memory_data(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? game->save->bytes().data() : nullptr; }
-std::size_t retro_get_memory_size(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? n64::SaveData::size : 0; }
+void* retro_get_memory_data(unsigned id) {
+    if (!game) return nullptr;
+    if (id == RETRO_MEMORY_SAVE_RAM) return game->save->bytes().data();
+    auto* save = game->game_paks.save_ram(id);
+    return save && !save->empty() ? save->data() : nullptr;
+}
+std::size_t retro_get_memory_size(unsigned id) {
+    if (!game) return 0;
+    if (id == RETRO_MEMORY_SAVE_RAM) return n64::SaveData::size;
+    const auto* save = game->game_paks.save_ram(id);
+    return save ? save->size() : 0;
+}
 
 } // extern "C"

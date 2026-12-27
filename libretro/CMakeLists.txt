@@ -48,7 +48,7 @@ foreach(system IN ITEMS gbc gba)
 endforeach()
 # Not yet in the published archives (package.sh): the owner decides when.
 ravenemu_libretro_core(nds nds_raven_core src/nds/nds_libretro.cpp src/nds/options.cpp src/nds/screens.cpp)
-ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/input.cpp src/n64/n64_libretro.cpp src/n64/options.cpp)
+ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/game_paks.cpp src/n64/input.cpp src/n64/n64_libretro.cpp src/n64/options.cpp)
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
 # it comes, RavenGBC set to Game Boy Color hardware, a GBA game on RavenGBA.
@@ -86,12 +86,16 @@ if(BUILD_TESTING)
     target_compile_features(libretro_smoke_nds PRIVATE cxx_std_20)
     target_link_libraries(libretro_smoke_nds PRIVATE ravenemu_nds_libretro)
     add_test(NAME libretro_smoke_nds COMMAND libretro_smoke_nds)
-    # RavenN64, on a cartridge written for the test, the same way.
-    add_executable(libretro_smoke_n64 tests/n64_smoke.cpp)
-    target_include_directories(libretro_smoke_n64 PRIVATE include
-        ${PROJECT_SOURCE_DIR}/cores/common/tests/support ${PROJECT_SOURCE_DIR}/cores/n64/tests)
-    target_compile_definitions(libretro_smoke_n64 PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
-    target_compile_features(libretro_smoke_n64 PRIVATE cxx_std_20)
-    target_link_libraries(libretro_smoke_n64 PRIVATE ravenemu_n64_libretro)
-    add_test(NAME libretro_smoke_n64 COMMAND libretro_smoke_n64)
+    # RavenN64, on cartridges written for the tests, the same way: alone, then
+    # with Game Boy cartridges in its Transfer Paks.
+    foreach(scenario IN ITEMS "" _transfer)
+        set(test libretro_smoke_n64${scenario})
+        add_executable(${test} tests/n64${scenario}_smoke.cpp)
+        target_include_directories(${test} PRIVATE include
+            ${PROJECT_SOURCE_DIR}/cores/common/tests/support ${PROJECT_SOURCE_DIR}/cores/n64/tests)
+        target_compile_definitions(${test} PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
+        target_compile_features(${test} PRIVATE cxx_std_20)
+        target_link_libraries(${test} PRIVATE ravenemu_n64_libretro)
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
 endif()
