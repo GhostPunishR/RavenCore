@@ -4,6 +4,10 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ## Non publié
 
+## 0.19.0 - 2026-12-27
+
+Cette version ajoute **RavenN64**, le cœur Nintendo 64 de RavenCore, écrit d'après la documentation matérielle publique, en aperçu. Elle rend aussi **RavenNDS** environ trois fois moins coûteux et corrige sa 3D, son mélange des calques et son volume sonore. RavenNDS et RavenN64 n'entrent pas encore dans les archives de la release : leurs cœurs Libretro restent les artefacts `ravenemu-nds-preview-*` et `ravenemu-n64-preview-*` de la CI. L'API C ne change pas ; en C++, `gbc::GamePak` s'ajoute. Les formats d'état GB/GBC, GBA et NDS ne changent pas.
+
 ### Ajouté
 
 - **RavenN64, cœur Libretro d'essai de la Nintendo 64** (`ravenemu_n64_libretro`) : à essayer dans RetroArch, sans BIOS ni firmware. Il n'est pas dans les archives publiées ; la CI en fait un aperçu à part, comme pour RavenNDS.
@@ -37,7 +41,7 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - **RDP** (`ppu/raster/`) : rendu logiciel complet. Rectangles et triangles, effacement et copie, couverture des bords et lissage, profondeur, textures dans tous leurs formats avec palettes, filtre, perspective et niveaux de détail, combineur en un ou deux cycles, mélange, brouillard, trames, images de 8, 16 et 32 bits. Listes en RDRAM ou en DMEM, interruption de fin après la durée estimée du tracé.
   - L'image est prise après sa dernière ligne affichée, et non en fin de trame. Le programme du RSP voit avancer les adresses de ses copies DMA.
   - En local, 73 des 129 ROMs d'essai de Peter Lemon pour le RDP donnent la même image que celle publiée avec elles. Pour 44 des 56 autres, un réglage de la ROM a changé depuis la publication de l'image : remis à sa valeur d'alors, elles sont identiques. Le plan détaille les 12 dernières et les règles encore simplifiées.
-  - Un point coûte de 34 à 109 ns sur la machine de développement selon le tracé. Trois couches filtrées sur tout l'écran prennent une trame entière : le rendu sur plusieurs fils sera sans doute nécessaire.
+  - Un point coûte de 34 à 109 ns sur la machine de développement selon le tracé. Trois couches filtrées sur tout l'écran prennent une trame entière, d'où les tracés sur d'autres fils (voir « Modifié »).
   - En local, 92 des 122 ROMs d'essai de Peter Lemon donnent la même image que celle publiée avec elles ; le plan explique les 30 autres. Pour le RSP, 39 sur 56 ; le plan explique les 17 autres. Une trame coûte de 5 à 10 ms de processeur sur la machine de développement, et jusqu'à 6 ms de RSP ; rien n'a été mesuré sur un téléphone.
   - Tests : `n64_raven_cpu`, `n64_raven_tlb`, `n64_raven_float`, `n64_raven_memory`, `n64_raven_machine`, `n64_raven_signal`, `n64_raven_vector`, `n64_raven_vector_memory`, `n64_raven_display`, `n64_raven_raster` et `n64_raven_texture`, sur des programmes et des listes écrits dans les tests.
 
@@ -118,6 +122,11 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 - **3D NDS : deux translucides du même identifiant ne se mêlent plus deux fois.** GBATEK (« Anti-Aliasing ») rappelle que le même identifiant de polygone (POLYGON_ATTR bits 24-29) empêche normalement de mêler deux fois un point translucide. RavenCore les mêlait l'un sur l'autre. Chaque point garde désormais l'identifiant du dernier point translucide dessiné : un point translucide du même identifiant n'y est plus dessiné, avec ou sans mélange, et un point opaque l'efface. Les ombres gardent leur propre règle. Ce tampon reste hors de l'état instantané, comme le pochoir : le format des états ne change pas.
   - En local, sur Pokémon Argent SoulSilver, 120 images depuis huit états : une centaine de points changent au village de Bourg Geon (raccords des traînées de vent et de l'eau), 34 sur la machine du choix du starter, 5 à 11 au laboratoire et sur la Route 29, aucun en combat.
   - Test : `nds_raven_render`, deux translucides superposés, du même identifiant ou non, avec et sans mélange, sur deux images de suite. Les tests qui superposaient deux translucides pour vérifier la profondeur ou le tri leur donnent des identifiants différents.
+
+### Compatibilité des états instantanés
+
+- **Nintendo 64** : premier format publié, la version 3. Les versions 1 et 2 n'ont existé que dans les aperçus de la CI, et sont refusées.
+- **GB/GBC, GBA et NDS** : formats inchangés depuis la 0.18.0.
 
 ## 0.18.0 - 2026-12-18
 
