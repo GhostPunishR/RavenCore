@@ -63,6 +63,8 @@ public:
 
     void set_controller(std::size_t port, const ControllerState& state) { peripheral_chip_.port(port).set_controller(state); }
     void insert_accessory(std::size_t port, Accessory accessory) { peripheral_chip_.port(port).insert(accessory); }
+    // La cartouche Game Boy du Transfer Pak de cette manette, partagée avec l'hôte.
+    void insert_game_pak(std::size_t port, std::shared_ptr<gbc::GamePak> game) { peripheral_chip_.port(port).insert_game(std::move(game)); }
     // Le Rumble Pak de cette manette fait tourner son moteur.
     [[nodiscard]] bool rumbling(std::size_t port) const { return peripheral_chip_.port(port).rumbling(); }
 

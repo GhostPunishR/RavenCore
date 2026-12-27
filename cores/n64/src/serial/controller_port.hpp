@@ -3,16 +3,19 @@
 #include "cartridge/save_data.hpp"
 #include "input/controller.hpp"
 #include "serial/joybus.hpp"
+#include "serial/transfer_pak.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <utility>
 
 // Une prise de manette, avec ce qu'on y a branché : la manette, et l'accessoire
 // dans la manette.
 namespace ravenemu::n64 {
 
-enum class Accessory : std::uint8_t { none, controller_pak, rumble_pak };
+enum class Accessory : std::uint8_t { none, controller_pak, rumble_pak, transfer_pak };
 
 class ControllerPort {
 public:
@@ -20,6 +23,8 @@ public:
 
     void set_controller(const ControllerState& state) noexcept { controller_ = state; }
     void insert(Accessory accessory) noexcept;
+    // La cartouche Game Boy du Transfer Pak de cette manette.
+    void insert_game(std::shared_ptr<gbc::GamePak> game) noexcept { transfer_pak_.insert(std::move(game)); }
     [[nodiscard]] bool rumbling() const noexcept { return motor_; }
 
     [[nodiscard]] JoybusReply answer(std::span<const std::uint8_t> sent) noexcept;
@@ -27,8 +32,8 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(controller_.connected, controller_.buttons, controller_.stick_x, controller_.stick_y);
-        archive(accessory_, changed_, address_refused_, motor_);
-        archive.require(accessory_ <= Accessory::rumble_pak);
+        archive(accessory_, changed_, address_refused_, motor_, transfer_pak_);
+        archive.require(accessory_ <= Accessory::transfer_pak);
     }
 
 private:
@@ -46,6 +51,7 @@ private:
     bool changed_ = false;         // depuis la dernière identification
     bool address_refused_ = false; // la dernière adresse reçue était fausse
     bool motor_ = false;
+    TransferPak transfer_pak_;
 };
 
 } // namespace ravenemu::n64

@@ -1,4 +1,4 @@
-add_library(gbc_raven_core STATIC src/core.cpp)
+add_library(gbc_raven_core STATIC src/core.cpp src/game_pak.cpp)
 target_include_directories(gbc_raven_core
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE src
@@ -105,6 +105,12 @@ if(BUILD_TESTING)
     )
     target_link_libraries(gbc_apu_hardware_tests PRIVATE gbc_raven_core)
     add_test(NAME gbc_apu_hardware COMMAND gbc_apu_hardware_tests)
+
+    # La cartouche seule, sans console, comme la lit un Transfer Pak.
+    add_executable(gbc_game_pak_tests tests/game_pak_test.cpp)
+    target_include_directories(gbc_game_pak_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
+    target_link_libraries(gbc_game_pak_tests PRIVATE gbc_raven_core)
+    add_test(NAME gbc_game_pak COMMAND gbc_game_pak_tests)
 
     # Runner générique pour les ROMs de conformité fournies séparément. CTest
     # n'enregistre que son auto-test synthétique ; aucune ROM externe n'entre
