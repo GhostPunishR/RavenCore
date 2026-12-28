@@ -107,7 +107,7 @@ Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend
 ## Limites connues
 
 - **Aucun jeu du commerce n'a été essayé**, faute de sauvegardes et de son : la plupart s'arrêteraient au démarrage.
-- **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place.
+- **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place. Pour les ombres, les sources ci-dessus nomment les registres sans dire ce que la console range dans la carte d'ombre, ni comment elle la relit.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
 - **Police du système** : elle appartient à Nintendo et n'est pas fournie. Un programme qui la demande reçoit une erreur, et peut s'arrêter.
 - **Relief** : l'écran du haut montre l'image de l'œil gauche.
