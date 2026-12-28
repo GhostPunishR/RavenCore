@@ -56,6 +56,7 @@ Console::Console(const Program& program, const Settings& settings)
     : top_(std::size_t{screen_width(Screen::top)} * screen_height),
       bottom_(std::size_t{screen_width(Screen::bottom)} * screen_height) {
     kernel_.logger = settings.log;
+    if (!settings.recompile) kernel_.recompile(false);
     graphics_processor_.set_log(settings.log);
     kernel_.start(program);
     map_system_pages(kernel_.memory, settings.local_time);

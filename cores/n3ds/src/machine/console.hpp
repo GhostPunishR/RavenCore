@@ -33,6 +33,7 @@ struct Settings {
     Region region{Region::europe};
     std::int64_t local_time{};  // heure de la console au démarrage, en secondes depuis 1970
     std::shared_ptr<Storage> storage;  // sauvegarde et carte SD, que l'hôte garde ; vides s'il n'en donne pas
+    bool recompile{true};       // faux pour tout interpréter, même si l'hôte sait recompiler
     Kernel::Log log;            // ce que le programme demande et que le cœur ne sait pas faire
 };
 

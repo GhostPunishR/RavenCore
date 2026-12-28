@@ -45,6 +45,7 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | Dossier | Contenu |
 | --- | --- |
 | `cpu/` | Processeur ARM11 en mode utilisateur (`processor`), sur le CPU ARM commun (`cores/common/arm/`, ARMv6K) ; unité flottante VFP11 (`float_unit`) |
+| `cpu/recompiler/` | Traduction du programme en code ARM64 : assembleur (`arm64_assembler`), instructions ARM et Thumb ramenées à une même forme (`instruction`), traduction d'un bloc (`block_compiler`, et `compile_alu`, `compile_media`, `compile_memory`, `compile_float`), registres flottants gardés (`float_cache`), mémoire du code (`code_memory`), recherche et enchaînement des blocs (`recompiler`) |
 | `kernel/` | Noyau : ordonnanceur, attente et priorités (`kernel`), fils (`thread`), événements, mutex, sémaphores et minuteries (`synchronization`), poignées (`handle_table`), mémoire du programme (`process_memory`), appels système (`system_calls`), pages d'information lues par les programmes (`system_pages`), horloge (`clock`), codes de retour (`result`) |
 | `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « csnd:SND » (`direct_sound_service`), « mic:u » (`microphone_service`), « y2r:u » (`video_conversion_service`), « cam:u » (`camera_service`), « nfc:u » (`nfc_service`), « ps:ps » (`security_service`), « gsp::Lcd » (`backlight_service`) ; et ceux qui répondent qu'il n'y a ni réseau, ni ami, ni titre installé : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`), « http:C » (`http_service`), « ssl:C » (`secure_connection_service`), « soc:U » (`socket_service`), « nwm::UDS » (`local_wireless_service`), « am:app » et ses variantes (`title_service`) |
 | `memory/` | Mémoires physiques (`physical_memory`), pages et droits vus par le programme (`address_space`), pages libres (`page_allocator`) |
@@ -64,6 +65,8 @@ Quelques choix :
 
 - **Temps en cycles du processeur** (268 111 856 Hz). Une instruction dure un cycle et un appel système 200 : ce sont des ordres de grandeur, pas des mesures. Une image dure 24 × 451 × 414 cycles, soit 59,83 images par seconde.
 - **Deux processeurs en tranches alternées de 20 000 cycles** (75 µs), sur un seul fil de l'hôte : le premier est à l'application, le second au système et aux programmes qui le demandent. Le déroulement est le même à chaque exécution.
+- **Programme recompilé sur les appareils ARM 64 bits.** Le cœur le traduit par blocs, au fur et à mesure, en code de l'appareil. Une instruction rare, un accès mal aligné ou une page absente reviennent à l'interpréteur, qui reste la référence : les deux passent par les mêmes états, à l'instruction près, et la même image sort des deux. Seul un code que le programme ne peut pas modifier est traduit. Les autres appareils interprètent.
+- **Le code produit n'est jamais modifiable et exécutable à la fois.** Si le système refuse de l'exécuter, le cœur interprète.
 - **Personne n'est prêt : l'horloge avance d'un coup** jusqu'à la prochaine échéance. Un programme qui attend la prochaine image ne coûte presque rien.
 - **Réservations de `LDREX` perdues à chaque tranche** et à chaque changement de fil : l'autre processeur a pu écrire entre-temps.
 - **Priorité héritée** : un fil qui tient un mutex prend l'urgence du plus pressé de ceux qui l'attendent.
@@ -88,16 +91,18 @@ Quelques choix :
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; ancien service « csnd » ; puis effets | Fait, sauf les effets |
 | 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil ; puis états instantanés | Cœur d'essai fait ; les états à faire |
-| 6. Vitesse | Recompilation dynamique pour ARM64, rendu par le processeur graphique du téléphone | À faire |
+| 6. Vitesse | Recompilation dynamique pour ARM64 ; puis tracé sur plusieurs fils ou par le processeur graphique du téléphone | Recompilation faite ; le tracé à faire |
 
-**La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes.
+**La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes. Pour les processeurs, la recompilation y répond ; pour l'image, tout reste à faire.
 
 Mesures sur la machine de développement (x86-64, GCC), une image devant tenir en 16,7 ms :
 
 | Programme | Durée d'une image |
 | --- | ---: |
 | Texte à l'écran, qui attend l'image suivante | 0,02 ms |
-| Calcul sans pause sur un seul des deux processeurs (entiers, copies, flottants) | 34 ms |
+| Calcul sans pause sur un seul des deux processeurs (entiers, copies, flottants), interprété | 34 ms |
+
+La recompilation ne tourne pas sur cette machine, qui n'est pas ARM. Sous l'émulation ARM64 de `qemu`, le même calcul passe de 3 à 77 images par seconde. Ce rapport ne vaut pas pour un téléphone : aucun n'a servi de mesure. Le test `n3ds_raven_recompiler` donne la durée d'une instruction sur l'appareil où il tourne.
 
 Pour la 3D, sur les exemples publics de devkitPro, un seul fil de l'hôte :
 
@@ -113,7 +118,7 @@ Pour la 3D, sur les exemples publics de devkitPro, un seul fil de l'hôte :
 
 Le dernier exemple est le pire cas mesuré : chaque pixel y est redessiné de nombreuses fois. Son temps se répartit entre tous les maillons du tracé, sans point chaud à corriger seul.
 
-Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur et l'image, et un téléphone est plus lent que cette machine. Le son compte peu : 0,2 à 0,5 ms par image pour vingt-quatre voix, selon leur format et leurs filtres.
+Pour le processeur interprété, cela fait environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur et l'image, et un téléphone est plus lent que cette machine. Le son compte peu : 0,2 à 0,5 ms par image pour vingt-quatre voix, selon leur format et leurs filtres.
 
 ## L'essayer
 
@@ -129,7 +134,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | Horloge | La date et l'heure de l'appareil au lancement |
 | Sauvegarde | Fichier `.srm` de 8 Mio : la sauvegarde et les données supplémentaires en occupent le début. **La carte SD n'est pas gardée** : elle est vide à chaque lancement |
 | Arrêt du programme | S'il se termine ou commet une faute, un message le dit et la dernière image reste ; « Redémarrer » le relance |
-| Options | Disposition des écrans, langue et région de la console |
+| Options | Disposition des écrans, langue et région de la console, processeurs recompilés ou interprétés |
 | Pas encore | États instantanés, codes de triche, RetroAchievements |
 
 ## Limites connues
@@ -152,15 +157,18 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 - **Priorités** : deux fils de même priorité ne se partagent pas le processeur ; l'un tourne jusqu'à ce qu'il attende. La part du second processeur accordée à une application n'est pas limitée.
 - **Limites par application** : celle des fils (32) est appliquée ; celles des autres objets sont annoncées sans l'être, et la table des poignées a 1 024 places.
 - **Console** : la première 3DS seulement, pas la New 3DS. Le bouton HOME, la veille, l'accéléromètre, le gyroscope et le réseau manquent ; le micro n'entend rien et les caméras ne voient rien.
+- **Recompilation** : Linux, Android et macOS en ARM 64 bits seulement. Windows, les processeurs Intel et AMD et les téléphones 32 bits interprètent. Un programme qui modifie son propre code est interprété aussi.
 - **`.3dsx`** : le programme démarre comme une application installée. Son archive RomFS est la sienne, sans passer par le lanceur de programmes amateurs. Pour jouer du son, ces programmes exigent sur la carte SD le microprogramme sonore que chacun extrait de sa console (`/3ds/dspfirm.cdc`) ; le cœur n'en a pas besoin et y met un fichier vide de tout code, sauf si la carte a déjà le vrai.
 
 ## Vérifications
 
-**Dans le dépôt**, vingt-quatre exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, vingt-six exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
 | `n3ds_raven_float` | Unité flottante : opérations, arrondis, vecteurs courts, transferts |
+| `n3ds_raven_assembler` | Chaque instruction ARM64 produite, face au mot que donne l'assembleur GNU |
+| `n3ds_raven_recompiler` | Programmes au hasard, ARM, Thumb et flottants, recompilés et interprétés : mêmes registres, même mémoire, même durée, mêmes fautes ; code qui change. Sans processeur ARM 64 bits, seule la traduction est vérifiée |
 | `n3ds_raven_memory` | Pages, droits, accès à cheval, fautes |
 | `n3ds_raven_cartridge` | Fichiers de chaque format, abîmés, tronqués ou chiffrés |
 | `n3ds_raven_kernel` | Fils, priorités, synchronisation, attente, mémoire, poignées, limites |
@@ -192,6 +200,7 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 **En local**, hors du dépôt et de la CI :
 
 - **Processeur** comparé à `qemu-arm` sur des programmes tirés au hasard : 180 000 instructions entières et 245 000 flottantes, sans différence.
+- **Recompilation**, sous `qemu-aarch64` : 400 000 programmes au hasard, sans différence avec l'interpréteur. Quarante-sept programmes amateurs, texte, 3D, son et services, donnent les mêmes images et le même son, au bit près, sur dix images chacun.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
 - **Services au hasard** : plus de 2,4 millions de messages aux petits services, avec des tampons et des poignées quelconques, sous ASan et UBSan. Aucun ne fait tomber l'hôte.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.

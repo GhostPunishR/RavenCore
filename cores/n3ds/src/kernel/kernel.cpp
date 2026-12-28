@@ -26,6 +26,13 @@ std::string describe_stop(const std::string& reason, const Thread& thread, std::
 
 Kernel::Kernel(PhysicalMemory& physical) : memory(physical, space_) {
     for (auto& processor : processors_) processor = std::make_unique<Processor>(space_, static_cast<SystemCallHandler&>(*this));
+    recompile(true);
+}
+
+bool Kernel::recompile(bool wanted) {
+    recompiler_ = wanted ? recompiler::Recompiler::create(memory, processors_[0]->layout()) : nullptr;
+    for (auto& processor : processors_) processor->recompile_with(recompiler_.get());
+    return recompiler_ != nullptr;
 }
 
 Kernel::~Kernel() {

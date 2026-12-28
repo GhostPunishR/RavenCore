@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cpu/float_unit.hpp"
+#include "cpu/recompiler/recompiler.hpp"
 #include "kernel/thread.hpp"
 #include "memory/address_space.hpp"
 
@@ -48,9 +49,14 @@ public:
         // Entre deux tranches, l'autre processeur ou un service ont pu écrire à
         // l'adresse réservée par un LDREX.
         cpu_.clear_exclusive();
-        cpu_.run(false, [this] { return ++executed_ < limit_; });
+        if (recompiler_ != nullptr) run_recompiled();
+        else interpret();
         return executed_;
     }
+    // Recompile le programme au lieu de l'interpréter ; nul pour tout interpréter.
+    // Les résultats sont les mêmes, à l'instruction près.
+    void recompile_with(recompiler::Recompiler* recompiler) noexcept { recompiler_ = recompiler; }
+    [[nodiscard]] recompiler::Layout layout() const noexcept;
     void stop() noexcept { limit_ = 0; }
     [[nodiscard]] std::uint32_t executed() const noexcept { return executed_; }
 
@@ -72,6 +78,17 @@ public:
     [[nodiscard]] std::uint32_t instruction_address() const noexcept { return cpu_.instruction_address(); }
 
 private:
+    void run_recompiled();
+    void interpret() {
+        cpu_.run(false, [this] { return ++executed_ < limit_; });
+    }
+    void interpret_one() {
+        cpu_.run(false, [this] {
+            ++executed_;
+            return false;
+        });
+    }
+
     struct Bus {
         AddressSpace& space;
         SystemCallHandler& system;
@@ -114,6 +131,7 @@ private:
     std::uint32_t local_storage_{};
     std::uint32_t executed_{};
     std::uint32_t limit_{};
+    recompiler::Recompiler* recompiler_{};
 };
 
 } // namespace ravenemu::n3ds

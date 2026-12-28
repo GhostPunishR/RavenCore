@@ -63,6 +63,11 @@ public:
     [[nodiscard]] bool readable(std::uint32_t address, std::uint32_t size) const noexcept;
     [[nodiscard]] bool writable(std::uint32_t address, std::uint32_t size) const noexcept;
 
+    // Pour le code recompilé : adresse de chaque page chez l'hôte, nulle si le
+    // programme n'y a pas droit.
+    [[nodiscard]] const void* readable_pages() const noexcept { return pages_->read.data(); }
+    [[nodiscard]] const void* writable_pages() const noexcept { return pages_->write.data(); }
+
 private:
     static_assert(std::endian::native == std::endian::little, "la 3DS et l'hôte rangent les octets dans le même ordre");
 

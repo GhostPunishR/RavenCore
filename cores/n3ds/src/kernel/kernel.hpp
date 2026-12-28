@@ -28,6 +28,9 @@ public:
     using Ports = std::function<std::shared_ptr<Service>(std::string_view name)>;
 
     explicit Kernel(PhysicalMemory& physical);
+    // Recompile le programme si l'hôte le permet, ce qui est le cas au départ, ou
+    // l'interprète. Rend ce qui est fait.
+    bool recompile(bool wanted);
     ~Kernel() override;
 
     // Charge le programme et crée son fil principal.
@@ -95,6 +98,7 @@ private:
     void reschedule() noexcept;
 
     AddressSpace space_;
+    std::unique_ptr<recompiler::Recompiler> recompiler_;
     std::array<std::unique_ptr<Processor>, processor_count> processors_;
     std::array<std::shared_ptr<Thread>, processor_count> loaded_;  // fil présent sur chaque processeur
     std::vector<std::shared_ptr<Thread>> threads_;                 // non terminés

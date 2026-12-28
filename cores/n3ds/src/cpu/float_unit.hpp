@@ -41,6 +41,12 @@ public:
     void set_word(unsigned index, std::uint32_t value) noexcept { words_[index] = value; }
     [[nodiscard]] std::uint32_t control() const noexcept { return control_; }
     void set_control(std::uint32_t value) noexcept { control_ = value & control_mask; }
+    // Une instruction calcule sur plusieurs registres de suite : ancien mode de la VFP.
+    [[nodiscard]] bool uses_vectors() const noexcept { return (control_ & (7U << 16U)) != 0; }
+
+    // Pour le code recompilé, qui lit et écrit les registres sur place.
+    [[nodiscard]] const void* words_place() const noexcept { return words_.data(); }
+    [[nodiscard]] const void* control_place() const noexcept { return &control_; }
 
 private:
     static constexpr std::uint32_t control_mask = 0xf3f7'9f9fU;
@@ -89,7 +95,7 @@ private:
     template <class F>
     void store(unsigned index, F value) noexcept;
 
-    std::array<std::uint32_t, 32> words_{};
+    alignas(8) std::array<std::uint32_t, 32> words_{};
     std::uint32_t control_{};
 };
 

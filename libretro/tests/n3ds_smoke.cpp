@@ -133,7 +133,7 @@ void metadata_test() {
     check(av.geometry.base_width == 400 && av.geometry.base_height == 480 && av.geometry.max_width == 720 && av.geometry.max_height == 480,
           "les deux écrans l'un sous l'autre");
     check(std::abs(av.timing.fps - 59.83) < 0.01 && std::abs(av.timing.sample_rate - 32'728.5) < 0.1, "débits");
-    for (const auto* key : {"ravenemu_n3ds_screen_layout", "ravenemu_n3ds_language", "ravenemu_n3ds_region"})
+    for (const auto* key : {"ravenemu_n3ds_screen_layout", "ravenemu_n3ds_language", "ravenemu_n3ds_region", "ravenemu_n3ds_processor"})
         check(std::find(declared_options.begin(), declared_options.end(), key) != declared_options.end(), "options déclarées");
     check(retro_serialize_size() == 0 && !retro_serialize(nullptr, 0) && !retro_unserialize(nullptr, 0), "pas encore d'états instantanés");
     check(!save_ram() && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == 0, "sans jeu, pas de sauvegarde");
@@ -260,6 +260,8 @@ void settings_test() {
     check(started(1U << america) == (italian << 8U | japan), "réglages du joueur");
     option_values = {{"ravenemu_n3ds_language", "en"}};
     check(started(0) == (english << 8U | europe), "anglais");
+    option_values = {{"ravenemu_n3ds_processor", "interpreted"}};
+    check(started(0) == (french << 8U | europe), "processeurs interprétés");
     option_values.clear();
 }
 

@@ -179,6 +179,9 @@ public:
 
     // ARMv6K : oublie la réservation de LDREX (CLREX, changement de fil).
     void clear_exclusive() noexcept { exclusive_ = false; }
+    // Où elle est gardée, pour du code recompilé qui la lit et l'écrit sur place.
+    [[nodiscard]] const bool* reservation() const noexcept { return &exclusive_; }
+    [[nodiscard]] const std::uint32_t* reserved_address() const noexcept { return &exclusive_address_; }
 
     Registers regs;
     // ARMv5 : 0xFFFF0000 quand CP15 place les vecteurs en haut (bit 13).

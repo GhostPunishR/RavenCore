@@ -71,6 +71,7 @@ void start_console(Game& target) {
     settings.region = n3ds_options::region(target.program);
     settings.local_time = host_time();
     settings.storage = target.storage;
+    settings.recompile = n3ds_options::recompile();
     settings.log = [](std::string_view text) { log_line(RETRO_LOG_INFO, std::string{text}); };
     target.console = std::make_unique<n3ds::Console>(target.program, settings);
     target.stopped = false;

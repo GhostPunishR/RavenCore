@@ -41,7 +41,32 @@ void ProcessMemory::place(const Segment& segment, Access access) {
     }
 }
 
+std::size_t ProcessMemory::use_index(std::uint32_t physical) noexcept {
+    if (physical - fcram_begin < fcram_size) return (physical - fcram_begin) / page_size;
+    if (physical - vram_begin < vram_size) return (fcram_size + (physical - vram_begin)) / page_size;
+    return (fcram_size + vram_size + (physical - dsp_memory_begin)) / page_size;
+}
+
+void ProcessMemory::count(const Page& value, bool present) noexcept {
+    if (value.physical == 0) return;
+    auto& uses = uses_[use_index(value.physical)];
+    const auto step = [present](std::uint16_t& total) { total = static_cast<std::uint16_t>(present ? total + 1 : total - 1); };
+    const auto writable = allows(value.access, Access::write);
+    const auto executable = allows(value.access, Access::execute);
+    if (writable) step(uses.writable);
+    if (executable) step(uses.executable);
+    if (executable || (writable && uses.executable != 0)) ++code_version_;
+}
+
+bool ProcessMemory::fixed_code(std::uint32_t address) const noexcept {
+    if (address >= AddressSpace::end) return false;
+    const auto& wanted = page(address);
+    return wanted.physical != 0 && allows(wanted.access, Access::execute) && uses_[use_index(wanted.physical)].writable == 0;
+}
+
 void ProcessMemory::set(std::uint32_t address, Page value) {
+    count(page(address), false);
+    count(value, true);
     page(address) = value;
     if (value.physical == 0) space_.unmap(address, page_size);
     else space_.map(address, physical_.range(value.physical, page_size), value.access);

@@ -89,10 +89,16 @@ public:
     [[nodiscard]] Region query(std::uint32_t address) const noexcept;
     // Adresse physique d'une adresse du programme, ou 0.
     [[nodiscard]] std::uint32_t physical_address(std::uint32_t address) const noexcept;
+    // Le programme peut exécuter cette page mais n'a aucun moyen de l'écrire, même
+    // par une autre adresse : son code peut être recompilé.
+    [[nodiscard]] bool fixed_code(std::uint32_t address) const noexcept;
+    // Change dès qu'une page exécutable apparaît, disparaît ou devient inscriptible.
+    [[nodiscard]] std::uint32_t code_version() const noexcept { return code_version_; }
     [[nodiscard]] std::uint32_t used() const noexcept { return limit_ - application_.available(); }
     [[nodiscard]] std::uint32_t limit() const noexcept { return limit_; }
     [[nodiscard]] std::uint32_t linear_begin() const noexcept { return linear_begin_; }
     [[nodiscard]] AddressSpace& space() noexcept { return space_; }
+    [[nodiscard]] const AddressSpace& space() const noexcept { return space_; }
     [[nodiscard]] PhysicalMemory& physical() noexcept { return physical_; }
 
 private:
@@ -110,6 +116,13 @@ private:
         return address >= begin && address < end && size <= end - address;
     }
     void set(std::uint32_t address, Page value);
+    // Compte une page de plus ou de moins parmi celles de même adresse physique.
+    void count(const Page& value, bool present) noexcept;
+    struct Uses {
+        std::uint16_t writable{};
+        std::uint16_t executable{};
+    };
+    [[nodiscard]] static std::size_t use_index(std::uint32_t physical) noexcept;
     void map(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
     void clear(std::uint32_t physical, std::uint32_t size) noexcept;
     void place(const Segment& segment, Access access);
@@ -121,6 +134,9 @@ private:
     PageAllocator application_{fcram_begin, 0};
     PageAllocator system_{fcram_begin, 0};
     std::vector<Page> pages_ = std::vector<Page>(AddressSpace::end / page_size);
+    // Par page physique : FCRAM, mémoire vidéo, puis mémoire du son.
+    std::vector<Uses> uses_ = std::vector<Uses>((fcram_size + vram_size + dsp_memory_size) / page_size);
+    std::uint32_t code_version_{};
     std::uint32_t limit_{};
     std::uint32_t linear_begin_{new_linear_begin};
 };
