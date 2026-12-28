@@ -1,0 +1,120 @@
+#pragma once
+
+#include "cartridge/program.hpp"
+#include "kernel/object.hpp"
+#include "kernel/result.hpp"
+#include "memory/address_space.hpp"
+#include "memory/page_allocator.hpp"
+#include "memory/physical_memory.hpp"
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+// Mémoire du programme : quelles pages physiques il a, où, et avec quels droits.
+namespace ravenemu::n3ds {
+
+// Zones de la mémoire virtuelle.
+inline constexpr std::uint32_t heap_begin = 0x0800'0000;
+inline constexpr std::uint32_t heap_end = 0x1000'0000;         // et haut de la pile du fil principal
+inline constexpr std::uint32_t shared_area_begin = 0x1000'0000;
+inline constexpr std::uint32_t shared_area_end = 0x1400'0000;
+inline constexpr std::uint32_t old_linear_begin = 0x1400'0000;  // programmes d'avant le système 8.0
+inline constexpr std::uint32_t new_linear_begin = 0x3000'0000;
+inline constexpr std::uint32_t virtual_vram_begin = 0x1f00'0000;
+inline constexpr std::uint32_t kernel_page = 0x1ff8'0000;       // réglages du noyau
+inline constexpr std::uint32_t shared_page = 0x1ff8'1000;       // heure et état de la console
+inline constexpr std::uint32_t local_storage_begin = 0x1ff8'2000;
+
+// Usage d'une page, avec les valeurs des appels système.
+enum class PageState : std::uint8_t {
+    free = 0,
+    reserved = 1,
+    io = 2,
+    fixed = 3,
+    code = 4,
+    exclusive = 5,
+    shared = 6,
+    continuous = 7,
+    aliased = 8,
+    alias = 9,
+    locked = 11,
+};
+
+// Mémoire partagée : ses pages, que le programme place où il veut.
+class MemoryBlock final : public Object {
+public:
+    std::vector<std::uint32_t> pages;  // adresses physiques
+};
+
+class ProcessMemory {
+public:
+    struct Region {
+        std::uint32_t begin;
+        std::uint32_t size;
+        PageState state;
+        Access access;
+    };
+
+    ProcessMemory(PhysicalMemory& physical, AddressSpace& space);
+
+    // Place le programme et sa pile. La mémoire des applications va jusqu'à
+    // `program.application_memory` ; le reste est au système.
+    void load(const Program& program);
+
+    // Les opérations de svcControlMemory. `address` à 0 laisse le système choisir
+    // la place dans la mémoire linéaire ; elle rend celle retenue.
+    Result allocate(std::uint32_t address, std::uint32_t size, Access access);
+    Result allocate_linear(std::uint32_t& address, std::uint32_t size, Access access);
+    Result release(std::uint32_t address, std::uint32_t size);
+    Result mirror(std::uint32_t address, std::uint32_t source, std::uint32_t size, Access access);
+    Result unmirror(std::uint32_t address, std::uint32_t source, std::uint32_t size);
+    Result protect(std::uint32_t address, std::uint32_t size, Access access);
+
+    // Mémoire partagée.
+    Result map_block(const MemoryBlock& block, std::uint32_t address, Access access);
+    Result unmap_block(const MemoryBlock& block, std::uint32_t address);
+    [[nodiscard]] std::vector<std::uint32_t> pages(std::uint32_t address, std::uint32_t size) const;
+
+    // Pages du système, à zéro : mémoire partagée des services, mémoire locale des fils.
+    std::uint32_t allocate_system(std::uint32_t size);
+    void map_system(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
+
+    [[nodiscard]] Region query(std::uint32_t address) const noexcept;
+    // Adresse physique d'une adresse du programme, ou 0.
+    [[nodiscard]] std::uint32_t physical_address(std::uint32_t address) const noexcept;
+    [[nodiscard]] std::uint32_t used() const noexcept { return limit_ - application_.available(); }
+    [[nodiscard]] std::uint32_t limit() const noexcept { return limit_; }
+    [[nodiscard]] std::uint32_t linear_begin() const noexcept { return linear_begin_; }
+    [[nodiscard]] AddressSpace& space() noexcept { return space_; }
+    [[nodiscard]] PhysicalMemory& physical() noexcept { return physical_; }
+
+private:
+    struct Page {
+        std::uint32_t physical{};
+        PageState state{PageState::free};
+        Access access{Access::none};
+    };
+
+    [[nodiscard]] Page& page(std::uint32_t address) noexcept { return pages_[address / page_size]; }
+    [[nodiscard]] const Page& page(std::uint32_t address) const noexcept { return pages_[address / page_size]; }
+    // Toute la plage est dans l'état demandé.
+    [[nodiscard]] bool all(std::uint32_t address, std::uint32_t size, PageState state) const noexcept;
+    [[nodiscard]] static bool inside(std::uint32_t address, std::uint32_t size, std::uint32_t begin, std::uint32_t end) noexcept {
+        return address >= begin && address < end && size <= end - address;
+    }
+    void set(std::uint32_t address, Page value);
+    void map(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
+    void clear(std::uint32_t physical, std::uint32_t size) noexcept;
+    void place(const Segment& segment, Access access);
+
+    PhysicalMemory& physical_;
+    AddressSpace& space_;
+    PageAllocator application_{fcram_begin, 0};
+    PageAllocator system_{fcram_begin, 0};
+    std::vector<Page> pages_ = std::vector<Page>(AddressSpace::end / page_size);
+    std::uint32_t limit_{};
+    std::uint32_t linear_begin_{new_linear_begin};
+};
+
+} // namespace ravenemu::n3ds

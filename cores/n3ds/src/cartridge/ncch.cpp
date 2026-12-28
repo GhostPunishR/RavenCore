@@ -67,6 +67,17 @@ std::uint32_t application_memory(unsigned mode) noexcept {
     return (mode < megabytes.size() ? megabytes[mode] : megabytes[0]) << 20U;
 }
 
+// Version du noyau demandée, dans les « descripteurs » 1111110xxxxx (GBATEK, « ARM11
+// Kernel Capability Descriptors »), ou 0. La mémoire linéaire a changé
+// d'adresse à la version 2.44.
+bool uses_old_linear_memory(const Container& container) {
+    constexpr std::uint32_t first_new_version = 2U << 8U | 44U;
+    for (std::size_t field = 0x570; field < 0x5e0; field += 4)
+        if (const auto descriptor = container.extended32(field); descriptor >> 25U == 0b111'1110U)
+            return (descriptor & 0xffffU) < first_new_version;
+    return false;
+}
+
 // Une des trois parties du .code, décrite à `field` : adresse, pages, octets.
 // Les pages se suivent dans le fichier ; `position` avance de l'une à l'autre.
 Segment read_segment(const Container& container, std::size_t field, std::span<const std::uint8_t> code,
@@ -122,6 +133,7 @@ Program read_ncch(const FileView& file) {
 
     program.stack_size = container.extended32(0x21c);
     program.application_memory = application_memory(container.extended8(0x40e) >> 4U);
+    program.old_linear_memory = uses_old_linear_memory(container);
     program.priority = std::min<std::uint8_t>(container.extended8(0x40f), 63);
     if (!container.romfs().empty()) program.romfs = romfs_files(container.romfs());
     program.icon = exefs_file(container.exefs(), "icon");

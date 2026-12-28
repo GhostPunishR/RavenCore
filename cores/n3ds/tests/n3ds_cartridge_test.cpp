@@ -85,6 +85,12 @@ void game_test() {
         check(program.data.address == 0x0010'3000 && program.data.size == 0x2000 && word(program.data, 0x1c) == 0xbeef, "données et BSS");
         check(program.stack_size == 0x4000 && program.application_memory == 96U << 20U && program.priority == 0x18, "réglages");
         check(program.romfs.size() == 8 && program.romfs.bytes(4, 2)[1] == 0xab, "le RomFS commence à ses fichiers");
+        check(!program.old_linear_memory, "mémoire linéaire récente par défaut");
+    }
+    for (const std::uint32_t version : {0x022bU, 0x022cU}) {
+        auto file = make_ncch(game());
+        put(file, 0x574, 0xfc00'0000U | version);  // descripteur « version du noyau »
+        check(read_program(FileView{file}).old_linear_memory == (version == 0x022bU), "place de la mémoire linéaire");
     }
 }
 

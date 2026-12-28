@@ -10,7 +10,13 @@ add_library(n3ds_raven_core STATIC
     src/cartridge/romfs.cpp
     src/cartridge/threedsx.cpp
     src/cpu/float_unit.cpp
+    src/kernel/kernel.cpp
+    src/kernel/process_memory.cpp
+    src/kernel/system_calls.cpp
+    src/kernel/thread.cpp
     src/memory/address_space.cpp
+    src/memory/page_allocator.cpp
+    src/services/request.cpp
 )
 target_include_directories(n3ds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(n3ds_raven_core PUBLIC ravenemu_common ravenemu_arm)
@@ -24,7 +30,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge)
+    foreach(component float memory cartridge kernel)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)
