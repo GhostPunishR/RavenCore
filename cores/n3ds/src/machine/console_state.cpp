@@ -12,6 +12,7 @@
 #include "services/input_service.hpp"
 #include "services/local_wireless_service.hpp"
 #include "services/microphone_service.hpp"
+#include "services/module_service.hpp"
 #include "services/nfc_service.hpp"
 #include "services/secure_connection_service.hpp"
 #include "services/security_service.hpp"
@@ -29,7 +30,7 @@ namespace ravenemu::n3ds {
 namespace {
 
 constexpr std::uint32_t magic = 0x5256'4e53;  // « RVNS », comme les autres cœurs
-constexpr std::uint32_t format_version = 1;
+constexpr std::uint32_t format_version = 2;
 constexpr std::uint8_t console_number = 5;
 
 // Services qui gardent quelque chose ; les autres répondent toujours la même chose.
@@ -51,7 +52,7 @@ private:
 using StatefulServices =
     ServiceList<AppletService, GraphicsService, InputService, FileService, SoundService, DirectSoundService, MicrophoneService,
                 VideoConversionService, InfraredService, HttpService, SecureConnectionService, SocketService, LocalWirelessService,
-                NfcService, SecurityService, BacklightService, CameraService>;
+                NfcService, SecurityService, BacklightService, CameraService, ModuleService>;
 
 } // namespace
 

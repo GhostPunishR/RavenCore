@@ -68,7 +68,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `cheats/` | codes de triche : Action Replay DS et 3DS, GameShark du N64 | | | ✓ | ✓ | ✓ |
 | `support/` | petits outils (bits, ordre des octets) | ✓ | ✓ | | ✓ | |
 
-Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel), `disk/` (lecteur 64DD) et `voice/` (reconnaissance vocale) du N64 ; `cpu/recompiler/` (traduction du programme en code ARM64), `kernel/` (noyau réécrit), `services/` (services du système), `applets/` (ses petits programmes : clavier, erreurs, Mii), `font/` (police dessinée pour lui) et `storage/` (sauvegardes et carte SD) de la 3DS.
+Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel), `disk/` (lecteur 64DD) et `voice/` (reconnaissance vocale) du N64 ; `cpu/recompiler/` (traduction du programme en code ARM64), `kernel/` (noyau réécrit), `services/` (services du système), `modules/` (code qu'un jeu charge en route), `applets/` (ses petits programmes : clavier, erreurs, Mii), `font/` (police dessinée pour lui) et `storage/` (sauvegardes et carte SD) de la 3DS.
 
 ### Cœur GB/GBC : un fichier par composant
 

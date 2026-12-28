@@ -17,6 +17,7 @@
 #include "services/input_service.hpp"
 #include "services/local_wireless_service.hpp"
 #include "services/microphone_service.hpp"
+#include "services/module_service.hpp"
 #include "services/network_daemon_service.hpp"
 #include "services/news_service.hpp"
 #include "services/nfc_service.hpp"
@@ -100,6 +101,7 @@ Console::Console(const Program& program, const Settings& settings)
     add({"ps:ps"}, std::make_shared<SecurityService>());
     add({"gsp::Lcd"}, std::make_shared<BacklightService>());
     add({"cam:u"}, camera_);
+    add({"ldr:ro"}, std::make_shared<ModuleService>(kernel_, program));
     const auto errors = std::make_shared<ErrorService>();
     all_services_.insert(all_services_.end(), {services_, errors});
     kernel_.ports = [services = services_, errors](std::string_view name) -> std::shared_ptr<Service> {

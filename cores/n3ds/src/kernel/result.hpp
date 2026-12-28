@@ -22,6 +22,7 @@ enum class Summary : std::uint32_t {
     wrong_argument = 8,
     canceled = 9,
     status_changed = 10,
+    internal = 11,
 };
 enum class Module : std::uint32_t {
     common = 0,
@@ -47,6 +48,7 @@ enum class Module : std::uint32_t {
     ir = 67,
     uds = 68,
     news = 74,
+    ro = 75,
     act = 83,
     nfc = 93,
 };
@@ -61,6 +63,8 @@ enum class Module : std::uint32_t {
 inline constexpr std::uint32_t timed_out = 0x3fe;
 inline constexpr std::uint32_t out_of_range_value = 0x3fd;
 inline constexpr std::uint32_t not_found_value = 0x3fa;
+inline constexpr std::uint32_t already_initialized_value = 0x3f9;
+inline constexpr std::uint32_t not_initialized_value = 0x3f8;
 inline constexpr std::uint32_t invalid_handle_value = 0x3f7;
 inline constexpr std::uint32_t invalid_address_value = 0x3f5;
 inline constexpr std::uint32_t not_implemented_value = 0x3f4;

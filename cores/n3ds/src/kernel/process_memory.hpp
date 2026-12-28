@@ -78,6 +78,8 @@ public:
     Result allocate(std::uint32_t address, std::uint32_t size, Access access);
     Result allocate_linear(std::uint32_t& address, std::uint32_t size, Access access);
     Result release(std::uint32_t address, std::uint32_t size);
+    // Montre aussi à `address` les pages de `source`, qui n'est plus accessible d'ici
+    // `unmirror` (3dbrew, « Memory Management »).
     Result mirror(std::uint32_t address, std::uint32_t source, std::uint32_t size, Access access);
     Result unmirror(std::uint32_t address, std::uint32_t source, std::uint32_t size);
     Result protect(std::uint32_t address, std::uint32_t size, Access access);
