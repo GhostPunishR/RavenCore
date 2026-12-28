@@ -138,9 +138,15 @@ Result ProcessMemory::protect(std::uint32_t address, std::uint32_t size, Access 
     return result::success;
 }
 
+bool ProcessMemory::choose_place(const MemoryBlock& block, std::uint32_t& address) noexcept {
+    if (address == 0) address = block.home;
+    return (address != 0 && address == block.home) ||
+           inside(address, static_cast<std::uint32_t>(block.pages.size()) * page_size, heap_begin, shared_area_end);
+}
+
 Result ProcessMemory::map_block(const MemoryBlock& block, std::uint32_t address, Access access) {
     const auto size = static_cast<std::uint32_t>(block.pages.size()) * page_size;
-    if (!inside(address, size, heap_begin, shared_area_end)) return result::invalid_address;
+    if (!choose_place(block, address)) return result::invalid_address;
     if (!all(address, size, PageState::free)) return result::invalid_address_state;
     for (std::uint32_t index = 0; index < block.pages.size(); ++index)
         set(address + index * page_size, {block.pages[index], PageState::shared, access});
@@ -149,7 +155,7 @@ Result ProcessMemory::map_block(const MemoryBlock& block, std::uint32_t address,
 
 Result ProcessMemory::unmap_block(const MemoryBlock& block, std::uint32_t address) {
     const auto size = static_cast<std::uint32_t>(block.pages.size()) * page_size;
-    if (!inside(address, size, heap_begin, shared_area_end)) return result::invalid_address;
+    if (!choose_place(block, address)) return result::invalid_address;
     for (std::uint32_t index = 0; index < block.pages.size(); ++index)
         if (const auto& mapped = page(address + index * page_size);
             mapped.state != PageState::shared || mapped.physical != block.pages[index])

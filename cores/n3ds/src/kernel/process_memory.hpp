@@ -45,6 +45,7 @@ enum class PageState : std::uint8_t {
 class MemoryBlock final : public Object {
 public:
     std::vector<std::uint32_t> pages;  // adresses physiques
+    std::uint32_t home{};              // place d'une mémoire du système, pour un programme qui n'en choisit pas
 };
 
 class ProcessMemory {
@@ -78,6 +79,8 @@ public:
 
     // Pages du système, à zéro : mémoire partagée des services, mémoire locale des fils.
     std::uint32_t allocate_system(std::uint32_t size);
+    // Adresse où la mémoire linéaire du programme montre cette adresse physique.
+    [[nodiscard]] std::uint32_t linear_address(std::uint32_t physical) const noexcept { return linear_begin_ + (physical - fcram_begin); }
     void map_system(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
 
     [[nodiscard]] Region query(std::uint32_t address) const noexcept;
@@ -107,6 +110,8 @@ private:
     void map(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
     void clear(std::uint32_t physical, std::uint32_t size) noexcept;
     void place(const Segment& segment, Access access);
+    // Place demandée pour une mémoire partagée, ou la sienne ; faux si elle est interdite.
+    [[nodiscard]] static bool choose_place(const MemoryBlock& block, std::uint32_t& address) noexcept;
 
     PhysicalMemory& physical_;
     AddressSpace& space_;

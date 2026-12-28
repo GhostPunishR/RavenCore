@@ -53,6 +53,7 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | `ppu/geometry/` | Des sommets aux triangles : lecture (`vertex_loader`), programmes de sommets et de géométrie (`shader_unit`, `shader_instruction`, `shader_port`), assemblage (`primitive_assembler`), découpe (`clipper`), enchaînement (`geometry_pipeline`) |
 | `ppu/raster/` | Des triangles aux pixels : tracé (`rasterizer`, `triangle`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
 | `apu/` | Processeur sonore (`sound_processor`) et sa mémoire partagée (`sound_memory`), voix (`voice`), tampons joués (`sample_queue`), son compressé (`adpcm_decoder`), filtres (`voice_filter`) |
+| `font/` | Police dessinée pour RavenCore : traits de chaque caractère (`glyph_paths`), rendu à toute taille (`stroke_font`), et mise au format que le système prête aux programmes (`system_font`) |
 | `storage/` | Fichiers modifiables : arborescence en mémoire (`file_tree`), sauvegarde, données supplémentaires et carte SD (`storage`) |
 | `input/` | Boutons, stick et stylet |
 | `machine/` | Assemblage de la console, une image à la fois |
@@ -69,6 +70,7 @@ Quelques choix :
 - **Ce que le cœur ne sait pas faire se voit** : service absent, commande inconnue ou réglage inconnu sont notés au journal, et le programme reçoit une erreur.
 - **Le processeur graphique finit aussitôt.** Une liste de commandes est dessinée au moment où elle est envoyée, et son interruption suit. Un jeu ne voit donc pas le temps que son image aurait pris sur la console.
 - **La console est seule, et le dit.** Les services du réseau, des amis, des téléchargements et de l'infrarouge répondent comme sur une console hors ligne : liste vide, pas connecté, rien reçu. Un jeu qui les consulte au démarrage continue ; aucune donnée ne sort de l'appareil.
+- **La police du système est la nôtre.** Celle de la console appartient à Nintendo. Un programme qui la demande en reçoit une autre, au même format, dont les caractères sont décrits par leurs traits dans RavenCore : latin accentué, cyrillique, ponctuation et quelques symboles. Les textes ont donc une autre allure, et une largeur un peu différente.
 - **Le micro n'entend que du silence.** Il s'enregistre à la fréquence demandée, dans la mémoire du programme, sans jamais ouvrir le micro de l'appareil.
 - **Le processeur sonore est réécrit, pas exécuté.** Sur la console, un jeu y charge un microprogramme de Nintendo, puis lui parle par une mémoire partagée. Le cœur accepte ce microprogramme sans le lire et fait son travail en C++, une trame de 160 échantillons à la fois (4,9 ms), à 32 728,5 Hz.
 - **Travail borné par liste** : une liste abîmée peut demander des milliards de pixels. Au-delà de ce que la console traiterait largement en une image, le reste n'est pas dessiné.
@@ -132,7 +134,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 - **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place. Pour les ombres, les sources ci-dessus nomment les registres sans dire ce que la console range dans la carte d'ombre, ni comment elle la relit.
 - **Son** : les effets (écho, réverbération) et les envois vers eux manquent. Le son « surround » se joue en stéréo, les voies arrière avec celles de devant. L'interpolation la plus fine et la saturation douce de la console ne sont pas documentées : une courbe par quatre points et une borne franche les remplacent. Le nombre de zones de la mémoire partagée vient de libctru et reste à vérifier.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
-- **Police du système** : elle appartient à Nintendo et n'est pas fournie. Un programme qui la demande reçoit une erreur, et peut s'arrêter.
+- **Police du système** : ni japonais, ni chinois, ni coréen, ni grec, ni les dessins des boutons de la console ; un point d'interrogation les remplace.
 - **Relief** : l'écran du haut montre l'image de l'œil gauche.
 - **Codes de retour** : plusieurs sont déduits de la façon dont ils sont construits, sans source qui donne leur valeur exacte (trop de fils, fichier absent, service absent). Un programme qui les compare un à un pourrait s'y tromper.
 - **Sauvegardes** : chaque écriture est gardée aussitôt. Sur la console, un jeu qui ne valide pas ses changements les perd. Les anciennes commandes de préparation, que libctru n'utilise plus, manquent : le journal les note.
@@ -145,7 +147,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Vérifications
 
-**Dans le dépôt**, dix-huit exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, dix-neuf exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -159,6 +161,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | `n3ds_raven_sound` | Son compressé, tampons, filtres, voix, volumes, dialogue avec le processeur sonore, débit |
 | `n3ds_raven_network` | Connexion, amis, compte, téléchargements, nouvelles et infrarouge d'une console seule |
 | `n3ds_raven_microphone` | Fréquences, formats, tampon en boucle, arrêt |
+| `n3ds_raven_font` | Police du système, lue comme par un programme ; chaque caractère dans sa case |
 | `n3ds_raven_display` | Formats des tampons, sens de l'image, remplissages |
 | `n3ds_raven_transfer` | Copies et conversions d'image, réductions, pavés |
 | `n3ds_raven_shader` | Instructions des programmes de sommets, sauts, boucles, constantes |
@@ -180,5 +183,5 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.
 - **Fichiers** : l'exemple public `sdmc` affiche son image lue sur la carte SD. Un programme écrit pour l'occasion, sur la couche fichiers de libctru, crée, ajoute, tronque, liste, renomme et efface, puis retrouve sa sauvegarde à la partie suivante. Plus d'un million de messages au hasard à « fs:USER », sous ASan et UBSan, ne font rien tomber.
 - **Son** : l'exemple public `streaming` joue sa note à 392,0 Hz, sans coupure ni écart de niveau ; l'exemple `filters` atténue la sienne de 12,8 dB par le filtre passe-bas, comme le veut le calcul. Près de 500 000 messages au hasard à « dsp::DSP », avec une mémoire partagée quelconque, sous ASan et UBSan, ne font rien tomber.
-- **Vingt exemples 3D publics de devkitPro**, compilés sur place avec citro3d et citro2d : cubes texturés, relief, théière à contours, cube d'environnement, brouillard, particules, programmes de géométrie, écran de 800 colonnes. Dix-neuf donnent une image cohérente, jugée à l'œil : aucune console n'a servi de comparaison. Le vingtième s'arrête, car il demande la police du système.
+- **Vingt et un exemples 3D publics de devkitPro**, compilés sur place avec citro3d et citro2d : cubes texturés, relief, théière à contours, cube d'environnement, brouillard, particules, programmes de géométrie, écran de 800 colonnes. Tous donnent une image cohérente, jugée à l'œil : aucune console n'a servi de comparaison. Deux d'entre eux écrivent avec la police du système.
 - **Listes graphiques au hasard** : plus de 2 000 listes de commandes, dont plus de 1 000 sous ASan et UBSan, avec des adresses, des tailles et des programmes quelconques. Aucun accès hors limites ; la plus longue prend 1,7 s hors ASan.

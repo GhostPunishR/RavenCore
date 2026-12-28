@@ -1,5 +1,6 @@
 #include "services/applet_service.hpp"
 
+#include "font/system_font.hpp"
 #include "services/request.hpp"
 
 #include <utility>
@@ -58,6 +59,11 @@ void AppletService::handle(Request& request) {
         request.reply(result::success, 2);
         return request.set(2, canceled);
     }
+    case 0x44:  // GetSharedFont
+        if (!font_) load_font(request.kernel().memory);
+        request.reply(result::success, 2, 2);
+        request.set(2, font_->home);
+        return request.set_handles(3, {font_});
     case 0x4b:  // AppletUtility
         request.reply(result::success, 2);
         return request.set(2, 0);
@@ -73,6 +79,16 @@ void AppletService::handle(Request& request) {
         return request.set(2, 0);
     default: return request.unsupported("APT");
     }
+}
+
+void AppletService::load_font(ProcessMemory& memory) {
+    const auto& font = SystemFont::shared();
+    const auto size = (font.size() + page_size - 1) / page_size * page_size;
+    const auto physical = memory.allocate_system(size);
+    font_ = std::make_shared<MemoryBlock>();
+    font_->home = memory.linear_address(physical);
+    for (std::uint32_t offset = 0; offset < size; offset += page_size) font_->pages.push_back(physical + offset);
+    font.write(memory.physical().range(physical, size), font_->home);
 }
 
 // Message d'un autre programme : le lire sans l'ôter, ou l'ôter.

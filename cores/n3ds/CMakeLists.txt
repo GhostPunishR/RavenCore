@@ -13,6 +13,8 @@ add_library(n3ds_raven_core STATIC
     src/cartridge/romfs.cpp
     src/cartridge/threedsx.cpp
     src/cpu/float_unit.cpp
+    src/font/stroke_font.cpp
+    src/font/system_font.cpp
     src/kernel/kernel.cpp
     src/kernel/process_memory.cpp
     src/kernel/system_calls.cpp
@@ -69,7 +71,10 @@ add_library(n3ds_raven_core STATIC
 target_include_directories(n3ds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(n3ds_raven_core PUBLIC ravenemu_common ravenemu_arm)
 set_target_properties(n3ds_raven_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(NOT MSVC)
+if(MSVC)
+    # Les caractères de la police sont écrits tels quels dans les sources.
+    target_compile_options(n3ds_raven_core PUBLIC /utf-8)
+else()
     # Le calcul flottant retrouve l'erreur d'arrondi de l'hôte : une opération
     # fusionnée par le compilateur la fausserait.
     target_compile_options(n3ds_raven_core PRIVATE -ffp-contract=off)
@@ -80,7 +85,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)
