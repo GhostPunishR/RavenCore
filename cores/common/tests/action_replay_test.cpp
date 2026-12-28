@@ -11,7 +11,8 @@
 
 /**
  * Codes Action Replay DS (GBATEK, « DS Cart Cheat Action Replay DS ») : leur
- * lecture, puis chaque type de code sur une mémoire de test.
+ * lecture, puis chaque type de code sur une mémoire de test. Puis ce qui en
+ * distingue les codes de la 3DS.
  */
 namespace {
 
@@ -47,6 +48,13 @@ public:
     std::vector<std::uint8_t> bytes;
     unsigned writes = 0;
 };
+
+// Un code 3DS.
+void run_3ds(TestMemory& memory, const std::string& text, std::uint32_t buttons = 0) {
+    auto code = parse_action_replay(text, ActionReplayFormat::n3ds);
+    std::uint32_t steps = 1U << 20U;
+    run_action_replay(code, memory, steps, buttons);
+}
 
 // Une exécution de `text`, sans limite d'étapes qui compte ; rend les étapes faites.
 std::uint32_t run(TestMemory& memory, const std::string& text) {
@@ -258,6 +266,53 @@ void copy_test() {
           "F : six octets depuis l'offset");
 }
 
+// Les codes de la 3DS : ce qui les distingue de ceux de la DS.
+void n3ds_test() {
+    TestMemory memory;
+    memory.set(0x0200'0010U, 5);
+    memory.set(0x0200'0014U, 6);
+    run_3ds(memory, "D3000000 00000004 52000010 00000006 02000020 00000001 D0000000 00000000 "
+                    "D3000000 02000010 50000000 00000005 00000020 00000002 D0000000 00000000");
+    check(memory.word(0x0200'0024U) == 1 && memory.word(0x0200'0030U) == 2, "une condition lit à l'adresse plus l'offset");
+
+    run_3ds(memory, "D3000000 02000100 D5000000 00000001 C0000000 00000003 D6000000 00000000 D4000000 00000001 "
+                    "D2000000 00000000 D6000000 02000200");
+    check(memory.word(0x0200'0100U) == 1 && memory.word(0x0200'0108U) == 3 && memory.word(0x0200'010cU) == 0,
+          "C0 3 : trois passages");
+    check(memory.word(0x0200'0200U) == 0, "D2 : offset et datareg remis à zéro");
+    run_3ds(memory, "C0000000 00000000 D5000000 00000009 D6000000 02000300 D1000000 00000000");
+    check(memory.word(0x0200'0300U) == 9 && memory.word(0x0200'0304U) == 0, "C0 0 : un passage");
+
+    constexpr std::string_view keys = "DD000000 00000300 02000400 00000001 D0000000 00000000 02000404 00000001";
+    run_3ds(memory, std::string{keys}, 0x100);
+    check(memory.word(0x0200'0400U) == 0 && memory.word(0x0200'0404U) == 1, "DD : il manque un bouton");
+    run_3ds(memory, std::string{keys}, 0x301);
+    check(memory.word(0x0200'0400U) == 1, "DD : tous les boutons, et un autre");
+    memory.set(0x0200'0404U, 0);
+    run_3ds(memory, "DD000000 00000001 DD000000 00000002 D0000000 00000000 02000404 00000001 D0000000 00000000", 2);
+    check(memory.word(0x0200'0404U) == 0, "DD sous une condition fausse compte comme un niveau");
+
+    const auto refused = [](const char* text, std::string_view why) {
+        try {
+            static_cast<void>(parse_action_replay(text, ActionReplayFormat::n3ds));
+        } catch (const ActionReplayError& error) {
+            check(std::string_view{error.what()} == why, error.what());
+            return;
+        }
+        check(false, text);
+    };
+    refused("C4000000 00000000", "ligne 1 : type de code inconnu (C4)");
+    refused("C5000000 00000000", "ligne 1 : type de code inconnu (C5)");
+    refused("C6000000 00000000", "ligne 1 : type de code inconnu (C6)");
+    refused("D0000000 00000000 DE000000 00000000", "ligne 2 : type de code inconnu (DE)");
+    refused("F1000000 00000000", "ligne 1 : type de code inconnu (F)");
+    refused("D4000001 00000000", "ligne 1 : variante du type D4 que RavenCore ne gère pas");
+    refused("D2000000 00000001", "ligne 1 : variante du type D2 que RavenCore ne gère pas");
+    refused("E2000000 00000009 11111111 22222222", "ligne 1 : il manque des octets après le code E");
+    check(parse_action_replay("E2000000 00000008 D4000001 F1000000", ActionReplayFormat::n3ds).lines.size() == 2,
+          "les octets d'un code E ne sont pas des codes");
+}
+
 } // namespace
 
 int main() {
@@ -268,5 +323,6 @@ int main() {
     loop_test();
     counter_test();
     copy_test();
+    n3ds_test();
     return 0;
 }

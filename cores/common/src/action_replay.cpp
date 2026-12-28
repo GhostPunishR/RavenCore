@@ -31,10 +31,11 @@ namespace {
 }
 [[nodiscard]] std::string quoted(std::string_view text) { return "« " + std::string(text) + " »"; }
 [[nodiscard]] std::string line_name(std::size_t index) { return "ligne " + std::to_string(index + 1); }
-// Les deux chiffres d'un type C ou D.
+// Le chiffre d'un type, ou les deux d'un type C ou D.
 [[nodiscard]] std::string type_name(unsigned type) {
     constexpr std::string_view digits{"0123456789ABCDEF"};
-    return std::string{digits[(type >> 4U) & 15U], digits[type & 15U]};
+    const std::string last{digits[type & 15U]};
+    return type < 0x10 ? last : digits[type >> 4U] + last;
 }
 
 // Lignes de paramètres qui suivent un code E de `bytes` octets, sans
@@ -49,16 +50,29 @@ namespace {
     return high == 0xcU || high == 0xdU ? word >> 24U : high;
 }
 
-void check_lines(const std::vector<std::array<std::uint32_t, 2>>& lines) {
+void check_type(ActionReplayFormat format, unsigned type, const std::string& line) {
+    if (type == 0xc4U && format == ActionReplayFormat::ds)
+        throw ActionReplayError(line + " : le code C4 donne l'adresse de la liste dans l'appareil, qui n'existe pas ici");
+    const auto known = format == ActionReplayFormat::ds
+                           ? type <= 0xfU || type == 0xc0U || type == 0xc5U || type == 0xc6U || (type >= 0xd0U && type <= 0xdcU)
+                           : type <= 0xeU || type == 0xc0U || (type >= 0xd0U && type <= 0xddU);
+    if (!known) throw ActionReplayError(line + " : type de code inconnu (" + type_name(type) + ")");
+}
+// Sur 3DS, la fin du premier mot d'un code D choisit un second registre, et le
+// second mot de D0 et de D2 une autre fin : des ajouts de CTRPluginFramework.
+[[nodiscard]] bool extended(unsigned type, std::uint32_t first, std::uint32_t second) noexcept {
+    return type >= 0xc0U && ((first & 0xff'ffffU) != 0 || ((type == 0xd0U || type == 0xd2U) && second != 0));
+}
+
+void check_lines(const ActionReplayCode& code) {
+    const auto& lines = code.lines;
     for (std::size_t index = 0; index < lines.size(); ++index) {
         const auto [first, second] = lines[index];
         const auto type = kind(first);
-        if (type == 0xc4U)
-            throw ActionReplayError(line_name(index) + " : le code C4 donne l'adresse de la liste dans l'appareil, "
-                                                       "qui n'existe pas ici");
-        if ((type >= 0xc0U && type <= 0xcfU && type != 0xc0U && type != 0xc5U && type != 0xc6U) || type > 0xdcU)
-            throw ActionReplayError(line_name(index) + " : type de code inconnu (" + type_name(type) + ")");
-        if ((first >> 28U) == 0xeU) {
+        check_type(code.format, type, line_name(index));
+        if (code.format == ActionReplayFormat::n3ds && extended(type, first, second))
+            throw ActionReplayError(line_name(index) + " : variante du type " + type_name(type) + " que RavenCore ne gère pas");
+        if (type == 0xeU) {
             const auto needed = parameter_lines(second);
             if (needed > lines.size() - index - 1)
                 throw ActionReplayError(line_name(index) + " : il manque des octets après le code E");
@@ -116,10 +130,11 @@ void copy(ActionReplayMemory& memory, std::uint32_t to, std::uint32_t bytes, std
     }
 }
 
-// Codes 3 à A : la condition, empilée. v1.54 : une adresse nulle désigne
-// [offset].
-void condition(Registers& r, ActionReplayMemory& memory, unsigned type, std::uint32_t address, std::uint32_t second) {
-    const auto at = address != 0 ? address : r.offset;
+// Codes 3 à A : la condition, empilée. DS, v1.54 : une adresse nulle désigne
+// [offset], une autre ne s'y ajoute pas.
+void condition(Registers& r, ActionReplayMemory& memory, ActionReplayFormat format, unsigned type, std::uint32_t address,
+               std::uint32_t second) {
+    const auto at = address != 0 && format == ActionReplayFormat::ds ? address : address + r.offset;
     auto holds = false;
     if (r.active()) {
         holds = type <= 0x6 ? compare(type, second, memory.read(at, 4))
@@ -167,7 +182,7 @@ void data_code(Registers& r, ActionReplayMemory& memory, unsigned type, std::uin
 
 } // namespace
 
-ActionReplayCode parse_action_replay(std::string_view text) {
+ActionReplayCode parse_action_replay(std::string_view text, ActionReplayFormat format) {
     std::vector<std::uint32_t> words;
     for (std::size_t at = 0; at < text.size();) {
         if (separator(text[at])) {
@@ -189,13 +204,14 @@ ActionReplayCode parse_action_replay(std::string_view text) {
     if (words.empty()) throw ActionReplayError("aucune ligne");
     if (words.size() % 2 != 0) throw ActionReplayError("la dernière ligne n'a qu'un mot");
     ActionReplayCode code;
+    code.format = format;
     code.lines.reserve(words.size() / 2);
     for (std::size_t index = 0; index < words.size(); index += 2) code.lines.push_back({words[index], words[index + 1]});
-    check_lines(code.lines);
+    check_lines(code);
     return code;
 }
 
-void run_action_replay(ActionReplayCode& code, ActionReplayMemory& memory, std::uint32_t& steps) {
+void run_action_replay(ActionReplayCode& code, ActionReplayMemory& memory, std::uint32_t& steps, std::uint32_t buttons) {
     const auto& lines = code.lines;
     Registers r;
     for (std::size_t index = 0; index < lines.size() && steps > 0;) {
@@ -208,11 +224,13 @@ void run_action_replay(ActionReplayCode& code, ActionReplayMemory& memory, std::
         // GBATEK : la condition décide de tous les codes, sauf D0, D1 et D2 ;
         // les IF s'empilent même sous une condition fausse.
         if (type >= 0x3 && type <= 0xa) {
-            condition(r, memory, type, address, second);
+            condition(r, memory, code.format, type, address, second);
         } else if (type == 0xc5) {
             // Le compteur avance même quand la condition est fausse (GBATEK).
             ++code.counter;
             r.push((code.counter & second & 0xffffU) == second >> 16U);
+        } else if (type == 0xdd) {
+            r.push((buttons & second) == second);
         } else if (type == 0xd0) {
             r.conditions >>= 1U;
         } else if (type == 0xd1 || type == 0xd2) {
@@ -227,7 +245,7 @@ void run_action_replay(ActionReplayCode& code, ActionReplayMemory& memory, std::
                 // Un FOR met fin à la boucle d'avant ; NEXT reprend ses conditions.
                 r.looping = true;
                 r.loop_start = next;
-                r.loop_left = second;
+                r.loop_left = code.format == ActionReplayFormat::n3ds && second != 0 ? second - 1U : second;
                 r.loop_conditions = r.conditions;
                 break;
             case 0xc6: memory.write(second, r.offset, 4); break;
@@ -253,18 +271,18 @@ void ActionReplayList::set(unsigned index, bool enabled, std::string_view text) 
         throw ActionReplayError("plus de " + std::to_string(max_codes) + " codes");
     if (codes_.size() <= index) codes_.resize(index + 1);
     codes_[index].reset();
-    if (enabled) codes_[index] = parse_action_replay(text);
+    if (enabled) codes_[index] = parse_action_replay(text, format_);
 }
 
 bool ActionReplayList::empty() const noexcept {
     return std::none_of(codes_.begin(), codes_.end(), [](const auto& code) { return code.has_value(); });
 }
 
-void ActionReplayList::run_on(ActionReplayMemory& memory) {
+void ActionReplayList::run_on(ActionReplayMemory& memory, std::uint32_t buttons) {
     for (auto& code : codes_) {
         if (!code) continue;
         auto steps = steps_per_code;
-        run_action_replay(*code, memory, steps);
+        run_action_replay(*code, memory, steps, buttons);
     }
 }
 

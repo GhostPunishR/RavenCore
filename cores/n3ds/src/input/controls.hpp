@@ -18,6 +18,10 @@ inline constexpr std::uint32_t r = 1U << 8U;
 inline constexpr std::uint32_t l = 1U << 9U;
 inline constexpr std::uint32_t x = 1U << 10U;
 inline constexpr std::uint32_t y = 1U << 11U;
+inline constexpr std::uint32_t stick_right = 1U << 28U;
+inline constexpr std::uint32_t stick_left = 1U << 29U;
+inline constexpr std::uint32_t stick_up = 1U << 30U;
+inline constexpr std::uint32_t stick_down = 1U << 31U;
 } // namespace button
 
 struct Controls {
@@ -26,6 +30,17 @@ struct Controls {
 
     // Course du stick, dans les unités de la console.
     static constexpr std::int16_t stick_range = 156;
+
+    // Les boutons tenus ; le stick compte aussi comme quatre boutons passé un seuil.
+    [[nodiscard]] std::uint32_t held() const noexcept {
+        constexpr int threshold = 40;
+        auto result = buttons;
+        if (stick_x > threshold) result |= button::stick_right;
+        if (stick_x < -threshold) result |= button::stick_left;
+        if (stick_y > threshold) result |= button::stick_up;
+        if (stick_y < -threshold) result |= button::stick_down;
+        return result;
+    }
 
     std::uint32_t buttons{};
     std::int16_t stick_x{};  // vers la droite

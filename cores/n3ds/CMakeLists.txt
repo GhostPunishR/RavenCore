@@ -22,6 +22,7 @@ add_library(n3ds_raven_core STATIC
     src/cartridge/program.cpp
     src/cartridge/romfs.cpp
     src/cartridge/threedsx.cpp
+    src/cheats/action_replay.cpp
     src/cpu/float_unit.cpp
     src/cpu/processor.cpp
     src/cpu/recompiler/block_compiler.cpp
@@ -121,7 +122,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

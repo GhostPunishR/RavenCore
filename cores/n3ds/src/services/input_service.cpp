@@ -17,17 +17,6 @@ constexpr std::uint32_t pad_entries = 10;   // boutons tenus, pressés, relâch�
 constexpr std::uint32_t touch_section = 42;
 constexpr std::uint32_t touch_entries = 50;  // position, puis 1 si l'écran est touché
 
-// Le stick compte aussi comme quatre boutons passé un seuil.
-std::uint32_t stick_buttons(const Controls& controls) noexcept {
-    constexpr int threshold = 40;
-    std::uint32_t result = 0;
-    if (controls.stick_x > threshold) result |= 1U << 28U;
-    if (controls.stick_x < -threshold) result |= 1U << 29U;
-    if (controls.stick_y > threshold) result |= 1U << 30U;
-    if (controls.stick_y < -threshold) result |= 1U << 31U;
-    return result;
-}
-
 std::uint32_t pair(std::uint16_t low, std::uint16_t high) noexcept { return std::uint32_t{high} << 16U | low; }
 
 } // namespace
@@ -52,7 +41,7 @@ void InputService::begin_entry(std::uint32_t section, std::uint32_t index) {
 }
 
 void InputService::update(const Controls& controls) {
-    const auto held = controls.buttons | stick_buttons(controls);
+    const auto held = controls.held();
     const auto pad = pad_entries + next_ * 4U;
     put(pad, held);
     put(pad + 1, held & ~held_);

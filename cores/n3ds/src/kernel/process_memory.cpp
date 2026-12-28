@@ -247,4 +247,37 @@ std::uint32_t ProcessMemory::physical_address(std::uint32_t address) const noexc
     return page(address).physical + address % page_size;
 }
 
+std::span<std::uint8_t> ProcessMemory::bytes_at(std::uint32_t address, std::size_t wanted) const noexcept {
+    const auto size = std::min<std::size_t>(wanted, page_size - address % page_size);
+    return physical_.range(physical_address(address), static_cast<std::uint32_t>(size));
+}
+
+bool ProcessMemory::peek(std::uint32_t address, std::span<std::uint8_t> output) const noexcept {
+    while (!output.empty()) {
+        const auto source = bytes_at(address, output.size());
+        if (source.empty()) return false;
+        std::ranges::copy(source, output.begin());
+        output = output.subspan(source.size());
+        address += static_cast<std::uint32_t>(source.size());
+    }
+    return true;
+}
+
+bool ProcessMemory::poke(std::uint32_t address, std::span<const std::uint8_t> input) noexcept {
+    while (!input.empty()) {
+        const auto target = bytes_at(address, input.size());
+        if (target.empty()) return false;
+        const auto part = input.first(target.size());
+        // Un code de triche réécrit la même valeur à chaque image : le code recompilé
+        // n'est à refaire que la première fois.
+        if (!std::ranges::equal(target, part)) {
+            std::ranges::copy(part, target.begin());
+            if (uses_[use_index(physical_address(address))].executable != 0) ++code_version_;
+        }
+        input = input.subspan(part.size());
+        address += static_cast<std::uint32_t>(part.size());
+    }
+    return true;
+}
+
 } // namespace ravenemu::n3ds

@@ -99,10 +99,15 @@ public:
     [[nodiscard]] Region query(std::uint32_t address) const noexcept;
     // Adresse physique d'une adresse du programme, ou 0.
     [[nodiscard]] std::uint32_t physical_address(std::uint32_t address) const noexcept;
+    // Lire et écrire sans égard aux droits du programme, comme le font les codes de
+    // triche. Vrai si toute la plage est à lui ; sinon, seul son début est copié.
+    bool peek(std::uint32_t address, std::span<std::uint8_t> output) const noexcept;
+    bool poke(std::uint32_t address, std::span<const std::uint8_t> input) noexcept;
     // Le programme peut exécuter cette page mais n'a aucun moyen de l'écrire, même
     // par une autre adresse : son code peut être recompilé.
     [[nodiscard]] bool fixed_code(std::uint32_t address) const noexcept;
-    // Change dès qu'une page exécutable apparaît, disparaît ou devient inscriptible.
+    // Change dès qu'une page exécutable apparaît, disparaît ou devient inscriptible,
+    // et quand `poke` en change le contenu.
     [[nodiscard]] std::uint32_t code_version() const noexcept { return code_version_; }
     [[nodiscard]] std::uint32_t used() const noexcept { return limit_ - application_.available(); }
     [[nodiscard]] std::uint32_t limit() const noexcept { return limit_; }
@@ -162,6 +167,8 @@ private:
         return address >= begin && address < end && size <= end - address;
     }
     void set(std::uint32_t address, Page value);
+    // Les octets de l'hôte à cette adresse, `wanted` au plus, jusqu'au bout de la page.
+    [[nodiscard]] std::span<std::uint8_t> bytes_at(std::uint32_t address, std::size_t wanted) const noexcept;
     // Compte une page de plus ou de moins parmi celles de même adresse physique.
     void count(const Page& value, bool present) noexcept;
     struct Uses {
