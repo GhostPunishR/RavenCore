@@ -15,6 +15,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -119,7 +120,8 @@ void run(unsigned frames) {
     for (unsigned index = 0; index < frames; ++index) retro_run();
 }
 
-const auto directory = std::filesystem::temp_directory_path() / "raven3ds_smoke_é";
+// Un dossier à soi : deux essais lancés en même temps s'effaceraient leur fichier.
+const auto directory = std::filesystem::temp_directory_path() / ("raven3ds_smoke_é" + std::to_string(std::random_device{}()));
 bool load(const std::vector<std::uint8_t>& bytes) {
     const auto path = directory / "essai.3dsx";
     std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
