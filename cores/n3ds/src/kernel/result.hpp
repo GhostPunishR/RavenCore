@@ -30,6 +30,7 @@ enum class Module : std::uint32_t {
     gsp = 10,
     fs = 17,
     hid = 19,
+    cam = 20,
     srv = 25,
     mic = 35,
     ac = 39,

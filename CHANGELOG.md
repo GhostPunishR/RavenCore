@@ -16,8 +16,9 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
   - **Écrans** par tampon d'image, boutons, stick et stylet.
   - **Sauvegardes et carte SD** : fichiers et dossiers en mémoire, que l'hôte garde d'une partie à l'autre.
   - **Image 3D** (PICA200) : listes de commandes, programmes de sommets et de géométrie, textures, lumière par pixel, texture procédurale, combineurs, brouillard, profondeur, mélange et transferts d'image. Les ombres portées et le gaz manquent.
+  - **Images de vidéo** : le convertisseur Y2R, de la luminance et de la chrominance vers l'écran ou une texture.
   - **Son** : le travail du processeur sonore, réécrit sans son microprogramme. Vingt-quatre voix, PCM 8 et 16 bits et ADPCM, tampons enchaînés ou en boucle, interpolation, filtres, volumes et mélange. Les effets manquent.
-  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services`, `n3ds_raven_display`, `n3ds_raven_transfer`, `n3ds_raven_shader`, `n3ds_raven_geometry`, `n3ds_raven_raster`, `n3ds_raven_texture`, `n3ds_raven_lighting`, `n3ds_raven_procedural`, `n3ds_raven_storage`, `n3ds_raven_files`, `n3ds_raven_sound`, `n3ds_raven_network`, `n3ds_raven_microphone`, `n3ds_raven_font`, `n3ds_raven_applets`, `libretro_n3ds_screens` et `libretro_smoke_n3ds`.
+  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services`, `n3ds_raven_display`, `n3ds_raven_transfer`, `n3ds_raven_shader`, `n3ds_raven_geometry`, `n3ds_raven_raster`, `n3ds_raven_texture`, `n3ds_raven_lighting`, `n3ds_raven_procedural`, `n3ds_raven_storage`, `n3ds_raven_files`, `n3ds_raven_sound`, `n3ds_raven_network`, `n3ds_raven_microphone`, `n3ds_raven_font`, `n3ds_raven_applets`, `n3ds_raven_video`, `libretro_n3ds_screens` et `libretro_smoke_n3ds`.
 
 ### Corrigé
 

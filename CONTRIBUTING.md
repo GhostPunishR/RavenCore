@@ -54,7 +54,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | --- | --- | :-: | :-: | :-: | :-: | :-: |
 | `cpu/` | processeurs | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `memory/` | bus et mémoire | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `dma/` | DMA | ✓ | ✓ | ✓ | ✓ | |
+| `dma/` | DMA | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `interrupts/` | interruptions | ✓ | ✓ | ✓ | ✓ | |
 | `timers/` | timers | ✓ | ✓ | ✓ | | |
 | `ppu/` | image : 2D, et 3D du DS, du N64 et de la 3DS (`ppu/raster/`) | ✓ | ✓ | ✓ | ✓ | ✓ |

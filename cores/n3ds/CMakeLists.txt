@@ -40,6 +40,7 @@ add_library(n3ds_raven_core STATIC
     src/ppu/graphics_processor.cpp
     src/ppu/image_transfer.cpp
     src/ppu/memory_fill.cpp
+    src/ppu/yuv_converter.cpp
     src/ppu/raster/color_combiner.cpp
     src/ppu/raster/fog.cpp
     src/ppu/raster/fragment_lighting.cpp
@@ -72,6 +73,7 @@ add_library(n3ds_raven_core STATIC
     src/services/save_commands.cpp
     src/services/service_manager.cpp
     src/services/sound_service.cpp
+    src/services/video_conversion_service.cpp
     src/storage/file_tree.cpp
     src/storage/storage.cpp
 )
@@ -92,7 +94,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

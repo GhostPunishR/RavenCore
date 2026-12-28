@@ -17,6 +17,7 @@
 #include "services/power_service.hpp"
 #include "services/service_manager.hpp"
 #include "services/sound_service.hpp"
+#include "services/video_conversion_service.hpp"
 
 #include <algorithm>
 #include <array>
@@ -66,6 +67,7 @@ Console::Console(const Program& program, const Settings& settings)
     add({"fs:USER"}, std::make_shared<FileService>(program, storage));
     add({"dsp::DSP"}, sound_service_);
     add({"mic:u"}, microphone_);
+    add({"y2r:u"}, std::make_shared<VideoConversionService>(kernel_));
     add({"cfg:u", "cfg:s", "cfg:i"}, std::make_shared<ConfigService>(settings.language, settings.region));
     add({"ptm:u", "ptm:sysm"}, std::make_shared<PowerService>());
     add({"ir:u"}, std::make_shared<InfraredService>());

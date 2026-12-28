@@ -46,10 +46,11 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | --- | --- |
 | `cpu/` | Processeur ARM11 en mode utilisateur (`processor`), sur le CPU ARM commun (`cores/common/arm/`, ARMv6K) ; unité flottante VFP11 (`float_unit`) |
 | `kernel/` | Noyau : ordonnanceur, attente et priorités (`kernel`), fils (`thread`), événements, mutex, sémaphores et minuteries (`synchronization`), poignées (`handle_table`), mémoire du programme (`process_memory`), appels système (`system_calls`), pages d'information lues par les programmes (`system_pages`), horloge (`clock`), codes de retour (`result`) |
-| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « mic:u » (`microphone_service`) ; et ceux qui répondent qu'il n'y a ni réseau ni ami : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`) |
+| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « mic:u » (`microphone_service`), « y2r:u » (`video_conversion_service`) ; et ceux qui répondent qu'il n'y a ni réseau ni ami : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`) |
 | `memory/` | Mémoires physiques (`physical_memory`), pages et droits vus par le programme (`address_space`), pages libres (`page_allocator`) |
 | `cartridge/` | Lecture des fichiers : `threedsx`, `ncsd`, `ncch`, `exefs`, `romfs`, code compressé (`code_compression`), accès borné au fichier (`file_view`), programme prêt à charger (`program`) |
-| `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
+| `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`), images de vidéo mises en couleurs (`yuv_converter`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
+| `dma/` | Transferts ligne par ligne, avec un saut entre deux (`gapped_transfer`) |
 | `ppu/geometry/` | Des sommets aux triangles : lecture (`vertex_loader`), programmes de sommets et de géométrie (`shader_unit`, `shader_instruction`, `shader_port`), assemblage (`primitive_assembler`), découpe (`clipper`), enchaînement (`geometry_pipeline`) |
 | `ppu/raster/` | Des triangles aux pixels : tracé (`rasterizer`, `triangle`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
 | `apu/` | Processeur sonore (`sound_processor`) et sa mémoire partagée (`sound_memory`), voix (`voice`), tampons joués (`sample_queue`), son compressé (`adpcm_decoder`), filtres (`voice_filter`) |
@@ -133,11 +134,12 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Limites connues
 
-- **Aucun jeu du commerce n'a été essayé**, et tous les services ne sont pas là (`ldr:ro`, `y2r:u`, `csnd:SND`, caméras, réseau local, StreetPass) : beaucoup s'arrêteraient au démarrage.
+- **Aucun jeu du commerce n'a été essayé**, et tous les services ne sont pas là (`ldr:ro`, `csnd:SND`, caméras, réseau local, StreetPass) : beaucoup s'arrêteraient au démarrage.
 - **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place. Pour les ombres, les sources ci-dessus nomment les registres sans dire ce que la console range dans la carte d'ombre, ni comment elle la relit.
 - **Son** : les effets (écho, réverbération) et les envois vers eux manquent. Le son « surround » se joue en stéréo, les voies arrière avec celles de devant. L'interpolation la plus fine et la saturation douce de la console ne sont pas documentées : une courbe par quatre points et une borne franche les remplacent. Le nombre de zones de la mémoire partagée vient de libctru et reste à vérifier.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
 - **Petits programmes du système** : ceux que le cœur n'a pas (boutique, appareil photo, navigateur, réglage du Circle Pad Pro…) rendent la main aussitôt, sans rien changer. Le clavier ne propose ni japonais, ni mots suggérés. Le choix de Mii n'offre que celui du propriétaire, « Raven », au visage neutre ; ses numéros d'identité restent à vérifier. Avec l'option qui ne montre que l'écran du haut, ces programmes sont invisibles.
+- **Images de vidéo** (« y2r:u ») : la conversion est finie aussitôt demandée. Le tramage est retenu sans être appliqué, et les facteurs des normes BT.601 et BT.709 sont calculés, non relevés sur une console.
 - **Police du système** : ni japonais, ni chinois, ni coréen, ni grec, ni les dessins des boutons de la console ; un point d'interrogation les remplace.
 - **Relief** : l'écran du haut montre l'image de l'œil gauche.
 - **Codes de retour** : plusieurs sont déduits de la façon dont ils sont construits, sans source qui donne leur valeur exacte (trop de fils, fichier absent, service absent). Un programme qui les compare un à un pourrait s'y tromper.
@@ -151,7 +153,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Vérifications
 
-**Dans le dépôt**, vingt exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, vingt et un exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -166,6 +168,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | `n3ds_raven_network` | Connexion, amis, compte, téléchargements, nouvelles et infrarouge d'une console seule |
 | `n3ds_raven_microphone` | Fréquences, formats, tampon en boucle, arrêt |
 | `n3ds_raven_applets` | Clavier au stylet et à la manette, règles de saisie, vérification par le jeu, erreurs, Mii |
+| `n3ds_raven_video` | Images de vidéo : formats, normes, rotations, pavés, sauts entre les lignes |
 | `n3ds_raven_font` | Police du système, lue comme par un programme ; chaque caractère dans sa case |
 | `n3ds_raven_display` | Formats des tampons, sens de l'image, remplissages |
 | `n3ds_raven_transfer` | Copies et conversions d'image, réductions, pavés |
