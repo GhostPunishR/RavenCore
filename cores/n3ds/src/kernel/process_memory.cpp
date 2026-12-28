@@ -72,6 +72,12 @@ void ProcessMemory::set(std::uint32_t address, Page value) {
     else space_.map(address, physical_.range(value.physical, page_size), value.access);
 }
 
+void ProcessMemory::follow_physical() noexcept {
+    for (std::uint32_t address = 0; address < AddressSpace::end; address += page_size)
+        if (const auto& value = page(address); value.physical != 0)
+            space_.map(address, physical_.range(value.physical, page_size), value.access);
+}
+
 void ProcessMemory::map(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access) {
     for (std::uint32_t offset = 0; offset < size; offset += page_size) set(address + offset, {physical + offset, state, access});
 }

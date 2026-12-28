@@ -56,6 +56,18 @@ public:
         return {};
     }
 
+    // Notre FCRAM passe, avec son contenu, dans les octets de celle de `previous`,
+    // dont l'adresse chez l'hôte se garde ainsi. `previous` perd son contenu.
+    void take_fcram_of(PhysicalMemory& previous) noexcept {
+        for (std::size_t begin = 0; begin < fcram_size; begin += page_size) {
+            const auto page = fcram().subspan(begin, page_size);
+            const auto target = previous.fcram().subspan(begin, page_size);
+            if (blank(page)) erase(target);
+            else std::memcpy(target.data(), page.data(), page_size);
+        }
+        fcram_.swap(previous.fcram_);
+    }
+
     [[nodiscard]] std::span<std::uint8_t> fcram() noexcept { return {fcram_.get(), fcram_size}; }
     [[nodiscard]] std::span<std::uint8_t> vram() noexcept { return {vram_.get(), vram_size}; }
     [[nodiscard]] std::span<std::uint8_t> dsp() noexcept { return {dsp_.get(), dsp_memory_size}; }

@@ -111,6 +111,11 @@ Console::Console(const Program& program, const Settings& settings)
 
 Console::~Console() = default;
 
+void Console::take_memory_of(Console& previous) noexcept {
+    memory_.take_fcram_of(previous.memory_);
+    kernel_.memory.follow_physical();
+}
+
 void Console::set_local_time(std::int64_t local_time) { set_time(kernel_.memory, local_time, kernel_.now()); }
 
 void Console::run_frame(const Controls& controls) {

@@ -257,6 +257,31 @@ void clock_test() {
     check(read(0) == count + 2 && read(place) == static_cast<std::uint32_t>(time), "l'ancienne reste lisible");
 }
 
+// Une console en remplace une autre : la mémoire de la nouvelle prend la place de
+// l'ancienne chez l'hôte, et le programme continue sans rien en voir.
+void replaced_test() {
+    const auto sleep = [](std::uint32_t milliseconds) { return call::sleep(milliseconds * 1'000'000); };
+    const auto program = make_call_program({{sleep(30), call::print('A'), sleep(30), call::print('B')}, {}});
+    Console old{program, {}};
+    run(old, 1);
+    const auto state = old.save_state();
+    const auto* place = old.application_memory().data();
+    // Écrits depuis, l'état ne les a pas : dans une page qui sert, et dans une page vide.
+    const auto unused = old.application_memory().size() / 2;
+    old.application_memory().back() = old.application_memory()[unused] = 1;
+    Copy alone{program, state}, replacement{program, state};
+    replacement.console.take_memory_of(old);
+    const auto memory = replacement.console.application_memory();
+    check(memory.data() == place && memory.size() == program.application_memory, "même place");
+    check(memory.back() == 0 && memory[unused] == 0, "autre contenu");
+    std::string text;
+    replacement.console.kernel().logger = [&text](std::string_view line) { text += line; };
+    run(alone.console, 6);
+    run(replacement.console, 6);
+    check(text.find('A') != std::string::npos && text.find('B') != std::string::npos, "le programme continue");
+    check_same(alone.console, replacement.console, "comme la même console sans remplacement");
+}
+
 // --- États refusés ---
 
 void damaged_test() {
@@ -305,5 +330,6 @@ int main() {
     applet_test();
     services_test();
     clock_test();
+    replaced_test();
     damaged_test();
 }

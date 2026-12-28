@@ -96,6 +96,9 @@ public:
     }
     void map_system(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
 
+    // La mémoire physique a changé de place chez l'hôte : les pages la suivent.
+    void follow_physical() noexcept;
+
     [[nodiscard]] Region query(std::uint32_t address) const noexcept;
     // Adresse physique d'une adresse du programme, ou 0.
     [[nodiscard]] std::uint32_t physical_address(std::uint32_t address) const noexcept;

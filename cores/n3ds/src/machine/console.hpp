@@ -64,6 +64,12 @@ public:
 
     [[nodiscard]] Kernel& kernel() noexcept { return kernel_; }
 
+    // La mémoire réservée aux applications : le début de la FCRAM.
+    [[nodiscard]] std::span<std::uint8_t> application_memory() noexcept { return memory_.fcram().first(kernel_.memory.limit()); }
+    // Cette console remplace `previous`, qui ne doit plus servir : application_memory()
+    // y garde son adresse, que l'hôte a pu donner à d'autres.
+    void take_memory_of(Console& previous) noexcept;
+
     // État instantané, entre deux images : la console continue comme si de rien n'était.
     [[nodiscard]] std::vector<std::uint8_t> save_state();
     // À lire dans une console neuve du même programme, dont il remplit aussi les
