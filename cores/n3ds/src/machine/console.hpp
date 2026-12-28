@@ -21,6 +21,7 @@ namespace ravenemu::n3ds {
 
 class GraphicsService;
 class InputService;
+class MicrophoneService;
 class ServiceManager;
 class SoundService;
 
@@ -67,6 +68,7 @@ private:
     std::shared_ptr<GraphicsService> graphics_;
     std::shared_ptr<InputService> input_;
     std::shared_ptr<SoundService> sound_service_;
+    std::shared_ptr<MicrophoneService> microphone_;
     std::vector<std::uint32_t> top_, bottom_;
     // Le son avance par trames de 160 échantillons, l'image en demande 547 : une
     // trame d'avance, silencieuse au départ, évite d'en manquer.

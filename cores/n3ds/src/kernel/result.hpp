@@ -31,9 +31,16 @@ enum class Module : std::uint32_t {
     fs = 17,
     hid = 19,
     srv = 25,
+    mic = 35,
+    ac = 39,
     dsp = 41,
+    friends = 49,
     applet = 51,
+    boss = 62,
     config = 64,
+    ir = 67,
+    news = 74,
+    act = 83,
 };
 
 [[nodiscard]] constexpr Result make(Level level, Summary summary, Module module, std::uint32_t description) noexcept {
@@ -64,6 +71,10 @@ inline constexpr Result out_of_range = make(Level::permanent, Summary::invalid_a
 inline constexpr Result out_of_range_priority = make(Level::usage, Summary::invalid_argument, Module::os, out_of_range_value);
 inline constexpr Result port_not_found = make(Level::permanent, Summary::not_found, Module::kernel, not_found_value);
 inline constexpr Result not_mutex_owner = make(Level::permanent, Summary::invalid_argument, Module::kernel, 0x1f);
+// Ce que le programme demande n'existe pas ici, faute de réseau ou d'appareil.
+[[nodiscard]] constexpr Result nothing_there(Module module) noexcept {
+    return make(Level::status, Summary::not_found, module, no_data_value);
+}
 inline constexpr Result misaligned_address = make(Level::usage, Summary::invalid_argument, Module::os, misaligned_address_value);
 inline constexpr Result misaligned_size = make(Level::usage, Summary::invalid_argument, Module::os, misaligned_size_value);
 inline constexpr Result invalid_combination = make(Level::usage, Summary::invalid_argument, Module::os, invalid_combination_value);

@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Parle aux services du système comme le ferait un programme.
@@ -42,10 +43,11 @@ public:
         services_ = kernel.ports("srv:");
     }
 
-    // Envoie un message ; rend le code de retour.
+    // Envoie un message ; rend le code de retour. `command` peut être l'en-tête
+    // entier, avec les nombres de paramètres.
     Result send(Service& service, std::uint32_t command, std::initializer_list<std::uint32_t> words = {}) {
         Request request{kernel(), *thread_};
-        request.set(0, command << 16U);
+        request.set(0, command > 0xffffU ? command : command << 16U);
         unsigned index = 0;
         for (const auto value : words) request.set(++index, value);
         service.handle(request);
@@ -67,6 +69,12 @@ public:
         const auto place = thread_->local_storage + Request::message_offset + 0x100;
         kernel().memory.space().write(place, size << 14U | 2U);
         kernel().memory.space().write(place + 4U, address);
+    }
+    // Poignée donnée au programme sur un événement neuf.
+    std::pair<std::shared_ptr<Event>, std::uint32_t> new_event() {
+        auto event = std::make_shared<Event>(Reset::one_shot);
+        const auto handle = kernel().handles.add(event);
+        return {std::move(event), handle};
     }
     void write(std::uint32_t address, std::uint32_t value) { kernel().memory.space().write(address, value); }
     [[nodiscard]] std::uint32_t read(std::uint32_t address) { return kernel().memory.space().read<std::uint32_t>(address); }

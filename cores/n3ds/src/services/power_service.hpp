@@ -2,8 +2,8 @@
 
 #include "services/service.hpp"
 
-// « ptm:u » : batterie, couvercle et podomètre. La console est ouverte, chargée
-// et sur secteur.
+// « ptm:u » et « ptm:sysm » : batterie, couvercle, podomètre et veille. La console
+// est ouverte, chargée, sur secteur, et ne se met jamais en veille.
 namespace ravenemu::n3ds {
 
 class PowerService final : public Service {

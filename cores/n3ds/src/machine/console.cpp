@@ -1,18 +1,26 @@
 #include "machine/console.hpp"
 
 #include "kernel/system_pages.hpp"
+#include "services/account_service.hpp"
 #include "services/applet_service.hpp"
+#include "services/background_download_service.hpp"
+#include "services/connection_service.hpp"
 #include "services/error_service.hpp"
 #include "services/file_service.hpp"
+#include "services/friends_service.hpp"
 #include "services/graphics_service.hpp"
+#include "services/infrared_service.hpp"
 #include "services/input_service.hpp"
+#include "services/microphone_service.hpp"
 #include "services/network_daemon_service.hpp"
+#include "services/news_service.hpp"
 #include "services/power_service.hpp"
 #include "services/service_manager.hpp"
 #include "services/sound_service.hpp"
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 
 namespace ravenemu::n3ds {
 
@@ -45,17 +53,27 @@ Console::Console(const Program& program, const Settings& settings)
     graphics_ = std::make_shared<GraphicsService>(kernel_, video_, graphics_processor_);
     input_ = std::make_shared<InputService>(kernel_);
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
-    const auto applets = std::make_shared<AppletService>();
-    for (const auto* name : {"APT:U", "APT:A", "APT:S"}) services_->add(name, applets);
-    services_->add("gsp::Gpu", graphics_);
-    services_->add("hid:USER", input_);
+    microphone_ = std::make_shared<MicrophoneService>(kernel_);
     const auto storage = settings.storage ? settings.storage : std::make_shared<Storage>();
     if (program.homebrew) place_sound_program(storage->card());
-    services_->add("fs:USER", std::make_shared<FileService>(program, storage));
-    services_->add("dsp::DSP", sound_service_);
-    services_->add("cfg:u", std::make_shared<ConfigService>(settings.language, settings.region));
-    services_->add("ptm:u", std::make_shared<PowerService>());
-    services_->add("ndm:u", std::make_shared<NetworkDaemonService>());
+    const auto add = [this](std::initializer_list<const char*> names, std::shared_ptr<Service> service) {
+        for (const auto* name : names) services_->add(name, service);
+    };
+    add({"APT:U", "APT:A", "APT:S"}, std::make_shared<AppletService>());
+    add({"gsp::Gpu"}, graphics_);
+    add({"hid:USER"}, input_);
+    add({"fs:USER"}, std::make_shared<FileService>(program, storage));
+    add({"dsp::DSP"}, sound_service_);
+    add({"mic:u"}, microphone_);
+    add({"cfg:u", "cfg:s", "cfg:i"}, std::make_shared<ConfigService>(settings.language, settings.region));
+    add({"ptm:u", "ptm:sysm"}, std::make_shared<PowerService>());
+    add({"ir:u"}, std::make_shared<InfraredService>());
+    add({"ndm:u"}, std::make_shared<NetworkDaemonService>());
+    add({"ac:u", "ac:i"}, std::make_shared<ConnectionService>());
+    add({"act:u"}, std::make_shared<AccountService>());
+    add({"frd:u"}, std::make_shared<FriendsService>());
+    add({"boss:U", "boss:P"}, std::make_shared<BackgroundDownloadService>());
+    add({"news:u", "news:s"}, std::make_shared<NewsService>());
     kernel_.ports = [services = services_, errors = std::make_shared<ErrorService>()](
                         std::string_view name) -> std::shared_ptr<Service> {
         if (name == "srv:") return services;
@@ -86,6 +104,7 @@ void Console::run_sound_frame() {
     const auto frame = sound_processor_.render();
     waiting_sound_.insert(waiting_sound_.end(), frame.begin(), frame.end());
     sound_service_->frame_done();
+    microphone_->record();
 }
 
 const std::vector<std::uint32_t>& Console::picture(Screen screen) {

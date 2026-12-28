@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-// « cfg:u », les réglages de la console : langue, pays, région, modèle.
+// « cfg:u », « cfg:s » et « cfg:i », les réglages de la console : langue, pays,
+// région, modèle.
 namespace ravenemu::n3ds {
 
 // Valeurs de la console.
@@ -27,6 +28,7 @@ public:
     void handle(Request& request) override;
 
 private:
+    void read_block(Request& request) const;
     // Contenu d'un réglage, vide s'il n'existe pas.
     [[nodiscard]] std::vector<std::uint8_t> block(std::uint32_t id) const;
 

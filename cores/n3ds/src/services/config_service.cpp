@@ -1,8 +1,10 @@
 #include "services/config_service.hpp"
 
+#include "services/owner_profile.hpp"
 #include "services/request.hpp"
 
-#include <string_view>
+#include <array>
+#include <cstdio>
 
 namespace ravenemu::n3ds {
 
@@ -31,11 +33,9 @@ std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
     case 0x0005'0005: return std::vector<std::uint8_t>(0x20);  // réglage du relief
     case 0x0007'0001: return {1};                              // stéréo
     case 0x0009'0001: return {'R', 'a', 'v', 'e', 'n', 'E', 'm', 'u'};
-    case 0x000a'0000: {                                        // nom de l'utilisateur, en UTF-16
-        std::vector<std::uint8_t> name(0x1c);
-        constexpr std::string_view text = "Raven";
-        for (std::size_t index = 0; index < text.size(); ++index) name[index * 2] = static_cast<std::uint8_t>(text[index]);
-        return name;
+    case 0x000a'0000: {                                        // nom de l'utilisateur
+        const auto name = owner_name_utf16<0x1c>();
+        return {name.begin(), name.end()};
     }
     case 0x000a'0001: return {1, 1};                           // anniversaire
     case 0x000a'0002: return {static_cast<std::uint8_t>(language_)};
@@ -45,23 +45,29 @@ std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
     }
 }
 
-void ConfigService::handle(Request& request) {
+void ConfigService::read_block(Request& request) const {
     constexpr auto unknown_block =
         result::make(result::Level::permanent, result::Summary::wrong_argument, result::Module::config, result::not_found_value);
     constexpr auto bad_size =
         result::make(result::Level::permanent, result::Summary::wrong_argument, result::Module::config, 0x3ec);
-    switch (request.command()) {
-    case 0x1: {  // GetConfigInfoBlk2
-        const auto id = request.word(2);
-        const auto content = block(id);
-        if (content.empty()) {
-            request.kernel().log("cfg:u : réglage inconnu, n° " + std::to_string(id));
-            return request.reply(unknown_block);
-        }
-        if (request.word(1) != content.size()) return request.reply(bad_size);
-        request.space().write_bytes(request.word(4), content);
-        return request.reply(result::success, 1, 2);
+    const auto id = request.word(2);
+    const auto content = block(id);
+    if (content.empty()) {
+        std::array<char, 48> text{};
+        std::snprintf(text.data(), text.size(), "cfg : réglage 0x%08x inconnu", static_cast<unsigned>(id));
+        request.kernel().log(text.data());
+        return request.reply(unknown_block);
     }
+    if (request.word(1) != content.size()) return request.reply(bad_size);
+    request.space().write_bytes(request.word(4), content);
+    request.reply(result::success, 1, 2);
+}
+
+void ConfigService::handle(Request& request) {
+    switch (request.command()) {
+    case 0x001:  // GetConfigInfoBlk2, Blk4 et Blk8 : le même réglage, selon les droits du programme
+    case 0x401:
+    case 0x801: return read_block(request);
     case 0x2:  // SecureInfoGetRegion
         request.reply(result::success, 2);
         return request.set(2, static_cast<std::uint32_t>(region_));
@@ -78,7 +84,8 @@ void ConfigService::handle(Request& request) {
     case 0x6:  // GetModelNintendo2DS : 0 pour une 2DS
         request.reply(result::success, 2);
         return request.set(2, 1);
-    default: return request.unsupported("cfg:u");
+    case 0xb: return request.reply_zeros(1);  // IsNFCSupported : pas sur la première console
+    default: return request.unsupported("cfg");
     }
 }
 

@@ -41,15 +41,22 @@ add_library(n3ds_raven_core STATIC
     src/ppu/raster/texture_decoder.cpp
     src/ppu/raster/texture_unit.cpp
     src/ppu/raster/triangle.cpp
+    src/services/account_service.cpp
     src/services/applet_service.cpp
+    src/services/background_download_service.cpp
     src/services/config_service.cpp
+    src/services/connection_service.cpp
     src/services/error_service.cpp
     src/services/file_service.cpp
     src/services/file_session.cpp
     src/services/folder_session.cpp
+    src/services/friends_service.cpp
     src/services/graphics_service.cpp
+    src/services/infrared_service.cpp
     src/services/input_service.cpp
+    src/services/microphone_service.cpp
     src/services/network_daemon_service.cpp
+    src/services/news_service.cpp
     src/services/path_argument.cpp
     src/services/power_service.cpp
     src/services/request.cpp
@@ -73,7 +80,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)
