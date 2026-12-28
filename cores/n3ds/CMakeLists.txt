@@ -1,7 +1,16 @@
 # Cœur Nintendo 3DS, en construction : pas encore d'API publique ni
 # d'installation. « n3ds » se lit « Nintendo 3DS », comme « nds » Nintendo DS.
 add_library(n3ds_raven_core STATIC
+    src/cartridge/code_compression.cpp
+    src/cartridge/exefs.cpp
+    src/cartridge/file_view.cpp
+    src/cartridge/ncch.cpp
+    src/cartridge/ncsd.cpp
+    src/cartridge/program.cpp
+    src/cartridge/romfs.cpp
+    src/cartridge/threedsx.cpp
     src/cpu/float_unit.cpp
+    src/memory/address_space.cpp
 )
 target_include_directories(n3ds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(n3ds_raven_core PUBLIC ravenemu_common ravenemu_arm)
@@ -15,7 +24,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float)
+    foreach(component float memory cartridge)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)
