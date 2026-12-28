@@ -22,6 +22,9 @@ public:
     std::array<DirectChannel, 32> channels;
     std::array<CaptureUnit, 2> captures;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(channels, captures); }
+
 private:
     PhysicalMemory& memory_;
 };

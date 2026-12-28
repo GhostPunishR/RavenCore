@@ -26,6 +26,9 @@ public:
     [[nodiscard]] std::uint32_t& gpu(std::uint32_t offset) noexcept { return gpu_[offset / 4U]; }
     [[nodiscard]] std::uint32_t gpu(std::uint32_t offset) const noexcept { return gpu_[offset / 4U]; }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(lcd_, gpu_); }
+
 private:
     std::array<std::uint32_t, block_size / 4U> lcd_{};
     std::array<std::uint32_t, block_size / 4U> gpu_{};

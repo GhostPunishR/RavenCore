@@ -5,6 +5,7 @@
 #include "ppu/raster/shared_table.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <span>
 
@@ -26,12 +27,23 @@ public:
     // `primary` reçoit la lumière diffuse et ambiante, `secondary` les reflets.
     void shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch& primary, ColorBatch& secondary) const noexcept;
 
+    // Le reste se relit dans les registres.
+    template <class Archive>
+    void serialize(Archive& archive) { archive(tables_); }
+
 private:
     using Lane = PerFragment<float>;
     struct Directions {
         Lane x, y, z;
     };
     struct Entry {
+        static constexpr float largest = 1;  // plus que toute valeur écrite par un programme
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(value, difference);
+            archive.require(std::abs(value) <= largest && std::abs(difference) <= largest);
+        }
+
         float value{};
         float difference{};
     };

@@ -14,6 +14,13 @@ class InfraredService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(sent_);
+        archive.object(received_);
+        archive(bit_rate_, lamp_);
+    }
+
 private:
     std::shared_ptr<Event> sent_ = std::make_shared<Event>(Reset::one_shot);
     std::shared_ptr<Event> received_ = std::make_shared<Event>(Reset::one_shot);

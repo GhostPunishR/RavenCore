@@ -40,6 +40,18 @@ public:
         entries_[handle & ((1U << slot_bits) - 1U)].object.reset();
         return true;
     }
+    template <class Archive>
+    void serialize(Archive& archive) {
+        auto count = static_cast<std::uint32_t>(entries_.size());
+        archive(count, next_generation_);
+        archive.require(count <= capacity && next_generation_ != 0 && next_generation_ <= largest_generation);
+        if constexpr (Archive::loading) entries_.assign(count, {});
+        for (auto& [object, generation] : entries_) {
+            archive.optional_object(object);
+            archive(generation);
+            archive.require(generation <= largest_generation);
+        }
+    }
 
 private:
     static constexpr unsigned slot_bits = 15;

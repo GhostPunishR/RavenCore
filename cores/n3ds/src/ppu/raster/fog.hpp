@@ -5,6 +5,7 @@
 #include "ppu/raster/shared_table.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 // Brouillard : une table donne, selon la profondeur, la part de la couleur qui reste
@@ -20,8 +21,19 @@ public:
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
     void apply(const FragmentBatch& batch, ColorBatch& colors) const noexcept;
 
+    // Le reste se relit dans les registres.
+    template <class Archive>
+    void serialize(Archive& archive) { archive(table_); }
+
 private:
     struct Entry {
+        static constexpr float largest = 4;  // plus que toute valeur écrite par un programme
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(value, difference);
+            archive.require(std::abs(value) <= largest && std::abs(difference) <= largest);
+        }
+
         float value{};
         float difference{};
     };

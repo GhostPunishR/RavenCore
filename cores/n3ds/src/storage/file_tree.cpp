@@ -94,6 +94,7 @@ FileTree::Status FileTree::create_folder(const FilePath& path) { return insert(p
 // Rend la place d'un fichier ou d'un dossier entier.
 void FileTree::release(FileNode& node) {
     for (const auto& [name, entry] : node.entries) release(*entry);
+    node.entries.clear();
     used_bytes_ -= blocks(node.bytes.size());
     --used_entries_;
     node.removed = true;
@@ -142,6 +143,25 @@ std::optional<std::span<std::uint8_t>> FileTree::writable(FileNode& file, std::u
     if (offset + size > file.bytes.size() && resize(file, offset + size) != Status::done) return std::nullopt;
     ++revision_;
     return std::span{file.bytes}.subspan(static_cast<std::size_t>(offset), size);
+}
+
+bool FileTree::restore() {
+    used_bytes_ = 0;
+    used_entries_ = 0;
+    return limits_.bytes <= std::numeric_limits<std::uint32_t>::max() && root_->folder && adopt(*root_, 0) &&
+           used_bytes_ <= limits_.bytes && used_entries_ <= limits_.entries;
+}
+
+// Un nœud déjà pris est à deux endroits, ou dans lui-même.
+bool FileTree::adopt(FileNode& node, unsigned level) {
+    if (!node.removed || level > maximum_depth || (node.folder ? !node.bytes.empty() : !node.entries.empty())) return false;
+    node.removed = false;
+    used_bytes_ += blocks(node.bytes.size());
+    for (const auto& [name, entry] : node.entries) {
+        ++used_entries_;
+        if (!valid_name(name) || !adopt(*entry, level + 1U)) return false;
+    }
+    return true;
 }
 
 void FileTree::save(detail::BinaryWriter& writer) const {

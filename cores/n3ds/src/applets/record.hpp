@@ -46,6 +46,14 @@ public:
     }
     [[nodiscard]] const std::vector<std::uint8_t>& bytes() const noexcept { return bytes_; }
 
+    // Relu par-dessus une configuration de même taille.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        const auto size = bytes_.size();
+        archive.dynamic(bytes_, size);
+        archive.require(bytes_.size() == size);
+    }
+
 private:
     std::vector<std::uint8_t> bytes_;
 };

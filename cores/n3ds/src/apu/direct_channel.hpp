@@ -25,6 +25,8 @@ public:
         std::uint16_t left{}, right{};
     };
     struct Block {
+        template <class Archive>
+        void serialize(Archive& archive) { archive(address, size); }
         std::uint32_t address{};  // physique
         std::uint32_t size{};     // en octets
     };
@@ -50,6 +52,18 @@ public:
 
     // Avance d'un échantillon rendu.
     [[nodiscard]] std::int32_t next(PhysicalMemory& memory) noexcept;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(volume.left, volume.right, capture_volume.left, capture_volume.right);
+        archive.choice(repeat, Repeat::loop_too);
+        archive.choice(encoding, Encoding::generated);
+        archive(duty, interpolates, holds, reloads_state, first, loop, first_state, loop_state);
+        archive(current_, position_, state_, previous_, sample_, period_, ticks_, noise_);
+        archive.choice(generator_, Generator::noise);
+        archive(active_);
+        archive.require(duty < 8 && period_ >= direct_shortest_period);
+    }
 
 private:
     enum class Generator : std::uint8_t { none, square, noise };

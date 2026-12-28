@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "gpu_lists.hpp"
+#include "state_copy.hpp"
 
 #include <algorithm>
 #include <array>
@@ -248,9 +249,37 @@ void list_test() {
     check(!endless.processor.run(0x1000, 8), "liste hors de la mémoire");
 }
 
+// Entre deux listes, il manque deux sommets et la moitié d'un attribut.
+void state_test() {
+    const std::array vertices{at(0, 0), at(64, 0), at(0, 64), at(64, 64)};
+    CommandList begin, end;
+    begin.write(reg::primitive_config, 1U << 8U).write(reg::primitive_restart, 1).write(reg::attribute_count, 1);
+    // Le brouillard cache la moitié de la couleur.
+    begin.write(reg::combiner_buffer, 5).write(reg::fog_color, 0x0000'00ff).write(reg::fog_index, 0);
+    begin.burst(reg::fog_data, std::vector<std::uint32_t>(128, 1024U << 13U), false);
+    begin.write(reg::fixed_attribute_index, 15);
+    std::vector<std::uint32_t> words;
+    for (const auto& vertex : vertices)
+        for (const auto& attribute : {vertex.position, green_values})
+            for (const auto word : packed(attribute)) words.push_back(word);
+    for (std::size_t index = 0; index < words.size(); ++index)
+        (index < 13 ? begin : end).write(reg::fixed_attribute_data + static_cast<std::uint32_t>(index % 3), words[index]);
+
+    Drawing first, second;
+    first.run(begin);
+    copy_state(first.processor, second.processor);
+    check(second.count(nothing) == 64 * 64, "rien encore");
+    first.run(end);
+    second.run(end);
+    const auto color = first.pixel(20, 20);
+    check(color.red > 120 && color.red < 135 && color.green > 120 && color.green < 135, "couleur mêlée au brouillard");
+    check(first.count(color) == 64 * 64 && second.count(color) == 64 * 64, "même image par l'état");
+}
+
 } // namespace
 
 int main() {
+    state_test();
     primitive_test();
     culling_test();
     index_test();

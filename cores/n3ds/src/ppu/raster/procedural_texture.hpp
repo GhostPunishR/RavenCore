@@ -5,6 +5,7 @@
 #include "ppu/raster/shared_table.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 // Quatrième unité de texture : elle n'a pas d'image, elle calcule sa couleur à partir
@@ -25,10 +26,21 @@ public:
     // `footprint` : couleurs parcourues d'un pixel au suivant.
     void sample(const FragmentBatch& batch, const PerFragment<float>& footprint, FragmentMask mask, ColorBatch& output) const noexcept;
 
+    // Le reste se relit dans les registres.
+    template <class Archive>
+    void serialize(Archive& archive) { archive(tables_); }
+
 private:
     enum class Clamp : std::uint8_t { zero, edge, repeat, mirror, pulse };
     enum class Shape : std::uint8_t { u, u2, v, v2, sum, square_sum, radius, minimum, maximum, rounded_maximum };
     struct Entry {
+        static constexpr float largest = 1;  // plus que toute valeur écrite par un programme
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(value, difference);
+            archive.require(std::abs(value) <= largest && std::abs(difference) <= largest);
+        }
+
         float value{};
         float difference{};
     };
@@ -40,6 +52,14 @@ private:
     };
     using Channels = std::array<float, 4>;
     struct Tables {
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(noise, rgb_map, alpha_map, colors, differences);
+            for (const auto* table : {&colors, &differences})
+                for (const auto& color : *table)
+                    for (const auto channel : color) archive.require(std::abs(channel) <= 512);
+        }
+
         Table noise{}, rgb_map{}, alpha_map{};
         std::array<Channels, 256> colors{}, differences{};
     };

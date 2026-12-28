@@ -24,8 +24,16 @@ public:
     // Le mélange pendant un échantillon rendu.
     void record(PhysicalMemory& memory, std::int16_t sample) noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(repeats, eight_bits, address, size, period_, ticks_, position_, active_);
+        archive.require(period_ >= shortest_period);
+    }
+
 private:
-    std::uint32_t period_{0x42};
+    static constexpr std::uint32_t shortest_period = 0x42;
+
+    std::uint32_t period_{shortest_period};
     std::uint32_t ticks_{};
     std::uint32_t position_{};
     bool active_{};

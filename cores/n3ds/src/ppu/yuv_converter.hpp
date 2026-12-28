@@ -13,6 +13,8 @@ namespace ravenemu::n3ds {
 // Facteurs à huit bits de fraction, puis décalages à cinq bits de fraction. Le
 // programme les donne dans cet ordre.
 struct YuvCoefficients {
+    template <class Archive>
+    void serialize(Archive& archive) { archive(luminance, red_v, green_v, green_u, blue_u, red_offset, green_offset, blue_offset); }
     std::uint16_t luminance{}, red_v{}, green_v{}, green_u{}, blue_u{};
     std::int16_t red_offset{}, green_offset{}, blue_offset{};
     friend constexpr bool operator==(const YuvCoefficients&, const YuvCoefficients&) = default;
@@ -32,6 +34,13 @@ enum class YuvFormat : std::uint8_t {
 struct YuvConversion {
     static constexpr std::uint32_t largest_width = 1024;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.choice(input, YuvFormat::packed_422);
+        archive(output, rotation, tiled, width, lines, alpha, coefficients);
+        archive.require(output < 4 && rotation < 4 && width % 8 == 0 && width <= largest_width && lines <= largest_width);
+    }
+
     YuvFormat input{};
     std::uint8_t output{};     // 0 à 3 : 8888, 888, 5551, 565
     std::uint8_t rotation{};   // en quarts de tour vers la droite
@@ -42,6 +51,8 @@ struct YuvConversion {
     YuvCoefficients coefficients{};
 };
 struct YuvTransfers {
+    template <class Archive>
+    void serialize(Archive& archive) { archive(y, u, v, packed, output); }
     GappedTransfer y, u, v, packed;
     GappedTransfer output;
 };

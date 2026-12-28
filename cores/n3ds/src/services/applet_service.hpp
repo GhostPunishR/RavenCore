@@ -2,6 +2,9 @@
 
 #include "applets/applet_input.hpp"
 #include "applets/canvas.hpp"
+#include "applets/error_message.hpp"
+#include "applets/mii_selector.hpp"
+#include "applets/software_keyboard.hpp"
 #include "applets/system_applet.hpp"
 #include "input/controls.hpp"
 #include "kernel/kernel.hpp"
@@ -38,9 +41,31 @@ public:
     // Le dessine par-dessus l'image de l'application.
     void draw(Screen screen, Canvas& canvas) const;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(lock_);
+        archive.object(notification_);
+        archive.object(parameter_ready_);
+        archive.dynamic(messages_, largest_queue);
+        archive(applet_id_);
+        serialize_applet(archive);
+        archive(input_, kept_, capture_);
+        archive.optional_object(font_);
+        archive(processor_share_);
+    }
+
 private:
+    static constexpr std::uint32_t largest_message = 0x1000;
+    static constexpr std::size_t largest_queue = 0x100;  // le système en a sans doute bien moins
+
     enum class Command : std::uint32_t { wake_up = 1, request = 2, response = 3, message = 5, wake_up_after_exit = 10, system_request = 16 };
     struct Message {
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(sender, command);
+            archive.dynamic(bytes, largest_message);
+            archive.optional_object(object);
+        }
         std::uint32_t sender{};
         Command command{};
         std::vector<std::uint8_t> bytes;
@@ -52,6 +77,22 @@ private:
     void send_parameter(Request& request);
     void start_applet(Request& request);
     void finish_applet();
+    // Le programme n° `applet_id_`, ou nullptr s'il n'existe pas ici.
+    [[nodiscard]] std::unique_ptr<SystemApplet> make_applet() const;
+    template <class Archive>
+    void serialize_applet(Archive& archive) {
+        auto running = applet_ != nullptr;
+        archive(running);
+        if (!running) return;
+        archive.dynamic(configuration_, largest_message);
+        archive.optional_object(lent_memory_);
+        if constexpr (Archive::loading) applet_ = make_applet();
+        if (auto* keyboard = dynamic_cast<SoftwareKeyboard*>(applet_.get())) return archive(*keyboard);
+        if (auto* selector = dynamic_cast<MiiSelector*>(applet_.get())) return archive(*selector);
+        auto* message = dynamic_cast<ErrorMessage*>(applet_.get());
+        archive.require(message != nullptr);
+        archive(*message);
+    }
     [[nodiscard]] std::shared_ptr<MemoryBlock> capture_block(std::uint32_t size);
     void load_font();
 
@@ -64,6 +105,8 @@ private:
 
     std::uint32_t applet_id_{};  // préparé ou lancé ; 0 sinon
     std::unique_ptr<SystemApplet> applet_;
+    std::vector<std::uint8_t> configuration_;   // que l'application lui a donnée en le lançant,
+    std::shared_ptr<MemoryBlock> lent_memory_;  // et mémoire qu'elle lui a prêtée, s'il y en a une
     AppletInputReader input_;
     Controls kept_;             // tenu en quittant le petit programme : l'application l'ignore
     std::uint32_t capture_{};   // mémoire où l'application copie son image ; 0 avant la première

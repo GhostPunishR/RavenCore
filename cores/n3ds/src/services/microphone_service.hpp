@@ -18,6 +18,18 @@ public:
     // Le temps d'une trame sonore a passé : enregistre ce qu'elle a duré.
     void record();
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.optional_object(memory_);
+        archive.object(full_);
+        archive(size_, begin_, end_, position_, remainder_, divider_);
+        archive.choice(encoding_, Encoding::signed_16);
+        archive(recording_, loops_, gain_, powered_, clamped_);
+        archive.require(divider_ >= 1 && divider_ <= 4 && remainder_ < divider_);
+        archive.require(!memory_ || (size_ >= page_size && size_ <= memory_->pages.size() * std::uint64_t{page_size}));
+        archive.require(!recording_ || (memory_ && begin_ <= position_ && position_ < end_ && end_ <= size_ - 4));
+    }
+
 private:
     enum class Encoding : std::uint8_t { unsigned_8, unsigned_16, signed_8, signed_16 };
 

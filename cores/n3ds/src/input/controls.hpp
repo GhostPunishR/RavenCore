@@ -21,6 +21,9 @@ inline constexpr std::uint32_t y = 1U << 11U;
 } // namespace button
 
 struct Controls {
+    template <class Archive>
+    void serialize(Archive& archive) { archive(buttons, stick_x, stick_y, touched, touch_x, touch_y); }
+
     // Course du stick, dans les unités de la console.
     static constexpr std::int16_t stick_range = 156;
 

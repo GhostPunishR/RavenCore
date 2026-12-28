@@ -16,7 +16,6 @@ constexpr std::uint32_t pad_section = 0;
 constexpr std::uint32_t pad_entries = 10;   // boutons tenus, pressés, relâchés, stick
 constexpr std::uint32_t touch_section = 42;
 constexpr std::uint32_t touch_entries = 50;  // position, puis 1 si l'écran est touché
-constexpr std::uint32_t entry_count = 8;
 
 // Le stick compte aussi comme quatre boutons passé un seuil.
 std::uint32_t stick_buttons(const Controls& controls) noexcept {

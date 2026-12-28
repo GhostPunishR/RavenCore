@@ -18,6 +18,13 @@ enum class ArchiveId : std::uint32_t {
 };
 
 struct OpenArchive {
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(id, priority);
+        archive.optional_object(tree);
+        archive.require(tree ? id == ArchiveId::save || id == ArchiveId::extra || id == ArchiveId::card : id == ArchiveId::program);
+    }
+
     ArchiveId id{};
     std::shared_ptr<FileTree> tree;  // nulle pour les fichiers du programme
     std::uint32_t priority{};
@@ -38,6 +45,11 @@ public:
         return found == archives_.end() ? nullptr : &found->second;
     }
     [[nodiscard]] bool close(std::uint64_t number) { return archives_.erase(number) != 0; }
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(last_);
+        archive.table(archives_, capacity, [&archive](std::uint64_t& number, OpenArchive& opened) { archive(number, opened); });
+    }
 
 private:
     std::map<std::uint64_t, OpenArchive> archives_;

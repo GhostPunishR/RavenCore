@@ -6,7 +6,9 @@
 #include "kernel/process_memory.hpp"
 #include "kernel/synchronization.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -66,6 +68,41 @@ public:
     void arbitrate_wait(std::uint32_t address, std::int64_t nanoseconds);
     void arbitrate_signal(std::uint32_t address, std::int32_t count);
 
+    // Entre deux appels à run_until.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        if constexpr (!Archive::loading) store_loaded();
+        archive(time_, next_order_, next_thread_id_, finished_, local_storage_pages_);
+        archive.require(local_storage_pages_ <= (AddressSpace::end - local_storage_begin) / page_size);
+        archive.dynamic(free_local_storage_, std::size_t{local_storage_pages_} * (page_size / local_storage_size));
+        for (const auto address : free_local_storage_) archive.require(owns_local_storage(address));
+        archive.objects(threads_, largest_thread_count);
+        auto timers = living_timers();
+        archive.objects(timers, HandleTable::capacity + largest_thread_count * Thread::largest_wait);
+        if constexpr (Archive::loading) timers_.assign(timers.begin(), timers.end());
+        archive(handles, memory);
+    }
+    // Les mutex que tiennent les fils, une fois tous les objets relus.
+    template <class Archive>
+    void serialize_owners(Archive& archive) {
+        for (const auto& thread : threads_) {
+            archive.require(thread->status != Thread::Status::finished && std::ranges::count(threads_, thread) == 1);
+            archive.require(owns_local_storage(thread->local_storage));
+            auto count = static_cast<std::uint32_t>(thread->mutexes.size());
+            archive(count);
+            for (std::uint32_t index = 0; index < count; ++index) {
+                Mutex* mutex = nullptr;
+                if constexpr (!Archive::loading) mutex = thread->mutexes[index];
+                archive.link(mutex);
+                if constexpr (Archive::loading) {
+                    archive.require(mutex->owner == nullptr);
+                    mutex->owner = thread.get();
+                    thread->mutexes.push_back(mutex);
+                }
+            }
+        }
+    }
+
     void log(std::string_view message) const {
         if (logger) logger(message);
     }
@@ -76,7 +113,8 @@ public:
     Log logger;
 
 private:
-    static constexpr std::size_t processor_count = 2;
+    static constexpr std::size_t processor_count = Thread::processor_count;
+    static constexpr std::size_t largest_thread_count = 0x1000;  // d'un état : le programme en a bien moins
     static constexpr std::uint32_t slice = 20'000;  // 75 µs : l'avance d'un processeur sur l'autre
     static constexpr std::uint32_t local_storage_size = 0x200;
 
@@ -95,6 +133,12 @@ private:
     void update_priority(Thread& thread);
     void update_owners(const std::vector<std::shared_ptr<WaitObject>>& objects);
     std::uint32_t allocate_local_storage();
+    [[nodiscard]] bool owns_local_storage(std::uint32_t address) const noexcept {
+        return address % local_storage_size == 0 && address - local_storage_begin < local_storage_pages_ * page_size;
+    }
+    // Met à jour le contexte des fils présents sur les processeurs.
+    void store_loaded() const noexcept;
+    [[nodiscard]] std::vector<std::shared_ptr<Timer>> living_timers() const;
     void reschedule() noexcept;
 
     AddressSpace space_;

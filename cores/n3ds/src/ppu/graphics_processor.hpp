@@ -26,6 +26,10 @@ public:
     bool run(std::uint32_t address, std::uint32_t size);
     void set_log(std::function<void(std::string_view)> log) { rasterizer_.log = std::move(log); }
 
+    // Entre deux listes de commandes.
+    template <class Archive>
+    void serialize(Archive& archive) { archive(registers_, rasterizer_, geometry_); }
+
 private:
     [[nodiscard]] std::span<const std::uint8_t> open_list(std::uint32_t address, std::uint32_t size);
     bool execute(std::span<const std::uint8_t> list);

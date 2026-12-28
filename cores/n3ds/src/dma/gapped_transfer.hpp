@@ -34,6 +34,12 @@ public:
         });
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(address_, left_, unit_, gap_, unit_left_);
+        archive.require(left_ == 0 || (unit_left_ != 0 && unit_left_ <= unit_));
+    }
+
 private:
     template <class Move>
     bool pieces(std::size_t size, Move move) {

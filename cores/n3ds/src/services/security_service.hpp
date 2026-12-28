@@ -11,6 +11,9 @@ class SecurityService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(random_); }
+
 private:
     RandomSource random_;
 };

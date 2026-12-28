@@ -21,6 +21,17 @@ public:
     [[nodiscard]] bool finished() const noexcept override { return !box_; }
     [[nodiscard]] Bytes result() override;
 
+    // Relu dans un programme fait de la même configuration.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(state_);
+        auto open = box_.has_value();
+        archive(open);
+        archive.require(!open || box_);
+        if (open) archive(*box_);
+        else box_.reset();
+    }
+
 private:
     Record state_;
     std::optional<MessageBox> box_;  // tant que le joueur ne l'a pas fermé

@@ -5,6 +5,8 @@
 #include "check.hpp"
 #include "test_files.hpp"
 
+#include <array>
+#include <cstdint>
 #include <initializer_list>
 
 /** Les fichiers de jeu : .3dsx, NCSD, NCCH, code compressé, fichiers abîmés ou chiffrés. */
@@ -94,6 +96,22 @@ void game_test() {
     }
 }
 
+// L'empreinte qui réserve un état instantané à son programme.
+void fingerprint_test() {
+    const auto of = [](const Homebrew& homebrew) { return read_program(FileView{make_3dsx(homebrew)}).fingerprint; };
+    const auto original = of(homebrew());
+    check(original == of(homebrew()) && original != std::array<std::uint8_t, 32>{}, "toujours la même");
+    auto other = homebrew();
+    other.code[0] ^= 1U;
+    check(of(other) != original, "autre code");
+    other = homebrew();
+    other.bss += 0x1000;
+    check(of(other) != original, "autre taille");
+    other = homebrew();
+    other.romfs[4] ^= 1U;
+    check(of(other) != original, "mêmes instructions, autres fichiers");
+}
+
 void encrypted_test() {
     // Un identifiant de titre différent : l'en-tête étendu est chiffré.
     auto file = make_ncch(game());
@@ -176,6 +194,7 @@ void damaged_test() {
 int main() {
     homebrew_test();
     game_test();
+    fingerprint_test();
     encrypted_test();
     compression_test();
     damaged_test();

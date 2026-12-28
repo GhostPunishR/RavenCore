@@ -63,10 +63,12 @@ void ShaderUnit::write_descriptor(std::uint32_t index, std::uint32_t word) noexc
     if (descriptors_[index] == word) return;
     descriptors_[index] = word;
     // N'importe quelle instruction a pu s'en servir.
-    if (++generation_ == 0) {
-        for (auto& decoded : decoded_) decoded.generation = 0;
-        generation_ = 1;
-    }
+    if (++generation_ == 0) forget_code();
+}
+
+void ShaderUnit::forget_code() noexcept {
+    for (auto& decoded : decoded_) decoded.generation = 0;
+    generation_ = 1;
 }
 
 const ShaderInstruction& ShaderUnit::fetch(std::uint32_t address) {

@@ -1,7 +1,11 @@
 #pragma once
 
+#include "memory/page.hpp"
+
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <span>
@@ -17,8 +21,31 @@ inline constexpr std::uint32_t dsp_memory_size = 512U << 10U;
 inline constexpr std::uint32_t fcram_begin = 0x2000'0000;
 inline constexpr std::uint32_t fcram_size = 128U << 20U;
 
+// Adresse d'une page entière de l'une de ces mémoires.
+[[nodiscard]] constexpr bool is_physical_page(std::uint32_t address) noexcept {
+    return address % page_size == 0 &&
+           (address - fcram_begin < fcram_size || address - vram_begin < vram_size || address - dsp_memory_begin < dsp_memory_size);
+}
+
 class PhysicalMemory {
 public:
+    // Par groupes de huit pages : un bit pour chacune, puis celles qui ne sont pas à zéro.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        constexpr std::uint32_t group = 8 * page_size;
+        for (const auto memory : {fcram(), vram(), dsp()})
+            for (std::size_t begin = 0; begin < memory.size(); begin += group) {
+                const auto page = [&](unsigned index) { return memory.subspan(begin + index * std::size_t{page_size}, page_size); };
+                std::uint8_t written = 0;
+                if constexpr (!Archive::loading)
+                    for (unsigned index = 0; index < 8; ++index) written = static_cast<std::uint8_t>(written | (blank(page(index)) ? 0U : 1U << index));
+                archive(written);
+                for (unsigned index = 0; index < 8; ++index) {
+                    if ((std::uint32_t{written} >> index & 1U) != 0) archive.bytes(page(index));
+                    else if constexpr (Archive::loading) erase(page(index));
+                }
+            }
+    }
     // Octets d'une plage, ou une plage vide si elle sort d'une même mémoire.
     [[nodiscard]] std::span<std::uint8_t> range(std::uint32_t address, std::uint32_t size) noexcept {
         for (const auto& [begin, whole, bytes] : {Area{vram_begin, vram_size, vram_.get()},
@@ -34,6 +61,13 @@ public:
     [[nodiscard]] std::span<std::uint8_t> dsp() noexcept { return {dsp_.get(), dsp_memory_size}; }
 
 private:
+    [[nodiscard]] static bool blank(std::span<const std::uint8_t> page) noexcept {
+        return page[0] == 0 && std::memcmp(page.data(), page.data() + 1, page.size() - 1) == 0;
+    }
+    // Écrire dans une page déjà à zéro la prendrait à l'hôte pour rien.
+    static void erase(std::span<std::uint8_t> page) noexcept {
+        if (!blank(page)) std::memset(page.data(), 0, page.size());
+    }
     struct Area {
         std::uint32_t begin;
         std::uint32_t size;

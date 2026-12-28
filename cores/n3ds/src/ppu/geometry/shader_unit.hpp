@@ -2,6 +2,7 @@
 
 #include "ppu/geometry/shader_instruction.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -46,6 +47,14 @@ public:
     // instructions, et renvoie leur nombre.
     std::uint32_t run(std::uint32_t entry, std::uint32_t limit, EmissionTarget* target = nullptr);
 
+    // Entre deux programmes : les blocs ouverts sont oubliés à chaque départ.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(integers, booleans, registers_, outputs_, offsets_, flags_, code_, descriptors_);
+        archive.require(std::ranges::all_of(offsets_, [](std::int32_t offset) { return offset >= -0x1'0000 && offset <= 0x1'0000; }));
+        if constexpr (Archive::loading) forget_code();
+    }
+
     std::array<std::array<std::uint8_t, 3>, 4> integers{};
     std::uint32_t booleans{};
 
@@ -81,6 +90,7 @@ private:
         std::uint32_t generation{};
     };
 
+    void forget_code() noexcept;
     [[nodiscard]] const ShaderInstruction& fetch(std::uint32_t address);
     [[nodiscard]] Vector4 read(const ShaderInstruction::Source& source) const noexcept;
     [[nodiscard]] bool condition(const ShaderInstruction& instruction) const noexcept;

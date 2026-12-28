@@ -4,6 +4,7 @@
 #include "apu/voice_filter.hpp"
 #include "check.hpp"
 #include "service_client.hpp"
+#include "state_copy.hpp"
 
 #include <array>
 #include <bit>
@@ -419,9 +420,38 @@ void homebrew_file_test() {
     check(settings.storage->card().find(path)->bytes.size() == 3, "fichier du joueur gardé");
 }
 
+// Au milieu d'un tampon, un autre en attente.
+void state_test() {
+    Player player;
+    auto& program = player.program;
+    auto& memory = program.client.kernel().memory.physical();
+    std::vector<std::int16_t> ramp(2000);
+    for (std::size_t index = 0; index < ramp.size(); ++index) ramp[index] = static_cast<std::int16_t>(index * 7 + 1);
+    place(memory, samples_at, ramp);
+    program.set_volumes(1, 0.5F, 0.25F);
+    program.set_rate(1.3F, 0);
+    program.play(samples_at, 600, 1);
+    program.add(0, samples_at + 1200, 200, 2);
+    program.submit();
+    static_cast<void>(player.processor.render());
+
+    SoundProcessor copy{memory};
+    copy_state(player.processor, copy);
+    for (int frame = 0; frame < 4; ++frame) {
+        const auto expected = player.processor.render();
+        const auto status = program.status(voice_status::flags);
+        const auto found = copy.render();
+        check(frame != 0 || status == (voice_status::playing | voice_status::moved), "le début du tampon, annoncé et pas encore lu");
+        check(program.status(voice_status::flags) == status, "même annonce au programme");
+        check(std::ranges::equal(expected, found, [](const auto& a, const auto& b) { return a.left == b.left && a.right == b.right; }), "même son par l'état");
+        check(frame != 0 || expected[100].left != 0, "le son continue");
+    }
+}
+
 } // namespace
 
 int main() {
+    state_test();
     adpcm_test();
     queue_test();
     filter_test();

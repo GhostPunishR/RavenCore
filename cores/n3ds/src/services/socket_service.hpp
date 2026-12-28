@@ -11,6 +11,9 @@ class SocketService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(sockets_); }
+
 private:
     void answer_poll(Request& request);
 

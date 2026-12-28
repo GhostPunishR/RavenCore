@@ -34,6 +34,13 @@ public:
     // Attend que tout soit peint.
     void finish();
 
+    // Les autres réglages se relisent dans les registres.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        if constexpr (!Archive::loading) finish();
+        archive(settings_.lighting, settings_.procedural, settings_.fog);
+    }
+
     DrawingSettings::Log log;  // ce que le tracé ne sait pas faire
 
 private:

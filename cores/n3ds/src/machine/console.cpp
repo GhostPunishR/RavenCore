@@ -53,7 +53,8 @@ void place_sound_program(FileTree& card) {
 } // namespace
 
 Console::Console(const Program& program, const Settings& settings)
-    : graphics_processor_(memory_, settings.drawing_helpers), top_(std::size_t{screen_width(Screen::top)} * screen_height),
+    : graphics_processor_(memory_, settings.drawing_helpers), storage_(settings.storage ? settings.storage : std::make_shared<Storage>()),
+      romfs_(program.romfs), fingerprint_(program.fingerprint), top_(std::size_t{screen_width(Screen::top)} * screen_height),
       bottom_(std::size_t{screen_width(Screen::bottom)} * screen_height) {
     kernel_.logger = settings.log;
     if (!settings.recompile) kernel_.recompile(false);
@@ -68,15 +69,15 @@ Console::Console(const Program& program, const Settings& settings)
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
     microphone_ = std::make_shared<MicrophoneService>(kernel_);
     camera_ = std::make_shared<CameraService>(kernel_);
-    const auto storage = settings.storage ? settings.storage : std::make_shared<Storage>();
-    if (program.homebrew) place_sound_program(storage->card());
+    if (program.homebrew) place_sound_program(storage_->card());
     const auto add = [this](std::initializer_list<const char*> names, std::shared_ptr<Service> service) {
         for (const auto* name : names) services_->add(name, service);
+        all_services_.push_back(std::move(service));
     };
     add({"APT:U", "APT:A", "APT:S"}, applets_);
     add({"gsp::Gpu"}, graphics_);
     add({"hid:USER"}, input_);
-    add({"fs:USER"}, std::make_shared<FileService>(program, storage));
+    add({"fs:USER"}, std::make_shared<FileService>(program, storage_));
     add({"dsp::DSP"}, sound_service_);
     add({"csnd:SND"}, std::make_shared<DirectSoundService>(kernel_, direct_mixer_));
     add({"mic:u"}, microphone_);
@@ -99,8 +100,9 @@ Console::Console(const Program& program, const Settings& settings)
     add({"ps:ps"}, std::make_shared<SecurityService>());
     add({"gsp::Lcd"}, std::make_shared<BacklightService>());
     add({"cam:u"}, camera_);
-    kernel_.ports = [services = services_, errors = std::make_shared<ErrorService>()](
-                        std::string_view name) -> std::shared_ptr<Service> {
+    const auto errors = std::make_shared<ErrorService>();
+    all_services_.insert(all_services_.end(), {services_, errors});
+    kernel_.ports = [services = services_, errors](std::string_view name) -> std::shared_ptr<Service> {
         if (name == "srv:") return services;
         if (name == "err:f") return errors;
         return nullptr;
@@ -108,6 +110,8 @@ Console::Console(const Program& program, const Settings& settings)
 }
 
 Console::~Console() = default;
+
+void Console::set_local_time(std::int64_t local_time) { set_time(kernel_.memory, local_time, kernel_.now()); }
 
 void Console::run_frame(const Controls& controls) {
     sound_.clear();

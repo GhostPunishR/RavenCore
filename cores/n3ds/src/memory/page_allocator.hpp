@@ -29,6 +29,14 @@ public:
 
     [[nodiscard]] std::uint32_t available() const noexcept;
 
+    // La région, elle, vient du programme : `within` la vérifie après une lecture.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.table(free_, 0x1'0000, [&archive](std::uint32_t& begin, std::uint32_t& size) { archive(begin, size); });
+    }
+    // Des pages entières de cette région, dont aucune n'est libre deux fois.
+    [[nodiscard]] bool within(std::uint32_t begin, std::uint32_t size) const noexcept;
+
 private:
     std::map<std::uint32_t, std::uint32_t> free_;  // début, taille ; jamais deux voisines
 };

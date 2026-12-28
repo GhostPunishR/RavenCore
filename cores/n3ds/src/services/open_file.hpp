@@ -55,6 +55,7 @@ public:
     StoredFile(std::shared_ptr<FileTree> tree, std::shared_ptr<FileNode> file, Access access) noexcept
         : tree_(std::move(tree)), file_(std::move(file)), access_(access) {}
 
+    [[nodiscard]] bool valid() const noexcept { return !file_->folder; }
     [[nodiscard]] std::uint64_t size() const noexcept override { return file_->bytes.size(); }
     void read(std::uint64_t offset, std::span<std::uint8_t> output) const override {
         std::ranges::copy(std::span{file_->bytes}.subspan(static_cast<std::size_t>(offset), output.size()), output.begin());
@@ -66,6 +67,13 @@ public:
     }
     [[nodiscard]] FileTree::Status resize(std::uint64_t length) override {
         return access_.grow ? tree_->resize(*file_, length) : FileTree::Status::wrong_kind;
+    }
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(tree_);
+        archive.object(file_);
+        archive(access_.write, access_.grow);
     }
 
 private:

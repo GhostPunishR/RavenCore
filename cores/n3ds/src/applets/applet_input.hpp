@@ -32,6 +32,9 @@ public:
         return input;
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(held_, touching_, armed_, steady_); }
+
 private:
     static constexpr unsigned first_repeat = 30, repeat = 5;  // en images
     static constexpr std::uint32_t repeated = button::left | button::right | button::up | button::down | button::b | button::l | button::r;

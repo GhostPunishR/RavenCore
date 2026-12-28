@@ -1,7 +1,5 @@
 #include "kernel/system_pages.hpp"
 
-#include "kernel/clock.hpp"
-
 #include <array>
 #include <cstring>
 
@@ -29,6 +27,18 @@ std::uint32_t memory_layout(std::uint32_t application_memory) noexcept {
     }
 }
 
+// Heure de référence n° `count`, en millisecondes depuis 1900 ; les suivantes s'en
+// déduisent par l'horloge du processeur. Le programme lit l'une des deux places,
+// selon la parité de leur compte.
+void put_time(std::span<std::uint8_t> shared, std::uint32_t count, std::int64_t local_time, Ticks now) {
+    constexpr std::int64_t seconds_from_1900_to_1970 = 2'208'988'800;
+    const auto place = std::size_t{0x20} + count % 2U * 0x20U;
+    put(shared, place, (local_time + seconds_from_1900_to_1970) * 1000);
+    put(shared, place + 0x08, now);
+    put(shared, place + 0x10, clock_frequency);
+    put(shared, 0x00, count);
+}
+
 } // namespace
 
 // Champs d'après libctru (os.h).
@@ -48,19 +58,23 @@ void map_system_pages(ProcessMemory& memory, std::int64_t local_time) {
     put(kernel, 0x60, version(2, 55));                              // microprogramme
     put(kernel, 0x64, 2U);
 
-    // Heure de référence, en millisecondes depuis 1900 ; les suivantes s'en
-    // déduisent par l'horloge du processeur.
-    constexpr std::int64_t seconds_from_1900_to_1970 = 2'208'988'800;
     put(shared, 0x04, std::uint8_t{1});                             // vraie console
-    put(shared, 0x20, (local_time + seconds_from_1900_to_1970) * 1000);
-    put(shared, 0x28, std::uint64_t{0});
-    put(shared, 0x30, clock_frequency);
+    put_time(shared, 0, local_time, 0);
     put(shared, 0x67, std::uint8_t{7});                             // pas de réseau
     put(shared, 0x80, 0.0F);                                        // relief coupé
     put(shared, 0x85, static_cast<std::uint8_t>(5U << 2U | 1U));    // batterie pleine, sur secteur
 
     memory.map_system(kernel_page, pages, page_size, PageState::fixed, Access::read);
     memory.map_system(shared_page, pages + page_size, page_size, PageState::fixed, Access::read);
+}
+
+void set_time(ProcessMemory& memory, std::int64_t local_time, Ticks now) {
+    const auto pages = memory.pages(shared_page, page_size);
+    if (pages.empty()) return;
+    const auto shared = memory.physical().range(pages.front(), page_size);
+    std::uint32_t count = 0;
+    std::memcpy(&count, shared.data(), sizeof(count));
+    put_time(shared, count + 1U, local_time, now);
 }
 
 } // namespace ravenemu::n3ds

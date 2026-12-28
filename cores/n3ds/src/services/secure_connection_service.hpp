@@ -12,6 +12,9 @@ class SecureConnectionService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(connections_, certificates_, random_); }
+
 private:
     NumberPool connections_;
     NumberPool certificates_;

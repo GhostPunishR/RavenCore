@@ -6,8 +6,10 @@
 
 #include "arm/registers.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 // Fil d'exécution du programme.
@@ -31,6 +33,9 @@ public:
 
     // Priorité la plus basse ; 0 est la plus urgente.
     static constexpr std::uint32_t lowest_priority = 63;
+    static constexpr unsigned processor_count = 2;
+    // Objets attendus à la fois.
+    static constexpr std::size_t largest_wait = 64;
 
     Thread(std::uint32_t thread_id, unsigned processor_index, std::uint32_t thread_priority) noexcept
         : id(thread_id), processor(processor_index), nominal_priority(thread_priority), priority(thread_priority) {}
@@ -40,6 +45,18 @@ public:
     [[nodiscard]] bool ready(const Thread& thread) const noexcept override {
         static_cast<void>(thread);
         return status == Status::finished;
+    }
+    // Ses mutex se relisent après tous les objets (Kernel::serialize_owners).
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(id, processor, nominal_priority, priority);
+        archive.choice(status, Status::finished);
+        archive(order, registers, registers.ge, pc, floats, local_storage, deadline);
+        archive.objects(waits_for, largest_wait);
+        archive(waits_for_all, wants_index, arbitrated_address);
+        archive.require(processor < processor_count && nominal_priority <= lowest_priority && priority <= lowest_priority);
+        archive.require(registers.mode == arm::mode::user && registers.ge < 16 && pc % (registers.thumb ? 2U : 4U) == 0);
+        archive.require(status != Status::finished || waits_for.empty());
     }
 
     std::uint32_t id;

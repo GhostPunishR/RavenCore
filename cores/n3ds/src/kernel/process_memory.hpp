@@ -7,6 +7,8 @@
 #include "memory/page_allocator.hpp"
 #include "memory/physical_memory.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -46,6 +48,14 @@ class MemoryBlock final : public Object {
 public:
     std::vector<std::uint32_t> pages;  // adresses physiques
     std::uint32_t home{};              // place d'une mémoire du système, pour un programme qui n'en choisit pas
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.dynamic(pages, fcram_size / page_size);
+        archive(home);
+        archive.require(std::ranges::all_of(pages, is_physical_page));
+        archive.require(home % page_size == 0 && home <= AddressSpace::end && pages.size() <= (AddressSpace::end - home) / page_size);
+    }
 };
 
 class ProcessMemory {
@@ -101,12 +111,48 @@ public:
     [[nodiscard]] const AddressSpace& space() const noexcept { return space_; }
     [[nodiscard]] PhysicalMemory& physical() noexcept { return physical_; }
 
+    // Les pages du programme et celles qui restent, sans leur contenu. Les limites
+    // viennent du programme, qui doit être le même.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(application_, system_);
+        archive.require(application_.within(fcram_begin, limit_) && system_.within(fcram_begin + limit_, fcram_size - limit_));
+        for (std::uint32_t begin = 0; begin < pages_.size();) {
+            PageRun run;
+            if constexpr (!Archive::loading) run = run_at(begin);
+            archive(run);
+            archive.require(run.count != 0 && run.count <= pages_.size() - begin && valid(run));
+            if constexpr (Archive::loading) place(begin, run);
+            begin += run.count;
+        }
+    }
+
 private:
     struct Page {
         std::uint32_t physical{};
         PageState state{PageState::free};
         Access access{Access::none};
+        bool operator==(const Page&) const = default;
     };
+
+    // Suite de pages voisines, en mémoire physique aussi, et de même usage.
+    struct PageRun {
+        template <class Archive>
+        void serialize(Archive& archive) {
+            archive(count, first.physical);
+            archive.choice(first.state, PageState::locked);
+            archive.choice(first.access, Access::read_execute);
+        }
+        // Page de rang `index` ; une page libre n'a pas d'adresse.
+        [[nodiscard]] Page page(std::uint32_t index) const noexcept {
+            return {first.physical == 0 ? 0 : first.physical + index * page_size, first.state, first.access};
+        }
+        std::uint32_t count{};
+        Page first;
+    };
+    [[nodiscard]] PageRun run_at(std::uint32_t begin) const noexcept;
+    [[nodiscard]] bool valid(const PageRun& run) const noexcept;
+    void place(std::uint32_t begin, const PageRun& run);
 
     [[nodiscard]] Page& page(std::uint32_t address) noexcept { return pages_[address / page_size]; }
     [[nodiscard]] const Page& page(std::uint32_t address) const noexcept { return pages_[address / page_size]; }

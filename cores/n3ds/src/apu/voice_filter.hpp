@@ -35,8 +35,13 @@ public:
         return input;
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(simple_, second_order_, simple_enabled_, second_order_enabled_, channels_); }
+
 private:
     struct Channel {
+        template <class Archive>
+        void serialize(Archive& archive) { archive(output, inputs, outputs); }
         std::int16_t output{};                    // du filtre simple
         std::array<std::int16_t, 2> inputs{};     // les deux derniers, du second
         std::array<std::int16_t, 2> outputs{};

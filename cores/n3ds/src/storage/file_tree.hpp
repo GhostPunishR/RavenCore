@@ -2,7 +2,9 @@
 
 #include "ravenemu/binary_io.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -16,7 +18,20 @@
 namespace ravenemu::n3ds {
 
 struct FileNode {
+    static constexpr std::size_t maximum_name = 255;
     explicit FileNode(bool is_folder) noexcept : folder(is_folder) {}
+
+    // Le nœud qu'un état fait naître n'est dans aucune arborescence : FileTree::restore
+    // l'y remet.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(folder);
+        archive.dynamic(bytes, std::numeric_limits<std::uint32_t>::max());
+        archive.table(entries, std::numeric_limits<std::uint16_t>::max(), [&archive](std::u16string& name, std::shared_ptr<FileNode>& node) {
+            archive.dynamic(name, maximum_name);
+            archive.object(node);
+        });
+    }
 
     bool folder;
     bool removed{};  // encore ouvert par le programme, mais ôté de l'arborescence
@@ -36,7 +51,7 @@ public:
     };
     static constexpr std::uint32_t block_size = 0x200;
     static constexpr unsigned maximum_depth = 128;
-    static constexpr std::size_t maximum_name = 255;
+    static constexpr std::size_t maximum_name = FileNode::maximum_name;
 
     explicit FileTree(Limits limits) : limits_(limits) {}
 
@@ -62,6 +77,16 @@ public:
     // Lève SaveStateError si les octets sont abîmés.
     void load(detail::BinaryReader& reader);
 
+    // Dans un état instantané, les fichiers sont des objets : le programme en tient d'ouverts.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(limits_.bytes, limits_.entries);
+        archive.object(root_);
+    }
+    // Une fois tous les fichiers relus, reprend les siens et recompte leur place. Faux
+    // s'ils ne forment pas une arborescence.
+    [[nodiscard]] bool restore();
+
 private:
     struct Place {
         FileNode* folder{};
@@ -70,6 +95,7 @@ private:
     [[nodiscard]] Place place(const FilePath& path) const;
     [[nodiscard]] Status insert(const FilePath& path, bool folder, std::uint64_t size);
     void release(FileNode& node);
+    [[nodiscard]] bool adopt(FileNode& node, unsigned level);
 
     Limits limits_;
     std::shared_ptr<FileNode> root_ = std::make_shared<FileNode>(true);

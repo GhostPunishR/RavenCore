@@ -19,7 +19,17 @@ public:
     // Nouveau relevé, annoncé au programme.
     void update(const Controls& controls);
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(shared_);
+        for (auto& event : events_) archive.object(event);
+        archive(next_, held_);
+        archive.require(!shared_->pages.empty() && next_ < entry_count);
+    }
+
 private:
+    static constexpr std::uint32_t entry_count = 8;  // relevés gardés dans la mémoire partagée
+
     // Position d'une partie de la mémoire partagée, en mots de 32 bits.
     void begin_entry(std::uint32_t section, std::uint32_t index);
     void put(std::uint32_t word, std::uint32_t value);

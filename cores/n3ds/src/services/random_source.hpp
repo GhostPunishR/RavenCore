@@ -22,6 +22,9 @@ public:
         }
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(state_); }
+
 private:
     // Décalages et « ou » exclusifs de Marsaglia, sur 32 bits.
     std::uint32_t next() noexcept {

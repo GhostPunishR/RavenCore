@@ -114,6 +114,18 @@ void Kernel::leave(std::size_t index) {
     loaded_[index].reset();
 }
 
+void Kernel::store_loaded() const noexcept {
+    for (std::size_t index = 0; index < processor_count; ++index)
+        if (loaded_[index]) processors_[index]->store(*loaded_[index]);
+}
+
+std::vector<std::shared_ptr<Timer>> Kernel::living_timers() const {
+    std::vector<std::shared_ptr<Timer>> timers;
+    for (const auto& entry : timers_)
+        if (auto timer = entry.lock()) timers.push_back(std::move(timer));
+    return timers;
+}
+
 Ticks Kernel::next_deadline() const noexcept {
     auto earliest = never;
     for (const auto& thread : threads_) earliest = std::min(earliest, thread->deadline);

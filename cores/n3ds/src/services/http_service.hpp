@@ -11,6 +11,9 @@ class HttpService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(contexts_, certificates_); }
+
 private:
     NumberPool contexts_;
     NumberPool certificates_;  // chaînes, certificats qu'elles contiennent et certificats du client

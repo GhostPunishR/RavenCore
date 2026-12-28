@@ -24,6 +24,8 @@ using SpeakerFrame = std::array<SpeakerSample, samples_per_sound_frame>;
     return value == value ? std::clamp(value, -loudest, loudest) : 0.0F;
 }
 
+[[nodiscard]] constexpr bool is_bounded_volume(float value) noexcept { return bounded_volume(value) == value; }
+
 class Voice {
 public:
     explicit Voice(PhysicalMemory& memory) noexcept : queue_(memory) {}
@@ -36,8 +38,17 @@ public:
     // Le programme a lu tous les états écrits jusqu'ici.
     void status_read() noexcept { read_moves_ = written_moves_; }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(queue_, filter_, volumes_, rate_, phase_, window_);
+        archive.choice(interpolation_, Interpolation::none);
+        archive(silent_steps_, playing_, filled_, generation_, written_moves_, read_moves_);
+        archive.require(rate_ <= highest_rate && std::ranges::all_of(volumes_, is_bounded_volume));
+    }
+
 private:
     static constexpr std::uint64_t normal_rate = std::uint64_t{1} << 32U;
+    static constexpr std::uint64_t highest_rate = 64 * normal_rate;
     enum class Interpolation : std::uint8_t { smooth = 0, linear = 1, none = 2 };
 
     void configure_sound(const SoundWords& fields, std::uint32_t changes);

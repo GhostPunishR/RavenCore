@@ -17,6 +17,12 @@ public:
     explicit VideoConversionService(Kernel& kernel) : kernel_(kernel) {}
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(finished_);
+        archive(conversion_, transfers_, dithering_, dithers_in_space_, dithers_in_time_, signals_, alpha_);
+    }
+
 private:
     [[nodiscard]] Result set_input(std::uint32_t format);
     [[nodiscard]] Result set_output(std::uint32_t format);

@@ -71,7 +71,7 @@ public:
         self().field(present);
         if constexpr (Self::loading) {
             value.reset();
-            if (present) value.emplace();
+            if (present) value.emplace(T{});
         }
         if (value) self().field(*value);
     }

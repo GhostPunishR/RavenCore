@@ -29,6 +29,8 @@ public:
         static_cast<void>(thread);
         return false;
     }
+    template <class Archive>
+    void serialize(Archive& archive) { archive.object(service); }
 
     std::shared_ptr<Service> service;
 };

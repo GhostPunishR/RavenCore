@@ -21,6 +21,14 @@ public:
     // Retour du balayage : nouveaux tampons d'image, puis interruptions des écrans.
     void vertical_blank();
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(shared_);
+        archive.optional_object(relay_);
+        archive(initialized_);
+        archive.require(!shared_->pages.empty());
+    }
+
 private:
     enum class Interrupt : std::uint8_t { fill_0, fill_1, top_blank, bottom_blank, transfer, drawing, dma };
 

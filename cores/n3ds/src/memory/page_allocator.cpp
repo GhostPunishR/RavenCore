@@ -1,5 +1,7 @@
 #include "memory/page_allocator.hpp"
 
+#include "memory/page.hpp"
+
 #include <algorithm>
 
 namespace ravenemu::n3ds {
@@ -57,6 +59,17 @@ void PageAllocator::release(std::uint32_t begin, std::uint32_t size) {
         }
     }
     free_[begin] = size;
+}
+
+bool PageAllocator::within(std::uint32_t begin, std::uint32_t size) const noexcept {
+    auto left = size;
+    for (const auto& [place, count] : free_) {
+        const auto skipped = place - begin;  // immense si la plage commence trop tôt
+        if (place % page_size != 0 || count % page_size != 0 || skipped > left || count > left - skipped) return false;
+        begin = place + count;
+        left -= skipped + count;
+    }
+    return true;
 }
 
 std::uint32_t PageAllocator::available() const noexcept {

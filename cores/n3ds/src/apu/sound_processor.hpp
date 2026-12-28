@@ -38,6 +38,13 @@ public:
     // Rend une trame : des silences tant que le programme n'a rien démarré.
     [[nodiscard]] Frame render();
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        for (auto& voice : voices_) archive(voice);
+        archive(volume_, mono_, running_, taken_);
+        archive.require(is_bounded_volume(volume_));
+    }
+
 private:
     [[nodiscard]] SoundWords zone(SoundZone which, std::size_t half);
     // Moitié que le programme a remplie en dernier ; absente s'il n'a rien rempli.

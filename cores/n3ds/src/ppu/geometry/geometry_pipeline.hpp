@@ -8,8 +8,10 @@
 #include "ppu/gpu_registers.hpp"
 #include "ppu/work_budget.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <tuple>
 
 // Des sommets en mémoire aux triangles : lecture, programme de sommets, programme de
 // primitives s'il y en a un, assemblage (GBATEK, « Geometry Pipeline registers »).
@@ -22,6 +24,16 @@ public:
 
     // Effets d'un registre qui vient d'être écrit.
     void write(std::uint32_t number, std::uint32_t value);
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(assembler_, vertex_port_, geometry_port_);
+        archive(fixed_, fixed_words_, fixed_word_count_, immediate_, immediate_count_);
+        archive(shaded_, shaded_count_, geometry_input_count_, geometry_vertex_count_, emitted_, mappings_, mapping_count_);
+        archive.require(fixed_word_count_ < 3 && immediate_count_ < immediate_.size() && shaded_count_ <= shaded_.size());
+        archive.require(geometry_input_count_ < 16 && mapping_count_ <= mappings_.size());
+        archive.require(std::ranges::all_of(mappings_, &Mapping::valid));
+    }
 
 private:
     // Sorties d'un programme, les unes à la suite des autres sans celles qu'il n'a pas.
@@ -71,6 +83,11 @@ private:
 
     // Sens de chaque sortie, relevé au début d'un tracé.
     struct Mapping {
+        template <class Archive>
+        void serialize(Archive& archive) { archive(output, component, semantic); }
+        [[nodiscard]] bool valid() const noexcept {
+            return output < std::tuple_size_v<Outputs> && component < 4 && semantic < semantic::count;
+        }
         std::uint8_t output{}, component{}, semantic{};
     };
     std::array<Mapping, 28> mappings_{};

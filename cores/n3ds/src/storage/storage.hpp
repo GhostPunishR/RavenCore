@@ -21,6 +21,15 @@ struct SaveArea {
         std::uint32_t files{};
         bool duplicated{};  // écrite en double, contre les coupures
     };
+    static constexpr std::size_t maximum_icon = 0x36c0;
+
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(format.folders, format.files, format.duplicated);
+        archive.object(tree);
+        archive.dynamic(icon, maximum_icon);
+    }
+
     Format format;
     std::shared_ptr<FileTree> tree;  // les programmes l'ouvrent : elle vit aussi longtemps qu'eux
     std::vector<std::uint8_t> icon;  // titre et icône des données supplémentaires
@@ -34,7 +43,7 @@ public:
     static constexpr FileTree::Limits card_limits{128ULL << 20U, 0x1'0000};
     static constexpr std::size_t maximum_extra_areas = 16;
     static constexpr std::size_t maximum_secure_values = 64;
-    static constexpr std::size_t maximum_icon = 0x36c0;
+    static constexpr std::size_t maximum_icon = SaveArea::maximum_icon;
 
     using SecureSlot = std::pair<std::uint32_t, std::uint32_t>;  // emplacement, jeu
 
@@ -65,6 +74,20 @@ public:
     [[nodiscard]] bool load_save(std::span<const std::uint8_t> bytes);
     // Augmente à chaque changement de ce que save_bytes() rend.
     [[nodiscard]] std::uint64_t save_revision() const noexcept;
+
+    // Un état instantané, lui, prend aussi la carte SD.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        auto formatted = save_ != nullptr;
+        archive(formatted);
+        if constexpr (Archive::loading) save_ = formatted ? std::make_unique<SaveArea>() : nullptr;
+        if (formatted) archive(*save_);
+        archive.table(extra_, maximum_extra_areas, [&archive](std::uint64_t& id, SaveArea& area) { archive(id, area); });
+        archive.table(secure_values_, maximum_secure_values, [&archive](SecureSlot& slot, std::uint64_t& value) {
+            archive(slot.first, slot.second, value);
+        });
+        archive.object(card_);
+    }
 
 private:
     // Compte un changement, et ceux d'un contenu qui disparaît.

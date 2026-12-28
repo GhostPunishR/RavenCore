@@ -11,6 +11,8 @@
 namespace ravenemu::n3ds {
 
 struct AdpcmHistory {
+    template <class Archive>
+    void serialize(Archive& archive) { archive(previous, before); }
     std::int16_t previous{};
     std::int16_t before{};
 };
@@ -44,6 +46,9 @@ public:
         history_.previous = static_cast<std::int16_t>(std::clamp<std::int64_t>(value, -0x8000, 0x7fff));
         return history_.previous;
     }
+
+    template <class Archive>
+    void serialize(Archive& archive) { archive(coefficients_, history_); }
 
 private:
     std::array<std::int16_t, 16> coefficients_{};

@@ -25,6 +25,7 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(words_, control_);
+        archive.require((control_ & ~control_mask) == 0);
     }
 
     // Exécute une instruction des coprocesseurs 10 et 11. Rend false si elle

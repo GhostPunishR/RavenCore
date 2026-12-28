@@ -3,6 +3,7 @@
 #include "cartridge/file_view.hpp"
 #include "memory/page.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@ struct Program {
     bool homebrew{};                  // .3dsx : lit ses fichiers dans son propre .3dsx
     FileView romfs;                   // fichiers du jeu, sans leurs sommes de contrôle ; vide s'il n'en a pas
     FileView icon;                    // titre et icône (SMDH) ; vide s'il n'en a pas
+    std::array<std::uint8_t, 32> fingerprint{};  // de tout ce qui précède : un état instantané n'est qu'à ce programme
 };
 
 // Reconnaît le format au contenu : .3dsx, .3ds/.cci (NCSD) ou .cxi (NCCH).

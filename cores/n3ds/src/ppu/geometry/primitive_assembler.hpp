@@ -46,6 +46,12 @@ public:
         }
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(kept_, count_, reversed_);
+        archive.require(count_ <= kept_.size());
+    }
+
 private:
     TriangleTarget& target_;
     std::array<Vertex, 2> kept_{};

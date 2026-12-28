@@ -76,6 +76,25 @@ void ProcessMemory::map(std::uint32_t address, std::uint32_t physical, std::uint
     for (std::uint32_t offset = 0; offset < size; offset += page_size) set(address + offset, {physical + offset, state, access});
 }
 
+ProcessMemory::PageRun ProcessMemory::run_at(std::uint32_t begin) const noexcept {
+    PageRun run{0, pages_[begin]};
+    while (begin + run.count < pages_.size() && pages_[begin + run.count] == run.page(run.count)) ++run.count;
+    return run;
+}
+
+// Une page libre n'a ni adresse ni droits ; les autres sont dans une même mémoire.
+bool ProcessMemory::valid(const PageRun& run) const noexcept {
+    const auto& first = run.first;
+    if (first.physical == 0) return first == Page{};
+    return first.state != PageState::free && is_physical_page(first.physical) &&
+           !physical_.range(first.physical, run.count * page_size).empty();
+}
+
+void ProcessMemory::place(std::uint32_t begin, const PageRun& run) {
+    for (std::uint32_t index = 0; index < run.count; ++index)
+        if (const auto value = run.page(index); value != pages_[begin + index]) set((begin + index) * page_size, value);
+}
+
 void ProcessMemory::clear(std::uint32_t physical, std::uint32_t size) noexcept {
     std::ranges::fill(physical_.range(physical, size), std::uint8_t{0});
 }

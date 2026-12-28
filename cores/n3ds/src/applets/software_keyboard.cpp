@@ -18,7 +18,7 @@ constexpr std::size_t filters = 0x18, longest = 0x20, digits_allowed = 0x24, but
 constexpr std::size_t left_of_zero = 0x8c, right_of_zero = 0x8e, hint = 0x90, hint_room = 65;
 constexpr std::size_t several_lines = 0x113, qwerty = 0x119, button_submits = 0x11a, initial_text = 0x120;
 constexpr std::size_t result = 0x138, text_place = 0x144, text_length = 0x148;
-constexpr std::size_t answer = 0x14c, answer_text = 0x150, answer_text_room = 257;
+constexpr std::size_t answer = 0x14c, answer_text = 0x150;
 } // namespace field
 
 namespace filter {
@@ -182,7 +182,11 @@ void SoftwareKeyboard::answer(std::span<const std::uint8_t> bytes) {
     const auto verdict = reply.get<std::int32_t>(field::answer);
     state_.set(field::answer, verdict);
     if (verdict == accepted) return finish(first_result[slots_.size() - 1] + static_cast<std::int32_t>(chosen_), true);
-    refusal_.emplace(reply.text(field::answer_text, field::answer_text_room), std::vector{confirm_label_}, confirm_label_);
+    refuse(reply.text(field::answer_text, longest_refusal));
+}
+
+void SoftwareKeyboard::refuse(std::u16string text) {
+    refusal_.emplace(std::move(text), std::vector{confirm_label_}, confirm_label_);
     stage_ = Stage::refused;
 }
 

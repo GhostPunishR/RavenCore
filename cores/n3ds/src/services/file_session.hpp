@@ -13,12 +13,20 @@ namespace ravenemu::n3ds {
 class FileSession final : public Service {
 public:
     struct Part {
+        template <class Archive>
+        void serialize(Archive& archive) { archive(begin, size); }
         std::uint64_t begin{};
         std::uint64_t size{};
     };
     explicit FileSession(std::shared_ptr<OpenFile> file, std::optional<Part> part = std::nullopt) noexcept
         : file_(std::move(file)), part_(part) {}
     void handle(Request& request) override;
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(file_);
+        archive.optional(part_);
+        archive(priority_);
+    }
 
 private:
     [[nodiscard]] std::uint64_t begin() const noexcept { return part_ ? part_->begin : 0; }

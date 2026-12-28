@@ -33,11 +33,48 @@ public:
     [[nodiscard]] std::optional<Bytes> take_question() override;
     void answer(std::span<const std::uint8_t> bytes) override;
 
+    // Relu dans un programme fait de la même configuration.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        const auto usable = !slots_.empty();
+        archive(state_);
+        archive.choice(stage_, Stage::finished);
+        archive.require(usable || stage_ == Stage::finished);
+        archive.dynamic(text_, longest_);
+        archive.index(cursor_);
+        archive.require(cursor_ <= text_.size());
+        archive(since_typed_);
+        serialize_choices(archive);
+        auto refusal = refusal_ ? refusal_->text() : std::u16string{};
+        archive.dynamic(refusal, longest_refusal);
+        if constexpr (Archive::loading) {
+            if (stage_ == Stage::refused) refuse(std::move(refusal));
+        }
+        if (refusal_) archive(*refusal_);
+    }
+
 private:
     enum class Stage : std::uint8_t { typing, question, waiting, refused, finished };
     enum class Slot : std::uint8_t { left, middle, right };
     enum class Password : std::uint8_t { none, hidden, hidden_later };
 
+    static constexpr std::size_t longest_refusal = 257;
+
+    template <class Archive>
+    void serialize_choices(Archive& archive) {
+        auto page = page_;
+        auto shifted = shifted_;
+        auto focus = focus_ ? static_cast<std::uint32_t>(*focus_) + 1U : 0U;
+        archive.choice(page, KeyboardPage::digits);
+        archive(shifted, focus);
+        archive.index(chosen_);
+        if constexpr (Archive::loading) {
+            show_page(page, shifted);
+            archive.require(focus <= keys_.size() + slots_.size() && (chosen_ == 0 || chosen_ < slots_.size()));
+            if (focus != 0) focus_ = focus - 1U;
+        }
+    }
+    void refuse(std::u16string text);
     void read_configuration(Language language);
     void press(const Key& key);
     void press_button(std::size_t index);

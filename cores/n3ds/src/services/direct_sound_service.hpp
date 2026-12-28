@@ -17,6 +17,14 @@ public:
     DirectSoundService(Kernel& kernel, DirectMixer& mixer) : kernel_(kernel), mixer_(mixer) {}
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.object(memory_);
+        archive.object(mutex_);
+        archive(size_, channel_state_, capture_state_, taken_captures_);
+        archive.require(size_ <= memory_->pages.size() * std::uint64_t{page_size});
+    }
+
 private:
     using Parameters = std::array<std::uint32_t, 6>;
 

@@ -32,6 +32,22 @@ public:
         request.set(2, *number);
     }
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        auto count = static_cast<std::uint32_t>(used_.size());
+        archive(count, next_);
+        archive.require(count <= capacity);
+        if constexpr (Archive::loading) {
+            used_.clear();
+            for (std::uint32_t number = 0; count != 0; --count) {
+                archive(number);
+                archive.require(used_.insert(number).second);
+            }
+        } else {
+            for (auto number : used_) archive(number);
+        }
+    }
+
 private:
     static constexpr std::size_t capacity = 64;
     static constexpr std::uint32_t largest = 0x7fff'ffff;

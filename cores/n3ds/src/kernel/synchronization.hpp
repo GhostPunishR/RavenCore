@@ -26,6 +26,11 @@ public:
         static_cast<void>(thread);
         if (reset == Reset::one_shot) signaled = false;
     }
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive.choice(reset, Reset::pulse);
+        archive(signaled);
+    }
 
     Reset reset;
     bool signaled{};
@@ -34,6 +39,11 @@ public:
 class Timer final : public Event {
 public:
     using Event::Event;
+    template <class Archive>
+    void serialize(Archive& archive) {
+        Event::serialize(archive);
+        archive(deadline, interval);
+    }
     Ticks deadline{never};
     Ticks interval{};  // 0 : ne sonne qu'une fois
 };
@@ -57,6 +67,9 @@ public:
         owner = nullptr;
         return true;
     }
+    // Son propriétaire se relit avec les fils (Kernel::serialize_owners).
+    template <class Archive>
+    void serialize(Archive& archive) { archive(count); }
 
     Thread* owner{};
     std::uint32_t count{};
@@ -73,6 +86,8 @@ public:
         static_cast<void>(thread);
         --available;
     }
+    template <class Archive>
+    void serialize(Archive& archive) { archive(available, maximum); }
 
     std::int32_t available;
     std::int32_t maximum;

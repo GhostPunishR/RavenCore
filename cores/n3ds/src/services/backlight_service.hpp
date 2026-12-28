@@ -12,6 +12,9 @@ class BacklightService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(brightness_); }
+
 private:
     static constexpr std::uint32_t brightest = 5;
 

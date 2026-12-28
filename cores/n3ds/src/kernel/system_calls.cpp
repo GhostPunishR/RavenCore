@@ -13,7 +13,6 @@ namespace ravenemu::n3ds {
 namespace {
 
 constexpr std::uint32_t process_id = 0x20;
-constexpr std::uint32_t largest_wait = 64;
 
 // Ce que le système accorde à une application, par numéro de ressource : priorité,
 // mémoire (voir ProcessMemory), puis nombres d'objets, dont les fils au numéro 2.
@@ -319,7 +318,7 @@ void SystemCalls::wait_one() {
 // r1 : poignées ; r2 : nombre ; r3 : toutes ; r0 et r4 : délai.
 void SystemCalls::wait_many() {
     const auto count = r[2];
-    if (count > largest_wait) {
+    if (count > Thread::largest_wait) {
         r[0] = result::out_of_range;
         return;
     }

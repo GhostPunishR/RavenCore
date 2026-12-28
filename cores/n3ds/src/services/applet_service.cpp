@@ -1,9 +1,6 @@
 #include "services/applet_service.hpp"
 
-#include "applets/error_message.hpp"
-#include "applets/mii_selector.hpp"
 #include "applets/shared_block.hpp"
-#include "applets/software_keyboard.hpp"
 #include "font/system_font.hpp"
 #include "services/request.hpp"
 
@@ -22,7 +19,6 @@ constexpr std::uint32_t software_keyboard = 0x401;
 constexpr std::uint32_t mii_selector = 0x402;
 constexpr std::uint32_t error_message = 0x406;
 
-constexpr std::uint32_t largest_message = 0x1000;
 // Copie des deux écrans, celui du haut en relief, à quatre octets par pixel.
 constexpr std::uint32_t largest_capture = (256 * 400 * 2 + 256 * 320 + 0x7000) * 4;
 
@@ -118,6 +114,7 @@ void AppletService::load_font() {
 }
 
 void AppletService::post(Message message) {
+    if (messages_.size() == largest_queue) return;
     messages_.push_back(std::move(message));
     kernel_.signal(*parameter_ready_);
 }
@@ -168,30 +165,36 @@ std::shared_ptr<MemoryBlock> AppletService::capture_block(std::uint32_t size) {
 void AppletService::start_applet(Request& request) {
     const auto wanted = request.word(1), size = request.word(2);
     if (applet_ || wanted == 0 || wanted != applet_id_ || size > largest_message) return request.reply(invalid_state);
-    auto configuration = request.read(request.word(6), size);
-    switch (wanted) {
-    case software_keyboard:
-        applet_ = std::make_unique<SoftwareKeyboard>(std::move(configuration),
-                                                     SharedBlock{kernel_.memory.physical(), request.object<MemoryBlock>(4)}, language_);
-        break;
-    case mii_selector: applet_ = std::make_unique<MiiSelector>(configuration, language_); break;
-    case error_message: applet_ = std::make_unique<ErrorMessage>(std::move(configuration), language_); break;
-    default: {
+    configuration_ = request.read(request.word(6), size);
+    lent_memory_ = request.object<MemoryBlock>(4);
+    applet_ = make_applet();
+    if (!applet_) {
         // Absent : il rend la main aussitôt, sans rien changer à sa configuration.
         std::array<char, 64> text{};
         std::snprintf(text.data(), text.size(), "APT : programme du système 0x%03x absent", static_cast<unsigned>(wanted));
         kernel_.log(text.data());
         applet_id_ = 0;
-        post({wanted, Command::wake_up_after_exit, std::move(configuration), nullptr});
-    }
+        post({wanted, Command::wake_up_after_exit, std::move(configuration_), nullptr});
     }
     input_ = {};
     request.reply(result::success);
 }
 
+std::unique_ptr<SystemApplet> AppletService::make_applet() const {
+    switch (applet_id_) {
+    case software_keyboard:
+        return std::make_unique<SoftwareKeyboard>(configuration_, SharedBlock{kernel_.memory.physical(), lent_memory_}, language_);
+    case mii_selector: return std::make_unique<MiiSelector>(configuration_, language_);
+    case error_message: return std::make_unique<ErrorMessage>(configuration_, language_);
+    default: return nullptr;
+    }
+}
+
 void AppletService::finish_applet() {
     post({applet_id_, Command::wake_up_after_exit, applet_->result(), nullptr});
     applet_.reset();
+    configuration_.clear();
+    lent_memory_.reset();
     applet_id_ = 0;
 }
 

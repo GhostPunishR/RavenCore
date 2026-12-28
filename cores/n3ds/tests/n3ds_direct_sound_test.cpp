@@ -1,6 +1,7 @@
 #include "apu/direct_mixer.hpp"
 #include "check.hpp"
 #include "service_client.hpp"
+#include "state_copy.hpp"
 
 #include <algorithm>
 #include <array>
@@ -269,9 +270,41 @@ void refusals_test() {
     check(client.send(service, 0x3, {0}) == 0 && client.send(service, 0x2) == 0 && client.send(service, 0xc) == 0, "rien d'écrit");
 }
 
+void state_test() {
+    Sound sound;
+    std::ranges::fill(sound.memory->range(fcram_begin, 0x100), std::uint8_t{0x35});
+    DirectMixer mixer{*sound.memory}, copy{*sound.memory};
+    for (const unsigned number : {3U, 9U, 15U}) {
+        auto& channel = mixer.channels[number];
+        channel.encoding = number == 3 ? Encoding::adpcm : Encoding::generated;
+        channel.repeat = Repeat::loop;
+        channel.first = channel.loop = {fcram_begin, 0x100};
+        channel.volume = {0x3000, 0x2000};
+        channel.capture_volume = {0x4000, 0x4000};
+        channel.duty = 2;
+        channel.set_period(700 + number);
+        channel.start(number);
+    }
+    auto& capture = mixer.captures[1];
+    capture.address = fcram_begin + 0x1000;
+    capture.size = 0x80;
+    capture.set_period(3000);
+    capture.start();
+    std::array<StereoSample, 100> frame{};
+    mixer.mix_into(frame);
+    copy_state(mixer, copy);
+    std::array<StereoSample, 100> expected{}, found{};
+    mixer.mix_into(expected);
+    copy.mix_into(found);
+    check(std::ranges::equal(expected, found, [](const auto& a, const auto& b) { return a.left == b.left && a.right == b.right; }), "même mélange par l'état");
+    check(std::ranges::any_of(expected, [](const auto& sample) { return sample.left != 0; }), "un son joue");
+    check(copy.captures[1].active() && copy.captures[1].size == 0x80, "capture en cours");
+}
+
 } // namespace
 
 int main() {
+    state_test();
     samples_test();
     adpcm_test();
     generator_test();

@@ -23,6 +23,12 @@ public:
 
     void write(std::uint32_t offset, std::uint32_t value) noexcept;
 
+    template <class Archive>
+    void serialize(Archive& archive) {
+        archive(unit, code_index_, descriptor_index_, constant_index_, constant_float32_, words_, word_count_);
+        archive.require(word_count_ < (constant_float32_ ? 4U : 3U));
+    }
+
     ShaderUnit unit;
 
 private:

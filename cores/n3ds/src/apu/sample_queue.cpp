@@ -7,7 +7,6 @@ namespace ravenemu::n3ds {
 
 namespace {
 
-constexpr std::size_t largest_queue = 64;
 
 // Les numéros tournent sur 16 bits.
 bool after(std::uint16_t id, std::uint16_t other) noexcept { return static_cast<std::int16_t>(id - other) > 0; }

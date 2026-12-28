@@ -12,8 +12,10 @@
 #include "services/config_service.hpp"
 #include "storage/storage.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 // Assemblage d'une Nintendo 3DS : mémoires, noyau, services, processeurs graphique et
@@ -25,6 +27,7 @@ class CameraService;
 class GraphicsService;
 class InputService;
 class MicrophoneService;
+class Service;
 class ServiceManager;
 class SoundService;
 
@@ -61,8 +64,20 @@ public:
 
     [[nodiscard]] Kernel& kernel() noexcept { return kernel_; }
 
+    // État instantané, entre deux images : la console continue comme si de rien n'était.
+    [[nodiscard]] std::vector<std::uint8_t> save_state();
+    // À lire dans une console neuve du même programme, dont il remplit aussi les
+    // sauvegardes. Lève SaveStateError s'il est abîmé : cette console est alors perdue.
+    void load_state(std::span<const std::uint8_t> bytes);
+    // Remet la console à l'heure, en secondes depuis 1970 : un état garde celle d'alors.
+    void set_local_time(std::int64_t local_time);
+
 private:
     void run_sound_frame();
+    template <class Archive>
+    void serialize(Archive& archive);
+    template <class Archive>
+    void serialize_time(Archive& archive);
 
     PhysicalMemory memory_;
     VideoRegisters video_;
@@ -70,6 +85,9 @@ private:
     SoundProcessor sound_processor_{memory_};
     DirectMixer direct_mixer_{memory_};
     Kernel kernel_{memory_};
+    std::shared_ptr<Storage> storage_;
+    FileView romfs_;
+    std::array<std::uint8_t, 32> fingerprint_{};
     std::shared_ptr<ServiceManager> services_;
     std::shared_ptr<AppletService> applets_;
     std::shared_ptr<GraphicsService> graphics_;
@@ -77,6 +95,7 @@ private:
     std::shared_ptr<SoundService> sound_service_;
     std::shared_ptr<MicrophoneService> microphone_;
     std::shared_ptr<CameraService> camera_;
+    std::vector<std::shared_ptr<Service>> all_services_;  // dans leur ordre de création, que suivent les états
     std::vector<std::uint32_t> top_, bottom_;
     // Le son avance par trames de 160 échantillons, l'image en demande 547 : une
     // trame d'avance, silencieuse au départ, évite d'en manquer.

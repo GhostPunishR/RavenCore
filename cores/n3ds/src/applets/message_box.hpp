@@ -20,6 +20,16 @@ public:
     // Rang du choix fait. A et Start prennent le dernier, B le premier s'il y en a deux.
     std::optional<std::size_t> update(const AppletInput& input);
     void draw(Canvas& canvas) const;
+    [[nodiscard]] const std::u16string& text() const noexcept { return text_; }
+
+    // Relu dans une boîte faite du même texte.
+    template <class Archive>
+    void serialize(Archive& archive) {
+        auto line = static_cast<std::uint32_t>(first_line_);
+        archive(line);
+        archive.require(line % lines_per_page == 0 && (line == 0 || line < line_begins_.size()));
+        first_line_ = line;
+    }
 
 private:
     static constexpr float text_size = 17;

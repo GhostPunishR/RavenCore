@@ -12,6 +12,9 @@ class NfcService final : public Service {
 public:
     void handle(Request& request) override;
 
+    template <class Archive>
+    void serialize(Archive& archive) { archive(state_); }
+
 private:
     enum class State : std::uint32_t { stopped = 1, searching = 2 };
 

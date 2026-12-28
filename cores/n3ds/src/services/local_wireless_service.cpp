@@ -11,7 +11,6 @@ namespace ravenemu::n3ds {
 namespace {
 
 constexpr auto nobody = result::nothing_there(result::Module::uds);
-constexpr std::uint32_t largest_announcement = 0xc8;
 
 // Écoute des parties voisines : l'en-tête de la liste, qui est vide.
 void answer_scan(Request& request, unsigned buffer_index) {
