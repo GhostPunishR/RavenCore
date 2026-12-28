@@ -30,7 +30,9 @@ add_library(n3ds_raven_core STATIC
     src/ppu/memory_fill.cpp
     src/ppu/raster/color_combiner.cpp
     src/ppu/raster/fog.cpp
+    src/ppu/raster/fragment_lighting.cpp
     src/ppu/raster/frame_buffer.cpp
+    src/ppu/raster/procedural_texture.cpp
     src/ppu/raster/rasterizer.cpp
     src/ppu/raster/texture_cache.cpp
     src/ppu/raster/texture_decoder.cpp
@@ -55,12 +57,14 @@ if(NOT MSVC)
     # Le calcul flottant retrouve l'erreur d'arrondi de l'hôte : une opération
     # fusionnée par le compilateur la fausserait.
     target_compile_options(n3ds_raven_core PRIVATE -ffp-contract=off)
+    # Personne ne lit errno après une racine carrée : sans lui, elle se vectorise.
+    target_compile_options(n3ds_raven_core PRIVATE -fno-math-errno)
 endif()
 
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

@@ -10,6 +10,7 @@ namespace reg = gpu_register;
 
 constexpr std::uint32_t immediate_index = 15;
 constexpr std::uint32_t program_limit = 1U << 20U;
+constexpr std::uint32_t vertex_work = 16;  // lecture et assemblage d'un sommet, en instructions
 
 [[nodiscard]] std::uint32_t input_register(const GpuRegisters& registers, std::uint32_t program, std::uint32_t input) noexcept {
     return registers[program + ShaderPort::input_order + input / 8U] >> (4U * (input % 8U)) & 15U;
@@ -97,7 +98,7 @@ void GeometryPipeline::draw(bool indexed) {
     const auto primitive = static_cast<Primitive>(registers_[reg::primitive_config] >> 8U & 3U);
     VertexLoader::Attributes attributes{};
     for (std::uint32_t position = 0; position < count && !budget_.spent(); ++position) {
-        budget_.spend(1);
+        budget_.spend(vertex_work);
         const auto index = loader.index(position);
         if (geometry) {
             loader.load(index, attributes);
@@ -128,6 +129,7 @@ void GeometryPipeline::draw_variable_primitives(const VertexLoader& loader, std:
         geometry_port_.unit.constant(0) = {size, size, size, size};
         std::uint32_t constant = 1;
         for (std::uint32_t vertex = 0; vertex < vertices && position < count && !budget_.spent(); ++vertex) {
+            budget_.spend(vertex_work);
             loader.load(loader.index(position++), attributes);
             shade(attributes, loader.attribute_count());
             const auto kept = vertex < complete ? shaded_count_ : 1U;

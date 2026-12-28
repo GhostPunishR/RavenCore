@@ -30,6 +30,8 @@ void Rasterizer::write(std::uint32_t number, std::uint32_t value) {
         fog_.write_table(registers_[reg::fog_index], value);
         return;
     }
+    if (number >= reg::procedural_data && number < reg::procedural_data + 8U) return procedural_.write_table(registers_[reg::procedural_index], value);
+    if (number >= reg::lighting_data && number < reg::lighting_data + 8U) return lighting_.write_table(registers_[reg::lighting_index], value);
     if (number == reg::texture_config && (value >> 16U & 1U) != 0) cache_.invalidate();
     // Le programme peut relire comme texture l'image qu'il vient de dessiner.
     if (number == reg::buffer_write_back || number == reg::buffer_forget) cache_.invalidate();
@@ -46,15 +48,24 @@ void Rasterizer::configure() {
     alpha_comparison_ = static_cast<Comparison>(alpha >> 4U & 7U);
     alpha_reference_ = static_cast<std::uint8_t>(alpha >> 8U);
 
+    lighting_.configure(registers_);
+    lights_ = lighting_.enabled() && (combiner_.uses(ColorCombiner::light_primary) || combiner_.uses(ColorCombiner::light_secondary));
+    procedural_.configure(registers_);
+
     std::array<bool, semantic::count> needed{};
     const auto need = [&](std::size_t first, std::size_t count) { std::fill_n(needed.begin() + static_cast<std::ptrdiff_t>(first), count, true); };
     if (combiner_.uses(ColorCombiner::primary)) need(semantic::color, 4);
     for (std::uint32_t number = 0; number < texture_count; ++number) {
         auto& texture = textures_[number];
         texture.configure(registers_, number);
-        if (!texture.enabled() || !combiner_.uses(static_cast<std::uint8_t>(ColorCombiner::texture_0 + number))) continue;
+        if (!texture.enabled() || !reads_texture(number)) continue;
         need(texture.coordinates(), 2);
         if (texture.type() != TextureUnit::Type::flat) need(semantic::texture_0_depth, 1);
+    }
+    if (procedural_.enabled() && combiner_.uses(ColorCombiner::texture_3)) need(procedural_.coordinates(), 2);
+    if (lights_) {
+        need(semantic::normal_frame, 4);
+        need(semantic::view, 3);
     }
     used_count_ = 0;
     for (std::size_t number = 0; number < needed.size(); ++number)
@@ -65,6 +76,10 @@ void Rasterizer::configure() {
     if (log && operation != 0) log(operation == 1 ? "PICA200 : gaz non pris en charge" : "PICA200 : ombres non prises en charge");
     if (log && operation == 0 && !drawable_) log("PICA200 : image à dessiner hors de la mémoire");
     if (drawable_) configure_view();
+    if (!lights_) {
+        inputs_[ColorCombiner::light_primary].fill({});
+        inputs_[ColorCombiner::light_secondary].fill({});
+    }
 }
 
 void Rasterizer::configure_view() {
@@ -104,18 +119,30 @@ void Rasterizer::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
     if (stale_) configure();
     if (!drawable_ || budget_.spent()) return;
     budget_.spend(triangle_work);
-    const auto draw_polygon = [this](std::span<const Vertex> polygon) {
-        if (polygon.size() < 3) return;
-        std::array<ScreenVertex, Clipper::vertex_limit> screen{};
-        for (std::size_t index = 0; index < polygon.size(); ++index)
-            if (!project(polygon[index], screen[index])) return;
-        for (std::size_t index = 2; index < polygon.size(); ++index) draw(screen[0], screen[index - 1U], screen[index]);
-    };
-    if (!flat_) return draw_polygon(clipper_.clip(a, b, c, clip_plane_));
+    if (!flat_ && !lights_) return draw_polygon(clipper_.clip(a, b, c, clip_plane_));
+    std::array vertices{a, b, c};
     // Une seule couleur, celle du dernier sommet.
-    auto first = a, second = b;
-    for (std::size_t channel = 0; channel < 4; ++channel) first[semantic::color + channel] = second[semantic::color + channel] = c[semantic::color + channel];
-    draw_polygon(clipper_.clip(first, second, c, clip_plane_));
+    if (flat_)
+        for (std::size_t channel = 0; channel < 4; ++channel)
+            vertices[0][semantic::color + channel] = vertices[1][semantic::color + channel] = c[semantic::color + channel];
+    // Un quaternion et son opposé donnent la même orientation : celui de chaque sommet
+    // prend le signe qui le rapproche du premier, pour que le chemin entre eux soit court.
+    if (lights_)
+        for (auto* vertex : {&vertices[1], &vertices[2]}) {
+            float likeness = 0.0F;
+            for (auto number = semantic::normal_frame; number < semantic::normal_frame + 4U; ++number) likeness += a[number] * (*vertex)[number];
+            if (likeness < 0.0F)
+                for (auto number = semantic::normal_frame; number < semantic::normal_frame + 4U; ++number) (*vertex)[number] = -(*vertex)[number];
+        }
+    draw_polygon(clipper_.clip(vertices[0], vertices[1], vertices[2], clip_plane_));
+}
+
+void Rasterizer::draw_polygon(std::span<const Vertex> polygon) {
+    if (polygon.size() < 3) return;
+    std::array<ScreenVertex, Clipper::vertex_limit> screen{};
+    for (std::size_t index = 0; index < polygon.size(); ++index)
+        if (!project(polygon[index], screen[index])) return;
+    for (std::size_t index = 2; index < polygon.size(); ++index) draw(screen[0], screen[index - 1U], screen[index]);
 }
 
 bool Rasterizer::project(const Vertex& vertex, ScreenVertex& output) const noexcept {
@@ -137,6 +164,7 @@ void Rasterizer::draw(const ScreenVertex& a, const ScreenVertex& b, const Screen
     const auto [first_row, last_row] = triangle.rows();
     const auto begin = std::max(first_row, visible_.bottom), end = std::min(last_row, visible_.top);
     if (begin >= end) return;
+    budget_.spend(static_cast<std::uint64_t>(end - begin));
 
     triangle_ = &triangle;
     inverse_w_ = triangle.plane<float>([](const ScreenVertex& vertex) { return vertex.inverse_w; });
@@ -197,6 +225,9 @@ void Rasterizer::draw_batch(std::int64_t row, std::int64_t first, std::uint32_t 
                 for (std::size_t index = 0; index < batch_size; ++index) output[index] = color_byte(values[index]);
             }
         sample_textures(alive);
+        if (lights_)
+            lighting_.shade(batch_, std::span{inputs_}.subspan<ColorCombiner::texture_0, texture_count>(), inputs_[ColorCombiner::light_primary],
+                            inputs_[ColorCombiner::light_secondary]);
         combiner_.combine(inputs_, output_);
         if (alpha_tests_) alive &= test_alpha();
         if (fog_.enabled()) fog_.apply(batch_, output_);
@@ -220,23 +251,26 @@ void Rasterizer::interpolate(std::int64_t row, std::int64_t first) noexcept {
 void Rasterizer::sample_textures(FragmentMask mask) {
     PerFragment<float> footprint{};
     for (std::size_t number = 0; number < texture_count; ++number) {
-        const auto source = static_cast<std::uint8_t>(ColorCombiner::texture_0 + number);
-        if (!combiner_.uses(source)) continue;
+        if (!reads_texture(number)) continue;
         const auto& texture = textures_[number];
+        auto& output = inputs_[ColorCombiner::texture_0 + number];
         if (!texture.enabled()) {
-            inputs_[source].fill({});
+            output.fill({});
             continue;
         }
-        if (texture.needs_footprint()) measure_footprint(texture, footprint);
-        texture.sample(cache_, batch_, footprint, mask, inputs_[source]);
+        if (texture.needs_footprint()) measure_footprint(texture.coordinates(), texture.width(), texture.height(), footprint);
+        texture.sample(cache_, batch_, footprint, mask, output);
     }
+    if (!combiner_.uses(ColorCombiner::texture_3)) return;
+    if (!procedural_.enabled()) return inputs_[ColorCombiner::texture_3].fill({});
+    if (procedural_.needs_footprint()) measure_footprint(procedural_.coordinates(), procedural_.width(), procedural_.width(), footprint);
+    procedural_.sample(batch_, footprint, mask, inputs_[ColorCombiner::texture_3]);
 }
 
-// Texels parcourus d'un pixel au suivant : dérivées exactes des coordonnées, qui sont
-// des quotients de deux valeurs linéaires à l'écran.
-void Rasterizer::measure_footprint(const TextureUnit& texture, PerFragment<float>& footprint) const noexcept {
-    const auto coordinates = texture.coordinates();
-    const std::array<float, 2> sizes{texture.width(), texture.height()};
+// Dérivées exactes des coordonnées, qui sont des quotients de deux valeurs linéaires à
+// l'écran.
+void Rasterizer::measure_footprint(std::size_t coordinates, float width, float height, PerFragment<float>& footprint) const noexcept {
+    const std::array<float, 2> sizes{width, height};
     for (std::size_t index = 0; index < batch_size; ++index) {
         float across = 0.0F, up = 0.0F;
         for (std::size_t axis = 0; axis < 2; ++axis) {

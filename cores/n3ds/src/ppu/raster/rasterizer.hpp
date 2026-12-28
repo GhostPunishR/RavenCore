@@ -7,7 +7,9 @@
 #include "ppu/raster/color_combiner.hpp"
 #include "ppu/raster/fog.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/fragment_lighting.hpp"
 #include "ppu/raster/frame_buffer.hpp"
+#include "ppu/raster/procedural_texture.hpp"
 #include "ppu/raster/texture_cache.hpp"
 #include "ppu/raster/texture_unit.hpp"
 #include "ppu/raster/triangle.hpp"
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 
 // Des triangles aux pixels : découpe, mise à l'écran, puis pour chaque pixel les
@@ -48,6 +51,7 @@ private:
     void configure();
     void configure_view();
     [[nodiscard]] bool project(const Vertex& vertex, ScreenVertex& output) const noexcept;
+    void draw_polygon(std::span<const Vertex> polygon);
     void draw(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c);
     void draw_columns(std::int64_t row, std::int64_t first, std::int64_t last);
     void draw_batch(std::int64_t row, std::int64_t first, std::uint32_t count);
@@ -55,8 +59,14 @@ private:
     // Étapes d'un lot
     void interpolate(std::int64_t row, std::int64_t first) noexcept;
     void sample_textures(FragmentMask mask);
-    void measure_footprint(const TextureUnit& texture, PerFragment<float>& footprint) const noexcept;
+    // Pas parcourus d'un pixel au suivant dans une texture de cette taille.
+    void measure_footprint(std::size_t coordinates, float width, float height, PerFragment<float>& footprint) const noexcept;
     [[nodiscard]] FragmentMask test_alpha() const noexcept;
+
+    // Un combineur ou l'éclairage lit cette texture.
+    [[nodiscard]] bool reads_texture(std::size_t unit) const noexcept {
+        return combiner_.uses(static_cast<std::uint8_t>(ColorCombiner::texture_0 + unit)) || (lights_ && lighting_.uses_texture(unit));
+    }
 
     const GpuRegisters& registers_;
     WorkBudget& budget_;
@@ -65,12 +75,15 @@ private:
     ColorCombiner combiner_;
     Fog fog_;
     std::array<TextureUnit, texture_count> textures_{};
+    ProceduralTexture procedural_;
+    FragmentLighting lighting_;
     Clipper clipper_;
 
     // Réglages relevés dans les registres
     bool stale_{true};
     bool drawable_{};
     bool flat_{};
+    bool lights_{};  // un combineur lit l'éclairage
     Culling culling_{};
     float scale_x_{}, scale_y_{}, offset_x_{}, offset_y_{};
     float depth_scale_{}, depth_offset_{};

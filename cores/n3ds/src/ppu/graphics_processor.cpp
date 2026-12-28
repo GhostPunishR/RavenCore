@@ -9,8 +9,9 @@ namespace {
 
 namespace reg = gpu_register;
 
-// Une image très chargée demande quelques dizaines de millions d'opérations.
-constexpr std::uint64_t list_work = 1ULL << 28U;
+// En une image, la console traite au plus treize millions de pixels, dix-huit millions
+// d'instructions de ses programmes et un quart de million de sommets.
+constexpr std::uint64_t list_work = 1ULL << 26U;
 constexpr std::uint32_t word_work = 4;
 
 [[nodiscard]] std::uint32_t word(std::span<const std::uint8_t> list, std::size_t index) noexcept {
@@ -66,7 +67,15 @@ void GraphicsProcessor::write(std::uint32_t number, std::uint32_t value, std::ui
     target = (target & ~bits) | (value & bits);
     if (number == reg::list_jump || number == reg::list_jump + 1U) jump_ = number - reg::list_jump + 1U;
     rasterizer_.write(number, target);
-    if (number >= reg::fog_data && number < reg::fog_data + 8U) registers_[reg::fog_index] = (registers_[reg::fog_index] + 1U) & 0x7fU;
+    // Les tables se remplissent à la suite : le rang avance après chaque valeur.
+    const auto advance = [this, number](std::uint32_t data, std::uint32_t index, std::uint32_t entries) {
+        if (number - data >= 8U) return;
+        auto& place = registers_[index];
+        place = (place & ~(entries - 1U)) | ((place + 1U) & (entries - 1U));
+    };
+    advance(reg::fog_data, reg::fog_index, 128);
+    advance(reg::procedural_data, reg::procedural_index, 256);
+    advance(reg::lighting_data, reg::lighting_index, 256);
     geometry_.write(number, target);
 }
 
