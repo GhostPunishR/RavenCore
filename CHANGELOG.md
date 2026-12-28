@@ -4,6 +4,15 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ## Non publié
 
+### Ajouté
+
+- **Cœur Nintendo 3DS, première étape** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs en mode texte y tournent ; aucun jeu, car la 3D, le son et les sauvegardes manquent. Il n'a ni API C ni cœur Libretro.
+  - **Processeur** : ARMv6K dans le CPU ARM commun, et l'unité flottante VFP11. Comparés à `qemu-arm` sur 425 000 instructions au hasard, sans différence.
+  - **Fichiers** : `.3dsx`, et `.3ds`, `.cci` ou `.cxi` déjà déchiffrés. Un fichier chiffré est refusé avec un message clair.
+  - **Système réécrit** : fils et priorités, synchronisation, mémoire, une quarantaine d'appels système et neuf services.
+  - **Écrans** par tampon d'image, boutons, stick et stylet.
+  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services` et `n3ds_raven_display`.
+
 ### Corrigé
 
 - **Nintendo 64, calcul flottant** : deux cas rares, près du plus grand nombre représentable. En arrondi vers zéro ou vers l'intérieur, un résultat à peine trop grand signalait un débordement à tort ; et une somme voisine de cette limite pouvait être fausse d'une unité dans les arrondis dirigés. Test : `n64_raven_float`.

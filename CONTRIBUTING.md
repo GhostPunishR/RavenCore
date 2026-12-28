@@ -32,11 +32,12 @@ Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/RE
 
 | Dossier | Contenu |
 | --- | --- |
-| `cores/common/` | Contrats et outils C++ partagés ; `cores/common/arm/` : CPU ARM commun (ARMv4T, ARMv5TE), en en-têtes |
+| `cores/common/` | Contrats et outils C++ partagés ; `cores/common/arm/` : CPU ARM commun (ARMv4T, ARMv5TE, ARMv6K), en en-têtes |
 | `cores/gbc/` | Moteur Game Boy Color, qui émule aussi la Game Boy : un seul cœur pour les deux consoles |
 | `cores/gba/` | Moteur Game Boy Advance |
 | `cores/nds/` | Moteur Nintendo DS, en construction : pas encore d'API ; son cœur Libretro, RavenNDS, n'est pas encore publié ([plan](docs/nds_melonds_map.md)) |
 | `cores/n64/` | Moteur Nintendo 64, en construction : pas encore d'API ; son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ([plan](docs/n64_plan.md)) |
+| `cores/n3ds/` | Moteur Nintendo 3DS, à sa première étape : programmes amateurs sans 3D ni son, ni API ni cœur Libretro ([plan](docs/3ds_plan.md)) |
 | `cores/nds/homebrew/` | Homebrew de démonstration du cœur NDS, en C sans libnds, compilé par Clang et ld.lld avec `-DRAVENEMU_NDS_HOMEBREW=ON` ; la ROM `raven_hello.nds` reste dans le répertoire de build |
 | `libretro/` | Cœurs Libretro, leurs métadonnées et leurs tests : `src/common/` (rappels du frontend, journal, format des états), `src/gameboy/` (RavenGBC et RavenGBA, un fichier par composant), `src/nds/` (RavenNDS), `src/n64/` (RavenN64) |
 | `sdk/` | API C (`bridge.h`), fabrique C++ et paquet CMake |
@@ -49,25 +50,25 @@ Un composant matériel porte le même nom de dossier dans chaque cœur, même qu
 
 Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui existe déjà dans un autre cœur prend le nom qu'il y porte ; un dossier vraiment nouveau s'ajoute à la table.
 
-| Dossier | Composant | GB/GBC | GBA | DS | N64 |
-| --- | --- | :-: | :-: | :-: | :-: |
-| `cpu/` | processeurs | ✓ | ✓ | ✓ | ✓ |
-| `memory/` | bus et mémoire | ✓ | ✓ | ✓ | ✓ |
-| `dma/` | DMA | ✓ | ✓ | ✓ | ✓ |
-| `interrupts/` | interruptions | ✓ | ✓ | ✓ | ✓ |
-| `timers/` | timers | ✓ | ✓ | ✓ | |
-| `ppu/` | image : 2D, et 3D du DS et du N64 (`ppu/raster/`) | ✓ | ✓ | ✓ | ✓ |
-| `apu/` | son | ✓ | ✓ | ✓ | ✓ |
-| `cartridge/` | cartouche, avec ses puces de sauvegarde et son horloge | ✓ | ✓ | ✓ | ✓ |
-| `input/` | boutons | ✓ | ✓ | ✓ | ✓ |
-| `machine/` | assemblage de la console, boucle d'image | ✓ | ✓ | ✓ | ✓ |
-| `serial/` | port série, câble link ; manettes du N64 et leurs accessoires | ✓ | ✓ | | ✓ |
-| `infrared/` | infrarouge : port du GBC, cartouches HuC1, HuC3 et cartouches DS à infrarouge | ✓ | | ✓ | |
-| `bios/` | BIOS émulé (HLE) | | ✓ | ✓ | |
-| `cheats/` | codes de triche : Action Replay DS, GameShark du N64 | | | ✓ | ✓ |
-| `support/` | petits outils (bits, ordre des octets) | ✓ | ✓ | | ✓ |
+| Dossier | Composant | GB/GBC | GBA | DS | N64 | 3DS |
+| --- | --- | :-: | :-: | :-: | :-: | :-: |
+| `cpu/` | processeurs | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `memory/` | bus et mémoire | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `dma/` | DMA | ✓ | ✓ | ✓ | ✓ | |
+| `interrupts/` | interruptions | ✓ | ✓ | ✓ | ✓ | |
+| `timers/` | timers | ✓ | ✓ | ✓ | | |
+| `ppu/` | image : 2D, et 3D du DS et du N64 (`ppu/raster/`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `apu/` | son | ✓ | ✓ | ✓ | ✓ | |
+| `cartridge/` | cartouche, avec ses puces de sauvegarde et son horloge | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `input/` | boutons | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `machine/` | assemblage de la console, boucle d'image | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `serial/` | port série, câble link ; manettes du N64 et leurs accessoires | ✓ | ✓ | | ✓ | |
+| `infrared/` | infrarouge : port du GBC, cartouches HuC1, HuC3 et cartouches DS à infrarouge | ✓ | | ✓ | | |
+| `bios/` | BIOS émulé (HLE) | | ✓ | ✓ | | |
+| `cheats/` | codes de triche : Action Replay DS, GameShark du N64 | | | ✓ | ✓ | |
+| `support/` | petits outils (bits, ordre des octets) | ✓ | ✓ | | ✓ | |
 
-Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel), `disk/` (lecteur 64DD) et `voice/` (reconnaissance vocale) du N64.
+Dossiers propres à un cœur : `boot/` (ROM de démarrage) et `speed/` (double vitesse) du GB/GBC ; `diagnostics/` (mesures du cœur) du GBA ; `ipc/`, `math/` (division et racine carrée), `rtc/` (horloge de la console), `spi/` et `wifi/` (contrôleur Wi-Fi) du DS ; `rsp/` (processeur vectoriel), `disk/` (lecteur 64DD) et `voice/` (reconnaissance vocale) du N64 ; `kernel/` (noyau réécrit) et `services/` (services du système) de la 3DS.
 
 ### Cœur GB/GBC : un fichier par composant
 
