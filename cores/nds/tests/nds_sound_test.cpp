@@ -1,7 +1,7 @@
-#include "apu/adpcm.hpp"
 #include "apu/sound.hpp"
 
 #include "check.hpp"
+#include "ravenemu/ima_adpcm.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -142,20 +142,20 @@ void pcm_test() {
 }
 
 void adpcm_test() {
-    check(adpcm::step_table[0] == 7 && adpcm::step_table[3] == 0xa && adpcm::step_table[4] == 0xb && adpcm::step_table[50] == 0x36c &&
-              adpcm::step_table[88] == 0x7fff,
+    check(ravenemu::ima::step_table[0] == 7 && ravenemu::ima::step_table[3] == 0xa && ravenemu::ima::step_table[4] == 0xb && ravenemu::ima::step_table[50] == 0x36c &&
+              ravenemu::ima::step_table[88] == 0x7fff,
           "table des pas : celle de GBATEK, générée par sa formule");
-    adpcm::State state{0x4000, 40};
+    ravenemu::ima::State state{0x4000, 40};
     std::vector<std::int32_t> values;
     for (const unsigned nibble : {7U, 7U, 15U, 8U}) {
-        adpcm::decode(state, nibble);
+        ravenemu::ima::decode(state, nibble);
         values.push_back(state.pcm);
     }
     check(values == std::vector<std::int32_t>{17015, 18372, 15462, 15047} && state.index == 63, "décodage : pas, arrondis et index");
-    adpcm::State top{0x7ff0, 88};
-    adpcm::decode(top, 7);
-    adpcm::State bottom{-0x7ff0, 88};
-    adpcm::decode(bottom, 15);
+    ravenemu::ima::State top{0x7ff0, 88};
+    ravenemu::ima::decode(top, 7);
+    ravenemu::ima::State bottom{-0x7ff0, 88};
+    ravenemu::ima::decode(bottom, 15);
     check(top.pcm == 0x7fff && bottom.pcm == -0x7fff, "bornes +7FFFh et -7FFFh");
 
     Bench bench;

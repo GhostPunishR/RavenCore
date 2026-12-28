@@ -7,7 +7,7 @@
 #include <string>
 
 // Ce que le frontend donne à un cœur Libretro de RavenCore (RavenGBC, RavenGBA,
-// RavenNDS, RavenN64) : ses fonctions de rappel, les messages au journal et à
+// RavenNDS, RavenN64, Raven3DS) : ses fonctions de rappel, les messages au journal et à
 // l'écran, l'envoi du son. Chaque bibliothèque a les siens.
 namespace ravenemu::libretro {
 
@@ -31,6 +31,9 @@ void show_message(const std::string& text);
 // The frontend only says that the game did not load: the reason goes in the
 // log and on screen.
 void report_load_failure(const std::string& reason);
+// Un code de triche refusé dit pourquoi, au journal et à l'écran. `index` : son
+// rang dans le menu, à partir de 0.
+void report_refused_cheat(unsigned index, const char* why) noexcept;
 // What the frontend will use of this frame: it skips the image or the sound
 // of the frames it runs ahead or fast-forwards. Without an answer, both.
 int wanted_av();

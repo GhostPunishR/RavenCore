@@ -4,6 +4,31 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ## Non publié
 
+### Ajouté
+
+- **Cœur Nintendo 3DS, premières étapes** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs y tournent, en texte, en 3D et avec du son ; aucun jeu n'a été essayé, car plusieurs services manquent. Il n'a pas d'API C.
+  - **Raven3DS, cœur Libretro d'essai** (`ravenemu_n3ds_libretro`) : à essayer dans RetroArch, sans BIOS ni fichier système. Il n'est pas dans les archives publiées ; la CI en fait un aperçu à part (`ravenemu-n3ds-preview-*`). Image des deux écrans, son, commandes, stylet, sauvegarde `.srm`, états instantanés, codes de triche, langue, région et mode des processeurs.
+  - **Processeur** : ARMv6K dans le CPU ARM commun, et l'unité flottante VFP11. Comparés à `qemu-arm` sur 425 000 instructions au hasard, sans différence.
+  - **Recompilation pour ARM64** : sur un téléphone ou un ordinateur ARM 64 bits, le programme est traduit en code de l'appareil au lieu d'être interprété. Le déroulement reste le même, à l'instruction près ; une option de Raven3DS revient à l'interpréteur. Ailleurs, le cœur interprète toujours.
+  - **Tracé 3D sur plusieurs fils** : jusqu'à quatre fils de l'appareil se partagent l'image, qui reste la même au bit près. Sur les exemples publics les plus chargés, l'image vient environ trois fois plus vite qu'avec un seul.
+  - **Fichiers** : `.3dsx`, et `.3ds`, `.cci` ou `.cxi` déjà déchiffrés. Un fichier chiffré est refusé avec un message clair.
+  - **Système réécrit** : fils et priorités, synchronisation, mémoire, une quarantaine d'appels système et vingt-sept familles de services. Internet, jeu local, amis, téléchargements et infrarouge répondent comme sur une console hors ligne ; le micro n'entend que du silence, les caméras ne voient que du noir et aucune figurine n'est lue.
+  - **Clavier à l'écran, messages d'erreur et choix de Mii**, dessinés par le cœur : au stylet ou à la manette, en azerty si la console est en français. Le clavier suit les règles de saisie que le jeu fixe.
+  - **Police du système** dessinée pour RavenCore, celle de Nintendo n'étant pas fournie : latin accentué, cyrillique et symboles, sans japonais, chinois ni coréen.
+  - **Écrans** par tampon d'image, boutons, stick et stylet.
+  - **Sauvegardes et carte SD** : fichiers et dossiers en mémoire, que l'hôte garde d'une partie à l'autre.
+  - **États instantanés** : la console entière, avec sa sauvegarde et sa carte SD. Un état abîmé, ou d'un autre programme, est refusé sans toucher à la partie. Repris, il donne la même image et le même son, que les processeurs soient recompilés ou interprétés.
+  - **Codes de triche** Action Replay 3DS (Gateway, GateShark, Rosalina), depuis le menu de RetroArch. Un code refusé dit pourquoi. Leur format vient de la liste publique de CTRPluginFramework et de l'étude de 11 649 codes publics ; aucun n'a encore été essayé en jeu.
+  - **RetroAchievements** : pas encore possible, le site n'ayant pas ouvert la 3DS. Raven3DS donne déjà à RetroArch la mémoire du jeu, à une adresse qui ne change ni au redémarrage ni à la reprise d'un état.
+  - **Image 3D** (PICA200) : listes de commandes, programmes de sommets et de géométrie, textures, lumière par pixel, texture procédurale, combineurs, brouillard, profondeur, mélange et transferts d'image. Les ombres portées et le gaz manquent.
+  - **Images de vidéo** : le convertisseur Y2R, de la luminance et de la chrominance vers l'écran ou une texture.
+  - **Son** : le travail du processeur sonore, réécrit sans son microprogramme. Vingt-quatre voix, PCM 8 et 16 bits et ADPCM, tampons enchaînés ou en boucle, interpolation, filtres, volumes et mélange. Les effets manquent. L'ancien service sonore (CSND) joue aussi ses trente-deux canaux : PCM, IMA-ADPCM, créneaux et bruit.
+  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services`, `n3ds_raven_display`, `n3ds_raven_transfer`, `n3ds_raven_shader`, `n3ds_raven_geometry`, `n3ds_raven_raster`, `n3ds_raven_drawing`, `n3ds_raven_texture`, `n3ds_raven_lighting`, `n3ds_raven_procedural`, `n3ds_raven_storage`, `n3ds_raven_files`, `n3ds_raven_sound`, `n3ds_raven_network`, `n3ds_raven_microphone`, `n3ds_raven_font`, `n3ds_raven_applets`, `n3ds_raven_video`, `n3ds_raven_direct_sound`, `n3ds_raven_offline`, `n3ds_raven_camera`, `n3ds_raven_assembler`, `n3ds_raven_recompiler`, `n3ds_raven_state`, `n3ds_raven_cheats`, `ravenemu_state_archive`, `ravenemu_action_replay`, `libretro_n3ds_screens` et `libretro_smoke_n3ds`.
+
+### Corrigé
+
+- **Nintendo 64, calcul flottant** : deux cas rares, près du plus grand nombre représentable. En arrondi vers zéro ou vers l'intérieur, un résultat à peine trop grand signalait un débordement à tort ; et une somme voisine de cette limite pouvait être fausse d'une unité dans les arrondis dirigés. Test : `n64_raven_float`.
+
 ## 0.19.0 - 2026-12-27
 
 Cette version ajoute **RavenN64**, le cœur Nintendo 64 de RavenCore, écrit d'après la documentation matérielle publique, en aperçu. Elle rend aussi **RavenNDS** environ trois fois moins coûteux et corrige sa 3D, son mélange des calques et son volume sonore. RavenNDS et RavenN64 n'entrent pas encore dans les archives de la release : leurs cœurs Libretro restent les artefacts `ravenemu-nds-preview-*` et `ravenemu-n64-preview-*` de la CI. L'API C ne change pas ; en C++, `gbc::GamePak` s'ajoute. Les formats d'état GB/GBC, GBA et NDS ne changent pas.

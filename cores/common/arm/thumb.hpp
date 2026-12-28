@@ -111,14 +111,14 @@ void Cpu<Arch, BusType>::thumb_load_store(std::uint32_t opcode) {
     constexpr auto code = (Bits >> 10U) & 3U;
     if ((Bits & 0x0200U) == 0) {
         switch (code) {
-        case 0: bus_.write32(address & ~3U, regs.r[rd]); return;
+        case 0: bus_.write32(transfer_address(address, 4), regs.r[rd]); return;
         case 1: bus_.write8(address, regs.r[rd] & 0xffU); return;
         case 2: regs.r[rd] = load_word(address); break;
         default: regs.r[rd] = static_cast<std::uint32_t>(bus_.read8(address)) & 0xffU; break;
         }
     } else {
         switch (code) {
-        case 0: bus_.write16(address & ~1U, regs.r[rd] & 0xffffU); return;
+        case 0: bus_.write16(transfer_address(address, 2), regs.r[rd] & 0xffffU); return;
         case 1: regs.r[rd] = load_signed_byte(address); break;
         case 2: regs.r[rd] = load_halfword(address); break;
         default: regs.r[rd] = load_signed_halfword(address); break;
@@ -147,8 +147,8 @@ void Cpu<Arch, BusType>::thumb_load_store_immediate(std::uint32_t opcode) {
         break;
     }
     if (!load) {
-        if (width == 4) bus_.write32(address & ~3U, regs.r[rd]);
-        else if (width == 2) bus_.write16(address & ~1U, regs.r[rd] & 0xffffU);
+        if (width == 4) bus_.write32(transfer_address(address, 4), regs.r[rd]);
+        else if (width == 2) bus_.write16(transfer_address(address, 2), regs.r[rd] & 0xffffU);
         else bus_.write8(address, regs.r[rd] & 0xffU);
         return;
     }
@@ -167,8 +167,9 @@ void Cpu<Arch, BusType>::thumb_address(std::uint32_t opcode) {
     regs.r[(opcode >> 8U) & 7U] = base + value;
 }
 
-// 0xB000 à 0xBFFF : ADD SP, PUSH, POP, BKPT (ARMv5). POP {PC} reste en Thumb
-// sur l'ARMv4 ; sur l'ARMv5, le bit 0 choisit l'état.
+// 0xB000 à 0xBFFF : ADD SP, PUSH, POP, BKPT (ARMv5), extensions et octets
+// renversés (ARMv6). POP {PC} reste en Thumb sur l'ARMv4 ; sur l'ARMv5, le bit 0
+// choisit l'état.
 template <Architecture Arch, Bus BusType>
 template <std::uint32_t Bits>
 void Cpu<Arch, BusType>::thumb_push_pop(std::uint32_t opcode) {
@@ -181,8 +182,12 @@ void Cpu<Arch, BusType>::thumb_push_pop(std::uint32_t opcode) {
         breakpoint();
         return;
     }
+    if (armv6 && ((Bits & 0x0f00U) == 0x0200U || (Bits & 0x0f00U) == 0x0a00U)) {
+        thumb_media<Bits>(opcode);
+        return;
+    }
     if ((Bits & 0x0600U) != 0x0400U) {
-        undefined_instruction();
+        if (!(armv6 && changes_nothing_in_thumb(opcode))) undefined_instruction();
         return;
     }
     constexpr auto pop = ((Bits >> 11U) & 1U) != 0;

@@ -5,9 +5,11 @@
 // Inclus par cpu.hpp.
 namespace ravenemu::arm {
 
-// Mot non aligné : lu à l'adresse alignée, puis tourné de 8 bits par octet.
+// Mot non aligné : lu à l'adresse alignée, puis tourné de 8 bits par octet ;
+// l'ARMv6 lit vraiment les quatre octets à cette adresse.
 template <Architecture Arch, Bus BusType>
 std::uint32_t Cpu<Arch, BusType>::load_word(std::uint32_t address) {
+    if constexpr (armv6) return static_cast<std::uint32_t>(bus_.read32(address));
     const auto word = static_cast<std::uint32_t>(bus_.read32(address & ~3U));
     return std::rotr(word, static_cast<int>((address & 3U) * 8U));
 }
@@ -16,7 +18,7 @@ std::uint32_t Cpu<Arch, BusType>::load_word(std::uint32_t address) {
 // de 8 bits.
 template <Architecture Arch, Bus BusType>
 std::uint32_t Cpu<Arch, BusType>::load_halfword(std::uint32_t address) {
-    const auto half = static_cast<std::uint32_t>(bus_.read16(address & ~1U)) & 0xffffU;
+    const auto half = static_cast<std::uint32_t>(bus_.read16(transfer_address(address, 2))) & 0xffffU;
     if constexpr (armv5) return half;
     else return std::rotr(half, static_cast<int>((address & 1U) * 8U));
 }
@@ -27,7 +29,7 @@ std::uint32_t Cpu<Arch, BusType>::load_signed_halfword(std::uint32_t address) {
     if constexpr (!armv5) {
         if ((address & 1U) != 0) return load_signed_byte(address);
     }
-    return detail::sign_extend(static_cast<std::uint32_t>(bus_.read16(address & ~1U)) & 0xffffU, 16);
+    return detail::sign_extend(static_cast<std::uint32_t>(bus_.read16(transfer_address(address, 2))) & 0xffffU, 16);
 }
 
 template <Architecture Arch, Bus BusType>
@@ -59,7 +61,7 @@ void Cpu<Arch, BusType>::arm_single_transfer(std::uint32_t opcode, std::uint32_t
     }
     const auto value = rd == 15 ? regs.r[15] + 4 : regs.r[rd];
     if (byte) bus_.write8(address, value & 0xffU);
-    else bus_.write32(address & ~3U, value);
+    else bus_.write32(transfer_address(address, 4), value);
     if (write_back) write_register(rn, target);
 }
 
@@ -91,7 +93,7 @@ void Cpu<Arch, BusType>::arm_halfword_transfer(std::uint32_t opcode) {
         return;
     }
     if (!load) {
-        bus_.write16(address & ~1U, (rd == 15 ? regs.r[15] + 4 : regs.r[rd]) & 0xffffU);
+        bus_.write16(transfer_address(address, 2), (rd == 15 ? regs.r[15] + 4 : regs.r[rd]) & 0xffffU);
         if (write_back) write_register(rn, target);
         return;
     }

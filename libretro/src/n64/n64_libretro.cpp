@@ -390,12 +390,7 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
     try {
         game->cheats.set(index, enabled && code && *code, code ? code : "");
     } catch (const n64::GameSharkError& error) {
-        try {
-            const auto number = std::to_string(index + 1);
-            log_line(RETRO_LOG_WARN, "code de triche " + number + " refusé : " + error.what());
-            show_message(std::string{name} + " : code de triche " + number + " refusé (" + error.what() + ")");
-        } catch (const std::exception&) {
-        }
+        report_refused_cheat(index, error.what());
     } catch (const std::exception& error) {
         log_failure(RETRO_LOG_ERROR, "codes de triche non appliqués", error.what());
     }

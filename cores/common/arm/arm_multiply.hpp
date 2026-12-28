@@ -72,6 +72,18 @@ void Cpu<Arch, BusType>::arm_multiply_long(std::uint32_t opcode) {
     write_register(rd_high, static_cast<std::uint32_t>(result >> 32U));
 }
 
+// ARMv6, UMAAL : produit de 64 bits, plus RdLo, plus RdHi.
+template <Architecture Arch, Bus BusType>
+void Cpu<Arch, BusType>::arm_multiply_double_accumulate(std::uint32_t opcode) {
+    const auto rd_high = (opcode >> 16U) & 15U;
+    const auto rd_low = (opcode >> 12U) & 15U;
+    const auto result = static_cast<std::uint64_t>(regs.r[opcode & 15U]) * regs.r[(opcode >> 8U) & 15U] +
+                        regs.r[rd_low] + regs.r[rd_high];
+    bus_.internal(2);
+    write_register(rd_low, static_cast<std::uint32_t>(result));
+    write_register(rd_high, static_cast<std::uint32_t>(result >> 32U));
+}
+
 // ARMv5TE : SMLAxy, SMLAWy, SMULWy, SMLALxy, SMULxy. NZCV inchangés ; Q
 // marque un débordement des additions de SMLAxy et SMLAWy, sans saturer.
 template <Architecture Arch, Bus BusType>

@@ -18,13 +18,6 @@ constexpr std::array<Language, 6> languages{{
     {"fr", french}, {"en", english}, {"de", german}, {"it", italian}, {"es", spanish}, {"ja", japanese},
 }};
 
-struct Layout { std::string_view value; ScreenLayout layout; };
-constexpr std::array<Layout, 5> layouts{{
-    {"top_bottom", ScreenLayout::top_bottom}, {"left_right", ScreenLayout::left_right},
-    {"bottom_top", ScreenLayout::bottom_top}, {"top_only", ScreenLayout::top_only},
-    {"bottom_only", ScreenLayout::bottom_only},
-}};
-
 // Langue du frontend, ramenée à celles du DS : l'anglais pour une autre ;
 // le français, comme avant cette option, s'il n'en donne pas.
 unsigned frontend_language() {
@@ -48,8 +41,7 @@ void declare() {
          "Où placer les deux écrans dans l'image. Le crayon suit l'écran du bas où qu'il soit ; quand il n'est pas "
          "affiché, l'écran tactile ne répond pas.",
          "video",
-         {{"top_bottom", "Haut, puis bas"}, {"left_right", "Côte à côte"}, {"bottom_top", "Bas, puis haut"},
-          {"top_only", "Écran du haut seul"}, {"bottom_only", "Écran du bas seul"}}},
+         screen_layout_choices()},
         {"ravenemu_nds_language", "Langue de la console",
          "Langue des réglages de la console, que suivent les jeux en plusieurs langues. Appliquée au chargement du "
          "jeu et au redémarrage. Automatique : celle du frontend, l'anglais si le DS ne la connaît pas, le français "
@@ -80,12 +72,7 @@ ravenemu::nds::UserSettings user_settings() {
     return settings;
 }
 
-ScreenLayout screen_layout() {
-    if (const char* value = option("ravenemu_nds_screen_layout"))
-        for (const auto& choice : layouts)
-            if (choice.value == value) return choice.layout;
-    return ScreenLayout::top_bottom;
-}
+ScreenLayout screen_layout() { return chosen_screen_layout("ravenemu_nds_screen_layout"); }
 
 bool render_thread() { return !option_is("ravenemu_nds_render_thread", "disabled"); }
 

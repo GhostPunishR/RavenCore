@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 
 namespace ravenemu::libretro {
 
@@ -19,6 +20,15 @@ void show_message(const std::string& text) {
 void report_load_failure(const std::string& reason) {
     log_line(RETRO_LOG_ERROR, "jeu refusé : " + reason);
     show_message(std::string(core_name()) + " : jeu refusé (" + reason + ")");
+}
+void report_refused_cheat(unsigned index, const char* why) noexcept {
+    try {
+        const auto number = std::to_string(index + 1);
+        log_line(RETRO_LOG_WARN, "code de triche " + number + " refusé : " + why);
+        show_message(std::string(core_name()) + " : code de triche " + number + " refusé (" + why + ")");
+    } catch (const std::exception&) {
+        // Plus de mémoire pour le message : le code reste refusé.
+    }
 }
 int wanted_av() {
     int flags = 0;

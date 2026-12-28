@@ -57,6 +57,7 @@ jobs:
           test -f build/libretro/ravenemu_gba_libretro.so
           test -f build/libretro/ravenemu_nds_libretro.so
           test -f build/libretro/ravenemu_n64_libretro.so
+          test -f build/libretro/ravenemu_n3ds_libretro.so
           # Game Boy: RavenGBC, not a core of its own any more.
           test ! -e build/libretro/ravenemu_gb_libretro.so
           # Only the 25 Libretro entry points may leave a core.
@@ -75,11 +76,12 @@ jobs:
           name: ravenemu-libretro-linux-x86_64
           path: ravenemu-libretro-linux-x86_64.tar.gz
           if-no-files-found: error
-      # RavenNDS and RavenN64 are not published yet: a preview of each, to try them in RetroArch.
-      - name: Package the RavenNDS and RavenN64 previews
+      # RavenNDS, RavenN64 and Raven3DS are not published yet: a preview of each, to try them in RetroArch.
+      - name: Package the RavenNDS, RavenN64 and Raven3DS previews
         run: |
           libretro/package.sh build linux-x86_64 ravenemu-nds-preview-linux-x86_64 nds
           libretro/package.sh build linux-x86_64 ravenemu-n64-preview-linux-x86_64 n64
+          libretro/package.sh build linux-x86_64 ravenemu-n3ds-preview-linux-x86_64 n3ds
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ravenemu-nds-preview-linux-x86_64
@@ -89,6 +91,11 @@ jobs:
         with:
           name: ravenemu-n64-preview-linux-x86_64
           path: ravenemu-n64-preview-linux-x86_64.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ravenemu-n3ds-preview-linux-x86_64
+          path: ravenemu-n3ds-preview-linux-x86_64.tar.gz
           if-no-files-found: error
       # Built from the repository's own sources, never committed.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -141,6 +148,26 @@ jobs:
       - name: Run all synthetic tests
         run: ctest --test-dir build --output-on-failure --parallel 2
 
+  linux-arm64:
+    # Android phones run the ARM64 code that the 3DS core generates, and the
+    # Android jobs only cross-compile it: here it runs natively, on the same
+    # memory protections as Android.
+    name: C++20 engines and tests on Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Build
+        run: cmake --build build --parallel 4
+      - name: Run all synthetic tests
+        run: ctest --test-dir build --output-on-failure --parallel 4
+      # 40 000 other random programs, and the time of an instruction.
+      - name: Compare the 3DS recompiler with the interpreter
+        run: build/cores/n3ds/n3ds_raven_recompiler_tests 100000 40000
+
   windows:
     # Visual Studio is a multi-config generator: build, test and install all
     # name the Release configuration explicitly.
@@ -174,11 +201,12 @@ jobs:
         with:
           name: ravenemu-libretro-windows-x86_64
           path: ravenemu-libretro-windows-x86_64.zip
-      # RavenNDS and RavenN64 are not published yet: a preview of each, to try them in RetroArch.
-      - name: Package the RavenNDS and RavenN64 previews
+      # RavenNDS, RavenN64 and Raven3DS are not published yet: a preview of each, to try them in RetroArch.
+      - name: Package the RavenNDS, RavenN64 and Raven3DS previews
         run: |
           libretro/package.sh build windows-x86_64 ravenemu-nds-preview-windows-x86_64 nds
           libretro/package.sh build windows-x86_64 ravenemu-n64-preview-windows-x86_64 n64
+          libretro/package.sh build windows-x86_64 ravenemu-n3ds-preview-windows-x86_64 n3ds
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ravenemu-nds-preview-windows-x86_64
@@ -188,6 +216,11 @@ jobs:
         with:
           name: ravenemu-n64-preview-windows-x86_64
           path: ravenemu-n64-preview-windows-x86_64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ravenemu-n3ds-preview-windows-x86_64
+          path: ravenemu-n3ds-preview-windows-x86_64.zip
           if-no-files-found: error
 
   macos:
@@ -234,11 +267,12 @@ jobs:
         with:
           name: ravenemu-libretro-macos-universal
           path: ravenemu-libretro-macos-universal.zip
-      # RavenNDS and RavenN64 are not published yet: a preview of each, to try them in RetroArch.
-      - name: Package the RavenNDS and RavenN64 previews
+      # RavenNDS, RavenN64 and Raven3DS are not published yet: a preview of each, to try them in RetroArch.
+      - name: Package the RavenNDS, RavenN64 and Raven3DS previews
         run: |
           libretro/package.sh build macos-universal ravenemu-nds-preview-macos-universal nds
           libretro/package.sh build macos-universal ravenemu-n64-preview-macos-universal n64
+          libretro/package.sh build macos-universal ravenemu-n3ds-preview-macos-universal n3ds
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ravenemu-nds-preview-macos-universal
@@ -248,6 +282,11 @@ jobs:
         with:
           name: ravenemu-n64-preview-macos-universal
           path: ravenemu-n64-preview-macos-universal.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ravenemu-n3ds-preview-macos-universal
+          path: ravenemu-n3ds-preview-macos-universal.zip
           if-no-files-found: error
 
   android:
@@ -278,7 +317,7 @@ jobs:
       - name: Verify Libretro libraries
         run: |
           nm="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          for system in gbc gba nds n64; do
+          for system in gbc gba nds n64 n3ds; do
             core="build/libretro/ravenemu_${system}_libretro.so"
             test -f "$core"
             extra=$("$nm" -D --defined-only "$core" | awk '{print $3}' | grep -v '^retro_' || true)
@@ -292,11 +331,12 @@ jobs:
         with:
           name: ravenemu-libretro-android-${{ matrix.abi }}
           path: ravenemu-libretro-android-${{ matrix.abi }}.zip
-      # RavenNDS and RavenN64 are not published yet: a preview of each, to try them in RetroArch.
-      - name: Package the RavenNDS and RavenN64 previews
+      # RavenNDS, RavenN64 and Raven3DS are not published yet: a preview of each, to try them in RetroArch.
+      - name: Package the RavenNDS, RavenN64 and Raven3DS previews
         run: |
           libretro/package.sh build "android-${{ matrix.abi }}" "ravenemu-nds-preview-android-${{ matrix.abi }}" nds
           libretro/package.sh build "android-${{ matrix.abi }}" "ravenemu-n64-preview-android-${{ matrix.abi }}" n64
+          libretro/package.sh build "android-${{ matrix.abi }}" "ravenemu-n3ds-preview-android-${{ matrix.abi }}" n3ds
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ravenemu-nds-preview-android-${{ matrix.abi }}
@@ -306,4 +346,9 @@ jobs:
         with:
           name: ravenemu-n64-preview-android-${{ matrix.abi }}
           path: ravenemu-n64-preview-android-${{ matrix.abi }}.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ravenemu-n3ds-preview-android-${{ matrix.abi }}
+          path: ravenemu-n3ds-preview-android-${{ matrix.abi }}.zip
           if-no-files-found: error

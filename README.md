@@ -22,6 +22,8 @@ Le cœur Nintendo DS (`cores/nds/`) est en cours d'écriture. Son cœur Libretro
 
 Le cœur Nintendo 64 (`cores/n64/`) est en construction, avec image, son, sauvegardes, accessoires et disques 64DD, mais un seul jeu du commerce y a été essayé, sur ses premières minutes ([plan](docs/n64_plan.md)). Son cœur Libretro, RavenN64, se télécharge aussi en aperçu depuis la CI (artefacts `ravenemu-n64-preview-*`) ; il n'a pas encore d'API C ou C++.
 
+Un cœur Nintendo 3DS (`cores/n3ds/`) commence : de petits programmes amateurs y tournent, en texte, en 3D et avec du son. Il ne lit aucun jeu chiffré. Son cœur Libretro, Raven3DS, sert à l'essayer et n'est pas publié ([plan](docs/3ds_plan.md)).
+
 **Sommaire :** [Compiler](#compiler) · [RetroArch](#utiliser-avec-retroarch) · [Nintendo DS](#nintendo-ds-aperçu) · [Intégrer](#intégrer-dans-un-projet) · [Tests](#tests) · [Limites](#état-et-limites) · [Versions](#versions) · [Contribuer](#contribuer) · [Licence](#licence)
 
 ## Compiler

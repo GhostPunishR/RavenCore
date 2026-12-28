@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/screen_layout.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -7,18 +9,6 @@
 // Les deux écrans du DS dans l'image donnée au frontend, selon la disposition
 // choisie, et le pointeur du frontend ramené à l'écran du bas.
 namespace ravenemu::libretro {
-
-enum class ScreenLayout { top_bottom, left_right, bottom_top, top_only, bottom_only };
-
-struct ScreenImage {
-    const std::uint32_t* pixels;
-    unsigned width;
-    unsigned height;
-};
-struct TouchPoint {
-    unsigned x;
-    unsigned y;
-};
 
 class Screens {
 public:

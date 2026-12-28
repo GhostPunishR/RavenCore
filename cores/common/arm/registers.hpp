@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-// Registres d'un processeur ARM 32 bits (ARMv4T et ARMv5TE) : les seize
+// Registres d'un processeur ARM 32 bits (ARMv4T, ARMv5TE et ARMv6K) : les seize
 // registres visibles, le CPSR et les banques de chaque mode. Écrit d'après
 // GBATEK, « ARM CPU Register Set » et « ARM CPU Flags & Condition Field ».
 namespace ravenemu::arm {
@@ -25,6 +25,7 @@ inline constexpr std::uint32_t zero = 1U << 30U;
 inline constexpr std::uint32_t carry = 1U << 29U;
 inline constexpr std::uint32_t overflow = 1U << 28U;
 inline constexpr std::uint32_t sticky_overflow = 1U << 27U;  // Q, ARMv5TE
+inline constexpr std::uint32_t greater_equal = 15U << 16U;     // GE, ARMv6
 inline constexpr std::uint32_t irq_disable = 1U << 7U;
 inline constexpr std::uint32_t fiq_disable = 1U << 6U;
 inline constexpr std::uint32_t thumb = 1U << 5U;
@@ -49,6 +50,9 @@ public:
     bool irq_disabled{true};
     bool fiq_disabled{true};
     bool thumb{};
+    // GE : un bit par octet, réglé par les calculs parallèles de l'ARMv6 et lu par
+    // SEL. Toujours nul avant l'ARMv6, et absent alors de l'état instantané.
+    std::uint8_t ge{};
     std::uint32_t mode{mode::supervisor};
 
     [[nodiscard]] std::uint32_t cpsr() const noexcept {
@@ -57,6 +61,7 @@ public:
         if (fiq_disabled) value |= psr::fiq_disable;
         if (irq_disabled) value |= psr::irq_disable;
         if (q) value |= psr::sticky_overflow;
+        value |= static_cast<std::uint32_t>(ge) << 16U;
         if (v) value |= psr::overflow;
         if (c) value |= psr::carry;
         if (z) value |= psr::zero;
@@ -73,6 +78,7 @@ public:
         c = (merged & psr::carry) != 0;
         v = (merged & psr::overflow) != 0;
         q = (merged & psr::sticky_overflow) != 0;
+        ge = static_cast<std::uint8_t>((merged & psr::greater_equal) >> 16U);
         irq_disabled = (merged & psr::irq_disable) != 0;
         fiq_disabled = (merged & psr::fiq_disable) != 0;
         thumb = (merged & psr::thumb) != 0;
