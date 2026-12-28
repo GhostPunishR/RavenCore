@@ -43,6 +43,8 @@ inline constexpr std::uint32_t procedural_data = 0x0b0;
 [[nodiscard]] constexpr std::uint32_t combiner(std::uint32_t stage) noexcept { return 0x0c0 + (stage < 4 ? stage : stage + 2U) * 8U; }
 inline constexpr std::uint32_t combiner_buffer = 0x0e0;
 inline constexpr std::uint32_t fog_color = 0x0e1;
+inline constexpr std::uint32_t fog_slope = 0x0e2;
+inline constexpr std::uint32_t fog_offset = 0x0e3;
 inline constexpr std::uint32_t fog_index = 0x0e6;
 inline constexpr std::uint32_t fog_data = 0x0e8;
 inline constexpr std::uint32_t combiner_buffer_color = 0x0fd;
