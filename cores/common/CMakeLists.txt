@@ -27,6 +27,11 @@ if(BUILD_TESTING)
     target_link_libraries(ravenemu_binary_io_tests PRIVATE ravenemu_common)
     add_test(NAME ravenemu_binary_io COMMAND ravenemu_binary_io_tests)
 
+    add_executable(ravenemu_state_archive_tests tests/state_archive_test.cpp)
+    target_include_directories(ravenemu_state_archive_tests PRIVATE tests/support)
+    target_link_libraries(ravenemu_state_archive_tests PRIVATE ravenemu_common)
+    add_test(NAME ravenemu_state_archive COMMAND ravenemu_state_archive_tests)
+
     add_executable(ravenemu_cheat_tests tests/cheats_test.cpp)
     target_include_directories(ravenemu_cheat_tests PRIVATE tests/support)
     target_link_libraries(ravenemu_cheat_tests PRIVATE ravenemu_common)

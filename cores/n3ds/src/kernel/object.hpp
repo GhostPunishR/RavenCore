@@ -25,4 +25,15 @@ public:
     virtual void acquire(Thread& thread) { static_cast<void>(thread); }
 };
 
+// Le programme lui-même et ses limites, que rien ici ne distingue : ce ne sont que
+// des poignées à présenter.
+class Process final : public WaitObject {
+public:
+    [[nodiscard]] bool ready(const Thread& thread) const noexcept override {
+        static_cast<void>(thread);
+        return false;
+    }
+};
+class ResourceLimit final : public Object {};
+
 } // namespace ravenemu::n3ds

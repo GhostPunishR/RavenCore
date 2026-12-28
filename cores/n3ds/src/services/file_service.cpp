@@ -120,21 +120,21 @@ bool FileService::handle_archives(Request& request) {
     return true;
 }
 
-std::optional<Archive> FileService::find_archive(Request& request, std::uint32_t id, const PathArgument& path, Result& error) {
+std::optional<OpenArchive> FileService::find_archive(Request& request, std::uint32_t id, const PathArgument& path, Result& error) {
     error = file_result::not_found;
     const auto archive = static_cast<ArchiveId>(id);
     switch (archive) {
-    case ArchiveId::program: return Archive{archive, nullptr, 0};
-    case ArchiveId::card: return Archive{archive, storage_->shared_card(), 0};
+    case ArchiveId::program: return OpenArchive{archive, nullptr, 0};
+    case ArchiveId::card: return OpenArchive{archive, storage_->shared_card(), 0};
     case ArchiveId::save:
-        if (const auto* save = storage_->save()) return Archive{archive, save->tree, 0};
+        if (const auto* save = storage_->save()) return OpenArchive{archive, save->tree, 0};
         error = file_result::not_formatted;
         return std::nullopt;
     case ArchiveId::extra: {  // support, puis identifiant
         const auto low = path.word(1);
         const auto* area = low ? storage_->extra(std::uint64_t{*path.word(2)} << 32U | *low) : nullptr;
         if (!area) return std::nullopt;
-        return Archive{archive, area->tree, 0};
+        return OpenArchive{archive, area->tree, 0};
     }
     }
     request.kernel().log("fs:USER : archive absente, n° " + std::to_string(id));
@@ -151,7 +151,7 @@ void FileService::open_archive(Request& request) {
     request.set_wide(2, number);
 }
 
-void FileService::open_file(Request& request, const Archive& archive, const PathArgument& path, std::uint32_t flags) {
+void FileService::open_file(Request& request, const OpenArchive& archive, const PathArgument& path, std::uint32_t flags) {
     if (!archive.tree) {  // chemin binaire : 0, le RomFS
         if (romfs_.empty() || path.word(0) != 0U) {
             request.kernel().log("fs:USER : fichier du programme absent");

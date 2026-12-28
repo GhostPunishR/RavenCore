@@ -28,9 +28,9 @@ private:
     [[nodiscard]] bool handle_archives(Request& request);
 
     // Archive demandée ; absente, avec le code de retour dans `error`.
-    [[nodiscard]] std::optional<Archive> find_archive(Request& request, std::uint32_t id, const PathArgument& path, Result& error);
+    [[nodiscard]] std::optional<OpenArchive> find_archive(Request& request, std::uint32_t id, const PathArgument& path, Result& error);
     void open_archive(Request& request);
-    void open_file(Request& request, const Archive& archive, const PathArgument& path, std::uint32_t flags);
+    void open_file(Request& request, const OpenArchive& archive, const PathArgument& path, std::uint32_t flags);
     void open_directly(Request& request);
     void open_folder(Request& request);
     void rename(Request& request, bool folder);

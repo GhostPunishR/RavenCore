@@ -12,17 +12,6 @@ namespace ravenemu::n3ds {
 
 namespace {
 
-// Le programme lui-même et ses limites, que rien ici ne distingue : ce ne sont que
-// des poignées à présenter.
-class Process final : public WaitObject {
-public:
-    [[nodiscard]] bool ready(const Thread& thread) const noexcept override {
-        static_cast<void>(thread);
-        return false;
-    }
-};
-class ResourceLimit final : public Object {};
-
 constexpr std::uint32_t process_id = 0x20;
 constexpr std::uint32_t largest_wait = 64;
 
