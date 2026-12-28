@@ -56,6 +56,28 @@ void every_rounding_mode_is_exact() {
     check(floating::multiply(0x1p-1000, 0x1p-1000, Rounding::up).inexact, "un produit qui disparaît reste inexact");
 }
 
+// Un arrondi vers l'intérieur ne déborde que si le résultat exact atteint la
+// puissance de deux qui suit le plus grand nombre.
+template <class F>
+void edge_of_the_format(F beyond_largest_ulps) {
+    constexpr F largest = std::numeric_limits<F>::max();
+    const F half_ulp = beyond_largest_ulps / F{2};
+    check(std::isinf(floating::add(largest, half_ulp, Rounding::nearest).value), "au milieu : l'infini au plus près");
+    auto result = floating::add(largest, half_ulp, Rounding::toward_zero);
+    check(result.value == largest && result.inexact && !result.overflow, "somme juste au-delà du plus grand nombre");
+    result = floating::add(largest, beyond_largest_ulps, Rounding::toward_zero);
+    check(result.value == largest && result.overflow, "somme égale à la puissance de deux suivante");
+    result = floating::add(-half_ulp - beyond_largest_ulps, largest, Rounding::toward_zero);
+    check(result.value == largest - F{2} * beyond_largest_ulps, "différence près du plus grand nombre");
+    const F below_one = std::nextafter(F{1}, F{0});
+    check(floating::divide(largest, below_one, Rounding::toward_zero).overflow, "quotient égal à la puissance de deux suivante");
+    const F above_one = std::nextafter(F{1}, F{2});
+    const F below_largest = std::nextafter(largest, F{0});
+    result = floating::multiply(below_largest, above_one, Rounding::down);
+    check(result.value == largest && result.inexact && !result.overflow, "produit juste au-delà du plus grand nombre");
+    check(floating::multiply(largest, above_one, Rounding::down).overflow, "produit au-delà de la puissance de deux suivante");
+}
+
 struct FloatBench : Bench {
     // Exécute une opération sur f2 et f4, résultat dans f6. Rend FCSR.
     std::uint32_t operate(unsigned format, unsigned function, std::uint64_t a, std::uint64_t b, std::uint32_t control = 0) {
@@ -161,6 +183,8 @@ void half_registers_share_pairs() {
 int main() {
     try {
         every_rounding_mode_is_exact();
+    edge_of_the_format(0x1p104F);
+    edge_of_the_format(0x1p971);
         operations_report_their_causes();
         subnormal_numbers_are_refused_or_flushed();
         conversions_round_and_have_limits();

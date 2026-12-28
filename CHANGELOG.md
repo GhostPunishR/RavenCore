@@ -4,6 +4,10 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ## Non publié
 
+### Corrigé
+
+- **Nintendo 64, calcul flottant** : deux cas rares, près du plus grand nombre représentable. En arrondi vers zéro ou vers l'intérieur, un résultat à peine trop grand signalait un débordement à tort ; et une somme voisine de cette limite pouvait être fausse d'une unité dans les arrondis dirigés. Test : `n64_raven_float`.
+
 ## 0.19.0 - 2026-12-27
 
 Cette version ajoute **RavenN64**, le cœur Nintendo 64 de RavenCore, écrit d'après la documentation matérielle publique, en aperçu. Elle rend aussi **RavenNDS** environ trois fois moins coûteux et corrige sa 3D, son mélange des calques et son volume sonore. RavenNDS et RavenN64 n'entrent pas encore dans les archives de la release : leurs cœurs Libretro restent les artefacts `ravenemu-nds-preview-*` et `ravenemu-n64-preview-*` de la CI. L'API C ne change pas ; en C++, `gbc::GamePak` s'ajoute. Les formats d'état GB/GBC, GBA et NDS ne changent pas.
