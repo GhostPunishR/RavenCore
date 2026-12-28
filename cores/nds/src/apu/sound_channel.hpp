@@ -1,13 +1,13 @@
 #pragma once
 
-#include "apu/adpcm.hpp"
+#include "ravenemu/ima_adpcm.hpp"
 
 #include <cstdint>
 
 // Un canal du son du DS (GBATEK, « DS Sound Channels 0..15 », « DS Sound
 // Notes ») : SOUNDxCNT (+0), SOUNDxSAD (+4), SOUNDxTMR (+8), SOUNDxPNT (+0Ah),
 // SOUNDxLEN (+0Ch) ; seul SOUNDxCNT se relit.
-// - Formats : PCM8 (valeur × 100h), PCM16, IMA-ADPCM (adpcm.hpp), PSG à
+// - Formats : PCM8 (valeur × 100h), PCM16, IMA-ADPCM (ima_adpcm.hpp), PSG à
 //   rapport cyclique (canaux 8 à 13 : N + 1 huitièmes à +7FFFh, le reste à
 //   -7FFFh ; 7 = toujours bas ; la période commence par le bas) et bruit
 //   (canaux 14 et 15 : X = X >> 1, bas et X ^= 6000h si la retenue sort,
@@ -80,8 +80,8 @@ private:
     bool playing_{};
     bool finished_{};  // dernier échantillon d'un coup unique en cours
     std::int32_t output_{};
-    adpcm::State adpcm_{};
-    adpcm::State loop_state_{};
+    ima::State adpcm_{};
+    ima::State loop_state_{};
     bool loop_saved_{};
     unsigned step_{};  // PSG : position dans la période de 8
     std::uint32_t noise_{0x7fff};

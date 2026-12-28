@@ -136,7 +136,7 @@ std::int32_t SoundChannel::fetch(const SampleSource& source) {
             loop_saved_ = true;
         }
         const auto byte = source(source_ + position_ / 2U, 1);
-        adpcm::decode(adpcm_, (position_ & 1U) != 0 ? byte >> 4U : byte & 15U);
+        ima::decode(adpcm_, (position_ & 1U) != 0 ? byte >> 4U : byte & 15U);
         position_ += 1;
         const auto value = adpcm_.pcm;
         reach_end();

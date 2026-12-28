@@ -3,12 +3,12 @@
 #include <array>
 #include <cstdint>
 
-// IMA-ADPCM du DS (GBATEK, « DS Sound Notes ») : en-tête de 32 bits (valeur
+// IMA-ADPCM du DS et de la 3DS (GBATEK, « DS Sound Notes ») : en-tête de 32 bits (valeur
 // PCM16 initiale en bits 0-15, index en bits 16-22), puis des quartets, le
 // premier dans les bits bas de chaque octet. La table des pas est générée par
 // la formule en entiers de 32 bits que donne GBATEK, qui la reproduit
 // exactement (X = 776D2h, puis X += X / 10 ; entrées 3, 4 et 88 corrigées).
-namespace ravenemu::nds::adpcm {
+namespace ravenemu::ima {
 
 inline constexpr std::array<std::int32_t, 89> step_table = [] {
     std::array<std::int32_t, 89> table{};
@@ -51,4 +51,4 @@ constexpr void decode(State& state, unsigned nibble) noexcept {
     state.index = state.index < 0 ? 0 : (state.index > 88 ? 88 : state.index);
 }
 
-} // namespace ravenemu::nds::adpcm
+} // namespace ravenemu::ima

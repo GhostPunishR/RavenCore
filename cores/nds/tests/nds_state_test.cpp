@@ -7,9 +7,9 @@
 #include "ipc/ipc.hpp"
 #include "machine/machine.hpp"
 #include "rtc/real_time_clock.hpp"
-#include "apu/adpcm.hpp"
 #include "apu/sound.hpp"
 #include "spi/touch_screen.hpp"
+#include "ravenemu/ima_adpcm.hpp"
 #include "ravenemu/state_archive.hpp"
 #include "timers/timers.hpp"
 
@@ -232,7 +232,7 @@ void field_checks_test() {
     LcdTiming lcd{irq9, irq7};
     const auto lcd_bytes = bytes_of(lcd);
     check(refuses_patched(lcd, lcd_bytes, 18, 4, LcdTiming::lines) && refuses_patched(lcd, lcd_bytes, 30, 4, 3), "balayage : ligne et phase connues");
-    adpcm::State adpcm;
+    ravenemu::ima::State adpcm;
     const auto adpcm_bytes = bytes_of(adpcm);
     check(refuses_patched(adpcm, adpcm_bytes, 4, 4, 89) && refuses_patched(adpcm, adpcm_bytes, 4, 4, 0xffff'ffffU), "ADPCM : index de 0 à 88");
     MainMemoryDisplay display;
