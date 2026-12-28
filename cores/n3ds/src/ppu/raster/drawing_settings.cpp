@@ -19,8 +19,9 @@ namespace reg = gpu_register;
 void DrawingSettings::configure(const GpuRegisters& registers, const Log& log) {
     combiner.configure(registers);
     fog.configure(registers);
+    const auto operation = registers[reg::color_operation] & 3U;
     const auto alpha = registers[reg::alpha_test];
-    alpha_tests = (alpha & 1U) != 0;
+    alpha_tests = (alpha & 1U) != 0 && operation != 3;  // une carte d'ombre l'ignore
     alpha_comparison = static_cast<Comparison>(alpha >> 4U & 7U);
     alpha_reference = static_cast<std::uint8_t>(alpha >> 8U);
 
@@ -29,10 +30,10 @@ void DrawingSettings::configure(const GpuRegisters& registers, const Log& log) {
     procedural.configure(registers);
     find_used_components(registers);
 
-    const auto operation = registers[reg::color_operation] & 3U;
-    drawable = operation == 0 && frame.configure(registers);
-    if (log && operation != 0) log(operation == 1 ? "PICA200 : gaz non pris en charge" : "PICA200 : ombres non prises en charge");
-    if (log && operation == 0 && !drawable) log("PICA200 : image à dessiner hors de la mémoire");
+    const bool known = operation == 0 || operation == 3;  // image, ou carte d'ombre
+    drawable = known && frame.configure(registers);
+    if (log && !known) log("PICA200 : gaz non pris en charge");
+    if (log && known && !drawable) log("PICA200 : image à dessiner hors de la mémoire");
     if (drawable) configure_view(registers);
 }
 

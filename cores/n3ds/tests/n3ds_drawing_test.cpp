@@ -88,6 +88,13 @@ struct RandomDraw {
             settings.write(reg::fog_index, 0).burst(reg::fog_data, table, false);
         }
 
+        // Une carte d'ombre, dessinée ou relue, là où d'autres tracés sont passés.
+        if (pick(5) == 0) settings.write(reg::color_operation, 3).write(reg::shadow_penumbra, 0x3c00);
+        else settings.write(reg::color_operation, 0x100);
+        for (std::uint32_t face = 1; face < 6; ++face) settings.write(reg::texture_unit(0) + 4U + face, place() >> 3U & 0x3f'ffffU);
+        settings.write(reg::texture_shadow, one_of({1, 0x80'0000, 0xff'ffff}));
+        if (pick(5) == 0) settings.write(reg::texture_unit(0) + 2U, one_of({0x2000'2206, 0x4000'2200})).write(reg::texture_type(0), 0);
+
         vertex_address = pick(8) == 0 ? place() : Drawing::vertex_address + number * vertex_room;
         vertices.resize(3U * (1U + pick(8)));
         for (auto& vertex : vertices) {

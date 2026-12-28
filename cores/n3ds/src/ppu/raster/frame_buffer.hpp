@@ -4,6 +4,7 @@
 #include "ppu/gpu_registers.hpp"
 #include "ppu/memory_uses.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/shadow_map.hpp"
 #include "ppu/tiling.hpp"
 
 #include <array>
@@ -49,6 +50,8 @@ public:
     void write(const FragmentBatch& batch, const Tests& tests, FragmentMask alive, const ColorBatch& colors) const noexcept;
 
 private:
+    void configure_shadows(const GpuRegisters& registers) noexcept;
+
     enum class DepthFormat : std::uint8_t { bits16, unknown, bits24, bits24_stencil8 };
     enum class ColorFormat : std::uint8_t { rgba8, rgb8, rgb5a1, rgb565, rgba4 };
     enum class Equation : std::uint8_t { add, subtract, reverse_subtract, minimum, maximum };
@@ -80,6 +83,9 @@ private:
     Equation rgb_equation_{}, alpha_equation_{};
     std::array<std::uint8_t, 4> factors_{};  // source et image pour les couleurs, puis pour l'alpha
     ColorBatch blend_color_;
+
+    bool shadows_{};  // l'image est une carte d'ombre
+    ShadowDrawing shadow_;
 
     bool depth_tests_{}, depth_writes_{};
     Comparison depth_comparison_{};

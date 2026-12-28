@@ -67,6 +67,7 @@ inline constexpr std::uint32_t depth_write = 0x115;
 inline constexpr std::uint32_t depth_format = 0x116;
 inline constexpr std::uint32_t color_format = 0x117;
 inline constexpr std::uint32_t large_blocks = 0x11b;
+inline constexpr std::uint32_t shadow_penumbra = 0x130;
 inline constexpr std::uint32_t depth_address = 0x11c;
 inline constexpr std::uint32_t color_address = 0x11d;
 inline constexpr std::uint32_t buffer_size = 0x11e;

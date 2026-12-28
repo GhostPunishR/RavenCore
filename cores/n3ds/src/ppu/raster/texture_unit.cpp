@@ -1,5 +1,6 @@
 #include "ppu/raster/texture_unit.hpp"
 
+#include "ppu/raster/shadow_map.hpp"
 #include "ppu/tiling.hpp"
 
 #include <algorithm>
@@ -53,6 +54,9 @@ void TextureUnit::configure(const GpuRegisters& registers, std::uint32_t number)
     format_ = static_cast<TextureFormat>(registers[reg::texture_type(number)] & 15U);
     const bool shares_coordinates = number == 2 && (config >> 13U & 1U) != 0;
     coordinates_ = number == 0 ? semantic::texture_0 : number == 1 || shares_coordinates ? semantic::texture_1 : semantic::texture_2;
+    const auto shadow = registers[reg::texture_shadow];
+    shadow_divides_ = (shadow & 1U) == 0;
+    shadow_bias_ = static_cast<float>(shadow & 0xff'fffeU) / static_cast<float>(1U << 24U);
     enabled_ = (config >> number & 1U) != 0 && width_ != 0 && height_ != 0 && type_ != Type::off;
 }
 
@@ -71,7 +75,7 @@ void TextureUnit::list_uses(MemoryUses& uses) const {
     const auto smallest = level(0, std::max(first_level_, last_level_));
     // Les niveaux se suivent ; un pavé incomplet compte en entier.
     const auto size = smallest.address + ((smallest.width + 7U) / 8U) * ((smallest.height + 7U) / 8U) * tile_bytes(format_);
-    const std::size_t faces = type_ == Type::cube ? addresses_.size() : 1U;
+    const std::size_t faces = type_ == Type::cube || type_ == Type::shadow_cube ? addresses_.size() : 1U;
     for (std::size_t face = 0; face < faces; ++face) uses.add({addresses_[face], std::uint64_t{addresses_[face]} + size});
 }
 
@@ -103,19 +107,23 @@ Color TextureUnit::texel(TextureCache& cache, const Image& image, std::int32_t s
     return cache.texel(image.address + tile * tile_bytes(format_), format_, (y % 8U) * 8U + x % 8U);
 }
 
-Color TextureUnit::read(TextureCache& cache, std::uint32_t base, std::uint32_t number, float u, float v, bool linear) const {
-    const auto image = level(base, number);
+template <class Texel>
+Color TextureUnit::filtered(const Image& image, float u, float v, bool linear, Texel&& texel) {
     auto s = fixed_position(u, image.width);
     auto t = fixed_position(v, image.height);
-    if (!linear) return texel(cache, image, s >> 8, t >> 8);
+    if (!linear) return texel(s >> 8, t >> 8);
     s -= 128;
     t -= 128;
     const auto part_s = static_cast<std::uint32_t>(s & 255);
     const auto part_t = static_cast<std::uint32_t>(t & 255);
     s >>= 8;
     t >>= 8;
-    return mixed(mixed(texel(cache, image, s, t), texel(cache, image, s + 1, t), part_s),
-                 mixed(texel(cache, image, s, t + 1), texel(cache, image, s + 1, t + 1), part_s), part_t);
+    return mixed(mixed(texel(s, t), texel(s + 1, t), part_s), mixed(texel(s, t + 1), texel(s + 1, t + 1), part_s), part_t);
+}
+
+Color TextureUnit::read(TextureCache& cache, std::uint32_t base, std::uint32_t number, float u, float v, bool linear) const {
+    const auto image = level(base, number);
+    return filtered(image, u, v, linear, [&](std::int32_t s, std::int32_t t) { return texel(cache, image, s, t); });
 }
 
 std::uint32_t TextureUnit::cube_face(float& u, float& v, float w) const noexcept {
@@ -146,6 +154,7 @@ std::uint32_t TextureUnit::cube_face(float& u, float& v, float w) const noexcept
 
 void TextureUnit::sample(TextureCache& cache, const FragmentBatch& batch, const PerFragment<float>& footprint, FragmentMask mask,
                          ColorBatch& output) const {
+    if (reads_shadows()) return sample_shadows(cache, batch, mask, output);
     const auto& us = batch.values[coordinates_];
     const auto& vs = batch.values[coordinates_ + 1U];
     const auto& ws = batch.values[semantic::texture_0_depth];
@@ -175,6 +184,30 @@ void TextureUnit::sample(TextureCache& cache, const FragmentBatch& batch, const 
         const auto part = static_cast<std::uint32_t>((bounded - static_cast<float>(number)) * 256.0F);
         const auto near = read(cache, base, number, u, v, linear);
         output.set(index, part == 0 ? near : mixed(near, read(cache, base, number + 1U, u, v, linear), part));
+    }
+}
+
+// La troisième coordonnée est la profondeur du pixel vue de la lumière ; pour un cube,
+// c'est la plus grande des trois. Chaque voisin est comparé avant le mélange.
+void TextureUnit::sample_shadows(TextureCache& cache, const FragmentBatch& batch, FragmentMask mask, ColorBatch& output) const {
+    for (; mask != 0; mask &= mask - 1U) {
+        const auto index = static_cast<std::size_t>(std::countr_zero(mask));
+        auto u = batch.values[coordinates_][index], v = batch.values[coordinates_ + 1U][index];
+        const auto w = batch.values[semantic::texture_0_depth][index];
+        auto image = Image{addresses_[0], width_, height_};
+        auto depth = w;
+        if (type_ == Type::shadow_cube) {
+            depth = std::max({std::fabs(u), std::fabs(v), std::fabs(w)});
+            image.address = addresses_[cube_face(u, v, w)];
+        } else if (shadow_divides_) {
+            u /= w;
+            v /= w;
+        }
+        const auto place = ShadowTexel::depth_of(depth - shadow_bias_);
+        output.set(index, filtered(image, u, v, magnified_, [&](std::int32_t s, std::int32_t t) {
+            const auto light = ShadowTexel::of(texel(cache, image, s, t)).light_at(place);
+            return Color{light, light, light, light};
+        }));
     }
 }
 
