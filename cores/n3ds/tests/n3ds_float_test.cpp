@@ -57,10 +57,15 @@ struct FloatBench {
     }
     // s0 = s0 <op> (s1, s2), avec un FPSCR neuf. Rend les drapeaux cumulés.
     std::uint32_t operate(std::uint32_t opcode, float a, float b, std::uint32_t control = 0, float destination = 0.0F) {
-        unit.set_control(control);
         single(0, destination);
-        single(1, a);
-        single(2, b);
+        return operate_words(opcode, std::bit_cast<std::uint32_t>(a), std::bit_cast<std::uint32_t>(b), control);
+    }
+    // Les mêmes opérandes par leurs bits. Un NaN signalant s'écrit ainsi : MSVC le
+    // rend silencieux quand il en fait une constante `float`.
+    std::uint32_t operate_words(std::uint32_t opcode, std::uint32_t a, std::uint32_t b, std::uint32_t control = 0) {
+        unit.set_control(control);
+        unit.set_word(1, a);
+        unit.set_word(2, b);
         check(run(opcode), "instruction refusée");
         return unit.control() & 0x9fU;
     }
@@ -133,12 +138,13 @@ void denormal_test() {
 void not_a_number_test() {
     FloatBench f;
     constexpr auto default_nan = n3ds::FloatUnit::default_nan;
-    const auto quiet = std::bit_cast<float>(0xffc1'2345U);
-    const auto signalling = std::bit_cast<float>(0x7f80'0001U);
-    check(f.operate(add, 1.0F, quiet) == 0 && f.unit.word(0) == 0xffc1'2345U, "un NaN silencieux se transmet");
-    check(f.operate(add, quiet, signalling) == invalid && f.unit.word(0) == 0x7fc0'0001U, "le signalant passe avant");
-    check(f.operate(subtract, 1.0F, quiet, default_nan) == 0 && f.unit.word(0) == 0x7fc0'0000U, "NaN par défaut");
-    f.operate(subtract, 1.0F, quiet);
+    constexpr std::uint32_t one = 0x3f80'0000U;
+    constexpr std::uint32_t quiet = 0xffc1'2345U;
+    constexpr std::uint32_t signalling = 0x7f80'0001U;
+    check(f.operate_words(add, one, quiet) == 0 && f.unit.word(0) == 0xffc1'2345U, "un NaN silencieux se transmet");
+    check(f.operate_words(add, quiet, signalling) == invalid && f.unit.word(0) == 0x7fc0'0001U, "le signalant passe avant");
+    check(f.operate_words(subtract, one, quiet, default_nan) == 0 && f.unit.word(0) == 0x7fc0'0000U, "NaN par défaut");
+    f.operate_words(subtract, one, quiet);
     check(f.unit.word(0) == 0xffc1'2345U, "un NaN soustrait garde son signe");
     check(f.operate(subtract, infinity, infinity) == invalid && f.unit.word(0) == 0x7fc0'0000U, "infini moins infini");
     check(f.operate(multiply, 0.0F, infinity) == invalid && f.operate(divide, 0.0F, 0.0F) == invalid, "0 × infini, 0 / 0");
