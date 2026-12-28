@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -702,7 +703,9 @@ void refused_rom_test() {
     const auto crc = crc16(std::span<const std::uint8_t>{rom}.first(0x15e));
     rom[0x15e] = static_cast<std::uint8_t>(crc);
     rom[0x15f] = static_cast<std::uint8_t>(crc >> 8U);
-    expect_failure<CartridgeError>([&] { Machine machine{rom}; }, "zone sécurisée chiffrée acceptée");
+    // Sur le tas : GCC 13 décrit mal, sur ARM64, les cadres de pile de cette taille, et
+    // l'exception ne remonterait pas.
+    expect_failure<CartridgeError>([&] { static_cast<void>(std::make_unique<Machine>(rom)); }, "zone sécurisée chiffrée acceptée");
 }
 
 // DMA de l'ARM9, pilotée par ses registres depuis le bus : copie immédiate,
