@@ -1,5 +1,6 @@
 #pragma once
 
+#include "apu/direct_mixer.hpp"
 #include "apu/sound_processor.hpp"
 #include "cartridge/program.hpp"
 #include "input/controls.hpp"
@@ -64,6 +65,7 @@ private:
     VideoRegisters video_;
     GraphicsProcessor graphics_processor_{memory_};
     SoundProcessor sound_processor_{memory_};
+    DirectMixer direct_mixer_{memory_};
     Kernel kernel_{memory_};
     std::shared_ptr<ServiceManager> services_;
     std::shared_ptr<AppletService> applets_;

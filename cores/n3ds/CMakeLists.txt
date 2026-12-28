@@ -8,6 +8,9 @@ add_library(n3ds_raven_core STATIC
     src/applets/mii_data.cpp
     src/applets/mii_selector.cpp
     src/applets/software_keyboard.cpp
+    src/apu/capture_unit.cpp
+    src/apu/direct_channel.cpp
+    src/apu/direct_mixer.cpp
     src/apu/sample_queue.cpp
     src/apu/sound_processor.cpp
     src/apu/voice.cpp
@@ -56,6 +59,7 @@ add_library(n3ds_raven_core STATIC
     src/services/background_download_service.cpp
     src/services/config_service.cpp
     src/services/connection_service.cpp
+    src/services/direct_sound_service.cpp
     src/services/error_service.cpp
     src/services/file_service.cpp
     src/services/file_session.cpp
@@ -94,7 +98,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

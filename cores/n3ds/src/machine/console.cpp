@@ -5,6 +5,7 @@
 #include "services/applet_service.hpp"
 #include "services/background_download_service.hpp"
 #include "services/connection_service.hpp"
+#include "services/direct_sound_service.hpp"
 #include "services/error_service.hpp"
 #include "services/file_service.hpp"
 #include "services/friends_service.hpp"
@@ -66,6 +67,7 @@ Console::Console(const Program& program, const Settings& settings)
     add({"hid:USER"}, input_);
     add({"fs:USER"}, std::make_shared<FileService>(program, storage));
     add({"dsp::DSP"}, sound_service_);
+    add({"csnd:SND"}, std::make_shared<DirectSoundService>(kernel_, direct_mixer_));
     add({"mic:u"}, microphone_);
     add({"y2r:u"}, std::make_shared<VideoConversionService>(kernel_));
     add({"cfg:u", "cfg:s", "cfg:i"}, std::make_shared<ConfigService>(settings.language, settings.region));
@@ -104,7 +106,8 @@ void Console::run_frame(const Controls& controls) {
 void Console::run_sound_frame() {
     kernel_.run_until(next_sound_frame_);
     next_sound_frame_ += SoundProcessor::cycles_per_frame;
-    const auto frame = sound_processor_.render();
+    auto frame = sound_processor_.render();
+    direct_mixer_.mix_into(frame);
     waiting_sound_.insert(waiting_sound_.end(), frame.begin(), frame.end());
     sound_service_->frame_done();
     microphone_->record();

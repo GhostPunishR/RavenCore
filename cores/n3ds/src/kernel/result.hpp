@@ -35,6 +35,7 @@ enum class Module : std::uint32_t {
     mic = 35,
     ac = 39,
     dsp = 41,
+    csnd = 45,
     friends = 49,
     applet = 51,
     boss = 62,
