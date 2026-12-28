@@ -5,24 +5,40 @@
 
 #include <array>
 #include <cstdio>
+#include <string_view>
 
 namespace ravenemu::n3ds {
 
 namespace {
 
-// Pays où la langue se parle, dans la numérotation de la console.
-std::uint8_t country(Language language, Region region) noexcept {
-    if (region == Region::japan) return 1;
-    if (region == Region::america) return 49;
+struct Country {
+    std::uint8_t code;  // dans la numérotation de la console
+    std::string_view name;
+};
+
+// Pays où la langue se parle.
+Country country(Language language, Region region) noexcept {
+    if (region == Region::japan) return {1, "Japan"};
+    if (region == Region::america) return {49, "United States"};
     switch (language) {
-    case Language::french: return 77;
-    case Language::german: return 78;
-    case Language::italian: return 83;
-    case Language::dutch: return 94;
-    case Language::portuguese: return 98;
-    case Language::spanish: return 105;
-    default: return 110;
+    case Language::french: return {77, "France"};
+    case Language::german: return {78, "Deutschland"};
+    case Language::italian: return {83, "Italia"};
+    case Language::dutch: return {94, "Nederland"};
+    case Language::portuguese: return {98, "Portugal"};
+    case Language::spanish: return {105, "Espa\xf1""a"};  // numéros des caractères, comme en UTF-16
+    default: return {110, "United Kingdom"};
     }
+}
+
+// Le même nom pour chacune des seize langues que prévoit la console.
+std::vector<std::uint8_t> country_names(std::string_view name) {
+    constexpr std::size_t languages = 16, name_size = 0x80;
+    std::vector<std::uint8_t> names(languages * name_size);
+    for (std::size_t language = 0; language < languages; ++language)
+        for (std::size_t index = 0; index < name.size(); ++index)
+            names[language * name_size + index * 2] = static_cast<std::uint8_t>(name[index]);
+    return names;
 }
 
 } // namespace
@@ -32,15 +48,25 @@ std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
     switch (id) {
     case 0x0005'0005: return std::vector<std::uint8_t>(0x20);  // réglage du relief
     case 0x0007'0001: return {1};                              // stéréo
+    case 0x0009'0000:  // identifiant de la console, dont les deux derniers octets sont tirés au hasard
     case 0x0009'0001: return {'R', 'a', 'v', 'e', 'n', 'E', 'm', 'u'};
+    case 0x0009'0002: return {'m', 'u', 0, 0};
     case 0x000a'0000: {                                        // nom de l'utilisateur
         const auto name = owner_name_utf16<0x1c>();
         return {name.begin(), name.end()};
     }
     case 0x000a'0001: return {1, 1};                           // anniversaire
     case 0x000a'0002: return {static_cast<std::uint8_t>(language_)};
-    case 0x000b'0000: return {0, 0, 1, country(language_, region_)};
+    case 0x000b'0000: return {0, 0, 1, country(language_, region_).code};
+    case 0x000b'0001: return country_names(country(language_, region_).name);
+    case 0x000b'0002: return country_names({});                // province, non précisée
+    case 0x000b'0003: return std::vector<std::uint8_t>(4);     // coordonnées
+    case 0x000c'0000: return std::vector<std::uint8_t>(0xc0);  // aucune restriction parentale
+    case 0x000c'0001: return std::vector<std::uint8_t>(0x14);
+    case 0x000c'0002: return std::vector<std::uint8_t>(0x200);
     case 0x000d'0000: return {0xff, 0xff, 0, 0};               // contrat accepté
+    case 0x000e'0000: return {0};                              // aucun envoi automatique
+    case 0x0013'0000: return std::vector<std::uint8_t>(4);     // console du commerce
     default: return {};
     }
 }

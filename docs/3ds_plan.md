@@ -46,7 +46,7 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | --- | --- |
 | `cpu/` | Processeur ARM11 en mode utilisateur (`processor`), sur le CPU ARM commun (`cores/common/arm/`, ARMv6K) ; unité flottante VFP11 (`float_unit`) |
 | `kernel/` | Noyau : ordonnanceur, attente et priorités (`kernel`), fils (`thread`), événements, mutex, sémaphores et minuteries (`synchronization`), poignées (`handle_table`), mémoire du programme (`process_memory`), appels système (`system_calls`), pages d'information lues par les programmes (`system_pages`), horloge (`clock`), codes de retour (`result`) |
-| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « csnd:SND » (`direct_sound_service`), « mic:u » (`microphone_service`), « y2r:u » (`video_conversion_service`) ; et ceux qui répondent qu'il n'y a ni réseau ni ami : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`) |
+| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « csnd:SND » (`direct_sound_service`), « mic:u » (`microphone_service`), « y2r:u » (`video_conversion_service`), « cam:u » (`camera_service`), « nfc:u » (`nfc_service`), « ps:ps » (`security_service`), « gsp::Lcd » (`backlight_service`) ; et ceux qui répondent qu'il n'y a ni réseau, ni ami, ni titre installé : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`), « http:C » (`http_service`), « ssl:C » (`secure_connection_service`), « soc:U » (`socket_service`), « nwm::UDS » (`local_wireless_service`), « am:app » et ses variantes (`title_service`) |
 | `memory/` | Mémoires physiques (`physical_memory`), pages et droits vus par le programme (`address_space`), pages libres (`page_allocator`) |
 | `cartridge/` | Lecture des fichiers : `threedsx`, `ncsd`, `ncch`, `exefs`, `romfs`, code compressé (`code_compression`), accès borné au fichier (`file_view`), programme prêt à charger (`program`) |
 | `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`), images de vidéo mises en couleurs (`yuv_converter`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
@@ -71,10 +71,10 @@ Quelques choix :
 - **Rien n'est cru sur parole.** Une adresse, une taille ou une poignée vient du programme, donc peut-être d'un fichier abîmé : chaque accès vérifie la page et ses droits. Une faute arrête le programme avec son motif, son fil et son instruction ; elle n'atteint pas l'hôte.
 - **Ce que le cœur ne sait pas faire se voit** : service absent, commande inconnue ou réglage inconnu sont notés au journal, et le programme reçoit une erreur.
 - **Le processeur graphique finit aussitôt.** Une liste de commandes est dessinée au moment où elle est envoyée, et son interruption suit. Un jeu ne voit donc pas le temps que son image aurait pris sur la console.
-- **La console est seule, et le dit.** Les services du réseau, des amis, des téléchargements et de l'infrarouge répondent comme sur une console hors ligne : liste vide, pas connecté, rien reçu. Un jeu qui les consulte au démarrage continue ; aucune donnée ne sort de l'appareil.
+- **La console est seule, et le dit.** Les services d'internet, du jeu local à plusieurs, des amis, des téléchargements et de l'infrarouge répondent comme sur une console hors ligne : liste vide, pas connecté, rien reçu. Aucun contenu téléchargé ni mise à jour n'est installé. Un jeu qui les consulte au démarrage continue ; aucune donnée ne sort de l'appareil.
 - **Le clavier, les messages d'erreur et le choix de Mii sont les nôtres.** Sur la console, ce sont des programmes de Nintendo que le jeu lance. Le cœur les remplace par les siens, dessinés sur l'écran du bas dans la langue de la console. Le clavier suit les règles que le jeu fixe : longueur, chiffres permis, texte vide refusé, mot de passe caché, vérification par le jeu.
 - **La police du système est la nôtre.** Celle de la console appartient à Nintendo. Un programme qui la demande en reçoit une autre, au même format, dont les caractères sont décrits par leurs traits dans RavenCore : latin accentué, cyrillique, ponctuation et quelques symboles. Les textes ont donc une autre allure, et une largeur un peu différente.
-- **Le micro n'entend que du silence.** Il s'enregistre à la fréquence demandée, dans la mémoire du programme, sans jamais ouvrir le micro de l'appareil.
+- **Le micro n'entend que du silence et les caméras voient noir.** Le son et les images arrivent à la cadence demandée, dans la mémoire du programme, sans jamais ouvrir le micro ni l'appareil photo du téléphone. Le lecteur de figurines cherche, sans rien trouver.
 - **Le processeur sonore est réécrit, pas exécuté.** Sur la console, un jeu y charge un microprogramme de Nintendo, puis lui parle par une mémoire partagée. Le cœur accepte ce microprogramme sans le lire et fait son travail en C++, une trame de 160 échantillons à la fois (4,9 ms), à 32 728,5 Hz.
 - **Travail borné par liste** : une liste abîmée peut demander des milliards de pixels. Au-delà de ce que la console traiterait largement en une image, le reste n'est pas dessiné.
 - **Flottants exacts sans toucher au mode d'arrondi de l'hôte**, par le même calcul que le cœur Nintendo 64 (`ravenemu/float_arithmetic.hpp`).
@@ -84,9 +84,9 @@ Quelques choix :
 | Étape | Contenu | État |
 | --- | --- | --- |
 | 1. Fondations | Processeur, flottants, mémoire, lecture des fichiers, noyau, premiers services, écrans par tampon d'image, commandes | Fait ; codes de retour à vérifier |
-| 2. Services | Sauvegardes, données supplémentaires et carte SD ; réglages ; réseau, amis et micro, absents mais répondants ; clavier, message d'erreur et choix de Mii | Fait, sauf quelques services (voir les limites) |
+| 2. Services | Sauvegardes, données supplémentaires et carte SD ; réglages ; réseau, amis, micro et caméras, absents mais répondants ; clavier, message d'erreur et choix de Mii | Fait, sauf quelques services (voir les limites) |
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
-| 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; puis effets et ancien service « csnd » | Voix et mélange faits ; le reste à faire |
+| 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; ancien service « csnd » ; puis effets | Fait, sauf les effets |
 | 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil ; puis états instantanés | Cœur d'essai fait ; les états à faire |
 | 6. Vitesse | Recompilation dynamique pour ARM64, rendu par le processeur graphique du téléphone | À faire |
 
@@ -134,12 +134,14 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Limites connues
 
-- **Aucun jeu du commerce n'a été essayé**, et tous les services ne sont pas là (`ldr:ro`, caméras, réseau local, StreetPass) : beaucoup s'arrêteraient au démarrage.
+- **Aucun jeu du commerce n'a été essayé**, et tous les services ne sont pas là (`ldr:ro`, StreetPass) : certains s'arrêteraient au démarrage.
 - **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place. Pour les ombres, les sources ci-dessus nomment les registres sans dire ce que la console range dans la carte d'ombre, ni comment elle la relit.
 - **Son** : les effets (écho, réverbération) et les envois vers eux manquent. Le son « surround » se joue en stéréo, les voies arrière avec celles de devant. L'interpolation la plus fine et la saturation douce de la console ne sont pas documentées : une courbe par quatre points et une borne franche les remplacent. Le nombre de zones de la mémoire partagée vient de libctru et reste à vérifier.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
 - **Petits programmes du système** : ceux que le cœur n'a pas (boutique, appareil photo, navigateur, réglage du Circle Pad Pro…) rendent la main aussitôt, sans rien changer. Le clavier ne propose ni japonais, ni mots suggérés. Le choix de Mii n'offre que celui du propriétaire, « Raven », au visage neutre ; ses numéros d'identité restent à vérifier. Avec l'option qui ne montre que l'écran du haut, ces programmes sont invisibles.
 - **Ancien service sonore** (« csnd:SND ») : libctru et GBATEK ne sont pas d'accord sur le côté gauche et le côté droit d'un volume ; le cœur suit libctru. La commande qui joue un son en une seule demande n'est pas documentée : elle manque.
+- **Services hors ligne** : quand le réseau manque, le code d'erreur de chaque service est construit sur le même modèle, sans avoir été relevé sur une console. L'état d'une partie locale et les événements du lecteur de figurines ne sont pas documentés par libctru : l'état reste nul, et les événements manquent.
+- **Caméras** : une image demandée est noire, sans tenir compte du cadrage ni des effets. La taille de chaque transfert vient de celle de la file du matériel, d'après GBATEK.
 - **Images de vidéo** (« y2r:u ») : la conversion est finie aussitôt demandée. Le tramage est retenu sans être appliqué, et les facteurs des normes BT.601 et BT.709 sont calculés, non relevés sur une console.
 - **Police du système** : ni japonais, ni chinois, ni coréen, ni grec, ni les dessins des boutons de la console ; un point d'interrogation les remplace.
 - **Relief** : l'écran du haut montre l'image de l'œil gauche.
@@ -149,12 +151,12 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 - **Appels système** : ceux des programmes ordinaires. Les ports créés par le programme, le débogage et les processus manquent.
 - **Priorités** : deux fils de même priorité ne se partagent pas le processeur ; l'un tourne jusqu'à ce qu'il attende. La part du second processeur accordée à une application n'est pas limitée.
 - **Limites par application** : celle des fils (32) est appliquée ; celles des autres objets sont annoncées sans l'être, et la table des poignées a 1 024 places.
-- **Console** : la première 3DS seulement, pas la New 3DS. Le bouton HOME, la veille, l'accéléromètre, le gyroscope, les caméras et le réseau manquent ; le micro n'entend rien.
+- **Console** : la première 3DS seulement, pas la New 3DS. Le bouton HOME, la veille, l'accéléromètre, le gyroscope et le réseau manquent ; le micro n'entend rien et les caméras ne voient rien.
 - **`.3dsx`** : le programme démarre comme une application installée. Son archive RomFS est la sienne, sans passer par le lanceur de programmes amateurs. Pour jouer du son, ces programmes exigent sur la carte SD le microprogramme sonore que chacun extrait de sa console (`/3ds/dspfirm.cdc`) ; le cœur n'en a pas besoin et y met un fichier vide de tout code, sauf si la carte a déjà le vrai.
 
 ## Vérifications
 
-**Dans le dépôt**, vingt-deux exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, vingt-quatre exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -168,6 +170,8 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | `n3ds_raven_sound` | Son compressé, tampons, filtres, voix, volumes, dialogue avec le processeur sonore, débit |
 | `n3ds_raven_direct_sound` | Canaux directs : formats, boucles, créneaux, bruit, captures, commandes du programme |
 | `n3ds_raven_network` | Connexion, amis, compte, téléchargements, nouvelles et infrarouge d'une console seule |
+| `n3ds_raven_offline` | Internet, connexions chiffrées et directes, jeu local, figurines, titres installés, éclairage |
+| `n3ds_raven_camera` | Réglages, tailles de transfert, cadence et images reçues |
 | `n3ds_raven_microphone` | Fréquences, formats, tampon en boucle, arrêt |
 | `n3ds_raven_applets` | Clavier au stylet et à la manette, règles de saisie, vérification par le jeu, erreurs, Mii |
 | `n3ds_raven_video` | Images de vidéo : formats, normes, rotations, pavés, sauts entre les lignes |
@@ -189,8 +193,9 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 
 - **Processeur** comparé à `qemu-arm` sur des programmes tirés au hasard : 180 000 instructions entières et 245 000 flottantes, sans différence.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
-- **Services au hasard** : 1,6 million de messages aux petits services, avec des tampons et des poignées quelconques, sous ASan et UBSan. Aucun ne fait tomber l'hôte.
+- **Services au hasard** : plus de 2,4 millions de messages aux petits services, avec des tampons et des poignées quelconques, sous ASan et UBSan. Aucun ne fait tomber l'hôte.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.
+- **Caméras, figurines, internet et jeu local** : les exemples publics `camera`, `nfc`, `http` et `uds` vont au bout. Le premier reçoit ses images sans attendre en vain, les autres disent qu'il n'y a personne.
 - **Fichiers** : l'exemple public `sdmc` affiche son image lue sur la carte SD. Un programme écrit pour l'occasion, sur la couche fichiers de libctru, crée, ajoute, tronque, liste, renomme et efface, puis retrouve sa sauvegarde à la partie suivante. Plus d'un million de messages au hasard à « fs:USER », sous ASan et UBSan, ne font rien tomber.
 - **Son** : l'exemple public `streaming` joue sa note à 392,0 Hz, sans coupure ni écart de niveau ; l'exemple `filters` atténue la sienne de 12,8 dB par le filtre passe-bas, comme le veut le calcul. Près de 500 000 messages au hasard à « dsp::DSP », avec une mémoire partagée quelconque, sous ASan et UBSan, ne font rien tomber.
 - **Petits programmes du système** : les exemples publics `software-keyboard` et `mii_selector` ouvrent le clavier et le choix de Mii, reçoivent le texte tapé au stylet, le refusent quand ils le veulent, et acceptent le Mii et sa somme de contrôle.

@@ -4,20 +4,29 @@
 #include "services/account_service.hpp"
 #include "services/applet_service.hpp"
 #include "services/background_download_service.hpp"
+#include "services/backlight_service.hpp"
+#include "services/camera_service.hpp"
 #include "services/connection_service.hpp"
 #include "services/direct_sound_service.hpp"
 #include "services/error_service.hpp"
 #include "services/file_service.hpp"
 #include "services/friends_service.hpp"
 #include "services/graphics_service.hpp"
+#include "services/http_service.hpp"
 #include "services/infrared_service.hpp"
 #include "services/input_service.hpp"
+#include "services/local_wireless_service.hpp"
 #include "services/microphone_service.hpp"
 #include "services/network_daemon_service.hpp"
 #include "services/news_service.hpp"
+#include "services/nfc_service.hpp"
 #include "services/power_service.hpp"
+#include "services/secure_connection_service.hpp"
+#include "services/security_service.hpp"
 #include "services/service_manager.hpp"
+#include "services/socket_service.hpp"
 #include "services/sound_service.hpp"
+#include "services/title_service.hpp"
 #include "services/video_conversion_service.hpp"
 
 #include <algorithm>
@@ -57,6 +66,7 @@ Console::Console(const Program& program, const Settings& settings)
     input_ = std::make_shared<InputService>(kernel_);
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
     microphone_ = std::make_shared<MicrophoneService>(kernel_);
+    camera_ = std::make_shared<CameraService>(kernel_);
     const auto storage = settings.storage ? settings.storage : std::make_shared<Storage>();
     if (program.homebrew) place_sound_program(storage->card());
     const auto add = [this](std::initializer_list<const char*> names, std::shared_ptr<Service> service) {
@@ -79,6 +89,15 @@ Console::Console(const Program& program, const Settings& settings)
     add({"frd:u"}, std::make_shared<FriendsService>());
     add({"boss:U", "boss:P"}, std::make_shared<BackgroundDownloadService>());
     add({"news:u", "news:s"}, std::make_shared<NewsService>());
+    add({"http:C"}, std::make_shared<HttpService>());
+    add({"ssl:C"}, std::make_shared<SecureConnectionService>());
+    add({"soc:U"}, std::make_shared<SocketService>());
+    add({"nwm::UDS"}, std::make_shared<LocalWirelessService>());
+    add({"nfc:u", "nfc:m"}, std::make_shared<NfcService>());
+    add({"am:app", "am:net", "am:sys", "am:u"}, std::make_shared<TitleService>());
+    add({"ps:ps"}, std::make_shared<SecurityService>());
+    add({"gsp::Lcd"}, std::make_shared<BacklightService>());
+    add({"cam:u"}, camera_);
     kernel_.ports = [services = services_, errors = std::make_shared<ErrorService>()](
                         std::string_view name) -> std::shared_ptr<Service> {
         if (name == "srv:") return services;
@@ -101,6 +120,7 @@ void Console::run_frame(const Controls& controls) {
     waiting_sound_.erase(waiting_sound_.begin(), waiting_sound_.begin() + count);
     next_frame_ += cycles_per_frame;
     graphics_->vertical_blank();
+    camera_->picture_done();
 }
 
 void Console::run_sound_frame() {

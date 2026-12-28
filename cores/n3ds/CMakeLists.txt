@@ -57,6 +57,8 @@ add_library(n3ds_raven_core STATIC
     src/services/account_service.cpp
     src/services/applet_service.cpp
     src/services/background_download_service.cpp
+    src/services/backlight_service.cpp
+    src/services/camera_service.cpp
     src/services/config_service.cpp
     src/services/connection_service.cpp
     src/services/direct_sound_service.cpp
@@ -66,17 +68,24 @@ add_library(n3ds_raven_core STATIC
     src/services/folder_session.cpp
     src/services/friends_service.cpp
     src/services/graphics_service.cpp
+    src/services/http_service.cpp
     src/services/infrared_service.cpp
     src/services/input_service.cpp
+    src/services/local_wireless_service.cpp
     src/services/microphone_service.cpp
     src/services/network_daemon_service.cpp
     src/services/news_service.cpp
+    src/services/nfc_service.cpp
     src/services/path_argument.cpp
     src/services/power_service.cpp
     src/services/request.cpp
     src/services/save_commands.cpp
+    src/services/secure_connection_service.cpp
+    src/services/security_service.cpp
     src/services/service_manager.cpp
+    src/services/socket_service.cpp
     src/services/sound_service.cpp
+    src/services/title_service.cpp
     src/services/video_conversion_service.cpp
     src/storage/file_tree.cpp
     src/storage/storage.cpp
@@ -98,7 +107,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

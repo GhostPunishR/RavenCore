@@ -32,17 +32,23 @@ enum class Module : std::uint32_t {
     hid = 19,
     cam = 20,
     srv = 25,
+    soc = 28,
+    am = 32,
     mic = 35,
     ac = 39,
+    http = 40,
     dsp = 41,
     csnd = 45,
+    ssl = 46,
     friends = 49,
     applet = 51,
     boss = 62,
     config = 64,
     ir = 67,
+    uds = 68,
     news = 74,
     act = 83,
+    nfc = 93,
 };
 
 [[nodiscard]] constexpr Result make(Level level, Summary summary, Module module, std::uint32_t description) noexcept {

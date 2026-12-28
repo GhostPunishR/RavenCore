@@ -172,6 +172,12 @@ void settings_test() {
     client.write(buffer, 0);
     check(client.send(*cfg, 0x1, {1, 0x000a'0002, 1U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == 2, "langue");
     check(client.send(*cfg, 0x1, {4, 0x000b'0000, 4U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) >> 24U == 77, "pays");
+    check(client.send(*cfg, 0x1, {0x800, 0x000b'0001, 0x800U << 4U | 0xcU, buffer}) == 0, "nom du pays");
+    check(client.read(buffer + 0x780) == ('F' | 'r' << 16) && client.read(buffer + 0x78c) == 0, "dans la dernière langue");
+    check(client.send(*cfg, 0x1, {8, 0x0009'0000, 8U << 4U | 0xcU, buffer}) == 0, "identifiant");
+    const auto drawn = client.read(buffer + 4) >> 16U;
+    check(client.send(*cfg, 0x1, {4, 0x0009'0002, 4U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == drawn, "tirage au hasard");
+    check(client.send(*cfg, 0x1, {0xc0, 0x000c'0000, 0xc0U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == 0, "aucune restriction");
     check(result::failed(client.send(*cfg, 0x1, {2, 0x000a'0002, 0, buffer})), "mauvaise taille");
     check(result::failed(client.send(*cfg, 0x1, {1, 0x0123'0000, 0, buffer})), "réglage inconnu");
     check(client.send(*cfg, 0x2) == 0 && client.word(2) == 2, "région");
