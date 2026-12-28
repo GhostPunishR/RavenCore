@@ -247,6 +247,25 @@ void fog_test() {
     check(std::abs(color.red - 191) <= 2 && std::abs(color.green - 64) <= 2 && color.blue == 0, "brouillard au quart");
 }
 
+// Une droite, à une profondeur de 0,25 : pente et départ ont 11 bits après la virgule.
+void linear_fog_test() {
+    const auto red_at = [](std::uint32_t mode, float slope, float offset) {
+        Drawing drawing;
+        CommandList list;
+        const auto fixed = [](float value) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(value * 2048.0F)) & 0xffffU; };
+        list.write(reg::combiner_buffer, mode).write(reg::fog_color, 0x0000'ff00);
+        list.write(reg::fog_slope, fixed(slope)).write(reg::fog_offset, fixed(offset));
+        drawing.fill(red_values, -0.25F, std::move(list));
+        const auto color = drawing.pixel(20, 20);
+        check(color.red + color.green == 255 && color.blue == 0 && color.alpha == 255, "le reste au brouillard, alpha intact");
+        return color.red;
+    };
+    check(std::abs(red_at(1, 2, 0) - 128) <= 1 && std::abs(red_at(1, -1, 1) - 191) <= 1, "la part suit la droite");
+    check(red_at(1, 7.5F, 0) == 255 && red_at(1, -8, 1) == 0, "entre 0 et 1");
+    check(std::abs(red_at(0x1'0001, 1, 0) - 191) <= 1, "profondeur retournée");
+    check(red_at(0, 0, 0) == 255 && red_at(3, 0, 0) == 255, "sans brouillard, la droite ne sert pas");
+}
+
 void image_format_test() {
     // Format sur 16 bits et image à l'endroit : la première ligne en mémoire est en bas.
     Drawing drawing;
@@ -281,5 +300,6 @@ int main() {
     combiner_test();
     combiner_chain_test();
     fog_test();
+    linear_fog_test();
     image_format_test();
 }

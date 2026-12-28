@@ -24,8 +24,8 @@
 /**
  * Raven3DS par sa seule interface Libretro, comme un frontend le voit, sur un
  * programme écrit pour ce test (n3ds_program.hpp) : image, son, commandes, stylet,
- * réglages, sauvegarde, états instantanés, codes de triche, mémoire du jeu, arrêt et
- * redémarrage.
+ * réglages, sauvegarde, états instantanés, codes de triche, mémoire du jeu, arrêt,
+ * redémarrage et relance.
  */
 namespace {
 
@@ -42,6 +42,7 @@ std::size_t audio_frames = 0;
 std::size_t loud_frames = 0;
 std::array<bool, 16> held{};
 int stick_x = 0, stick_y = 0;
+int right_x = 0, right_y = 0;  // stick droit
 struct Pointer { bool pressed; int x, y; };
 Pointer pointer{};
 std::vector<std::string> declared_options;
@@ -100,10 +101,12 @@ std::size_t audio(const std::int16_t* samples, std::size_t frames) {
 }
 void input_poll() {}
 std::int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
-    if (port != 0 || index != 0) return 0;
+    if (port != 0 || (index != 0 && device != RETRO_DEVICE_ANALOG)) return 0;
     switch (device) {
     case RETRO_DEVICE_JOYPAD: return id < held.size() && held[id] ? 1 : 0;
-    case RETRO_DEVICE_ANALOG: return static_cast<std::int16_t>(id == RETRO_DEVICE_ID_ANALOG_X ? stick_x : stick_y);
+    case RETRO_DEVICE_ANALOG:
+        if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT) return static_cast<std::int16_t>(id == RETRO_DEVICE_ID_ANALOG_X ? right_x : right_y);
+        return static_cast<std::int16_t>(id == RETRO_DEVICE_ID_ANALOG_X ? stick_x : stick_y);
     case RETRO_DEVICE_POINTER:
         if (id == RETRO_DEVICE_ID_POINTER_PRESSED) return pointer.pressed ? 1 : 0;
         return static_cast<std::int16_t>(id == RETRO_DEVICE_ID_POINTER_X ? pointer.x : pointer.y);
@@ -114,7 +117,7 @@ std::int16_t input_state(unsigned port, unsigned device, unsigned index, unsigne
 int pointer_at(unsigned pixel, unsigned size) { return static_cast<int>(((2 * pixel + 1) * 0x10000U) / (2 * size)) - 0x8000; }
 
 // Ce que le programme montre, l'écran du bas étant sous l'autre.
-enum Shown : unsigned { count, settings, buttons, circle_x, circle_y, touch_x, touch_y, touched };
+enum Shown : unsigned { count, settings, buttons, circle_x, circle_y, touch_x, touch_y, touched, second_stick, accessory_buttons };
 unsigned shown(Shown point) { return frame.at(479 * 400 + 40 + point); }
 void run(unsigned frames) {
     for (unsigned index = 0; index < frames; ++index) retro_run();
@@ -146,7 +149,8 @@ void metadata_test() {
     check(av.geometry.base_width == 400 && av.geometry.base_height == 480 && av.geometry.max_width == 720 && av.geometry.max_height == 480,
           "les deux écrans l'un sous l'autre");
     check(std::abs(av.timing.fps - 59.83) < 0.01 && std::abs(av.timing.sample_rate - 32'728.5) < 0.1, "débits");
-    for (const auto* key : {"ravenemu_n3ds_screen_layout", "ravenemu_n3ds_language", "ravenemu_n3ds_region", "ravenemu_n3ds_processor"})
+    for (const auto* key : {"ravenemu_n3ds_screen_layout", "ravenemu_n3ds_language", "ravenemu_n3ds_region", "ravenemu_n3ds_processor",
+                            "ravenemu_n3ds_circle_pad_pro"})
         check(std::find(declared_options.begin(), declared_options.end(), key) != declared_options.end(), "options déclarées");
     check(retro_serialize_size() == 0 && !retro_serialize(nullptr, 0) && !retro_unserialize(nullptr, 0), "sans jeu, pas d'état");
     check(!save_ram() && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == 0, "sans jeu, pas de sauvegarde");
@@ -165,7 +169,7 @@ void refused_test() {
 
 void picture_and_sound_test() {
     check(load(test_file()), "programme chargé");
-    check(descriptors.size() == 17, "douze boutons, le stick et le stylet décrits");
+    check(descriptors.size() == 21, "quatorze boutons, les deux sticks et le stylet décrits");
     audio_frames = loud_frames = 0;
     run(4);
     check(frame_width == 400 && frame_height == 480 && frame.at(239 * 400) == 0x12'3456, "écran du haut");
@@ -202,6 +206,33 @@ void controls_test() {
     check(push(0x7fff, 0) == std::pair<std::int16_t, std::int16_t>{156, 0}, "stick à droite");
     check(push(0, 0x7fff) == std::pair<std::int16_t, std::int16_t>{0, -156}, "stick vers le bas");
     check(push(-0x7fff, -0x7fff) == std::pair<std::int16_t, std::int16_t>{-110, 110}, "coin d'un carré : ramené sur le cercle");
+}
+
+void accessory_test() {
+    const auto position = [] { return std::pair{static_cast<int>(shown(second_stick) & 0xfffU) - 0x800, static_cast<int>(shown(second_stick) >> 12U) - 0x800}; };
+    check(load(test_file()), "programme chargé");
+    run(4);
+    check(position() == std::pair{0, 0} && shown(accessory_buttons) == 0xff, "Circle Pad Pro branché, au repos");
+    right_x = 0x7fff;
+    held[RETRO_DEVICE_ID_JOYPAD_L2] = true;
+    run(2);
+    check(position() == std::pair{156 * 8, 0} && shown(accessory_buttons) == 0xdf, "stick droit à droite, ZL");
+    check(shown(circle_x) == 0 && shown(buttons) == 0, "que la console elle-même n'a pas");
+    right_x = 0;
+    right_y = 0x7fff;
+    held = {};
+    held[RETRO_DEVICE_ID_JOYPAD_R2] = true;
+    run(2);
+    check(position() == std::pair{0, -156 * 8} && shown(accessory_buttons) == 0xbf, "stick droit vers le bas, ZR");
+    right_y = 0;
+    held = {};
+
+    option_values["ravenemu_n3ds_circle_pad_pro"] = "absent";
+    retro_reset();
+    run(4);
+    check(shown(second_stick) == 0 && shown(accessory_buttons) == 0, "accessoire absent : rien ne répond");
+    option_values.clear();
+    retro_unload_game();
 }
 
 void touch_and_layout_test() {
@@ -433,6 +464,12 @@ void stop_test() {
     retro_reset();
     run(3);
     check(shown(buttons) == 0 && shown(count) == 2, "redémarré");
+    last_message.clear();
+    held[RETRO_DEVICE_ID_JOYPAD_X] = held[RETRO_DEVICE_ID_JOYPAD_Y] = true;
+    run(1);  // plus longtemps, il se relancerait encore
+    held = {};
+    run(3);
+    check(shown(buttons) == 0 && shown(count) == 3 && last_message.empty(), "le programme s'est relancé, avec sa sauvegarde");
     held[RETRO_DEVICE_ID_JOYPAD_L] = held[RETRO_DEVICE_ID_JOYPAD_R] = true;
     run(3);
     held = {};
@@ -457,6 +494,7 @@ int main() {
         controls_test();
         touch_and_layout_test();
         save_test();
+        accessory_test();
         state_test();
         cheats_test();
         memory_test();

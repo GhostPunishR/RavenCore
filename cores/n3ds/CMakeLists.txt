@@ -36,6 +36,8 @@ add_library(n3ds_raven_core STATIC
     src/cpu/recompiler/recompiler.cpp
     src/font/stroke_font.cpp
     src/font/system_font.cpp
+    src/infrared/circle_pad_pro.cpp
+    src/infrared/received_packets.cpp
     src/kernel/kernel.cpp
     src/kernel/process_memory.cpp
     src/kernel/system_calls.cpp
@@ -45,6 +47,9 @@ add_library(n3ds_raven_core STATIC
     src/machine/console_state.cpp
     src/memory/address_space.cpp
     src/memory/page_allocator.cpp
+    src/modules/module_image.cpp
+    src/modules/module_loader.cpp
+    src/modules/relocation.cpp
     src/ppu/display.cpp
     src/ppu/geometry/clipper.cpp
     src/ppu/geometry/geometry_pipeline.cpp
@@ -65,10 +70,12 @@ add_library(n3ds_raven_core STATIC
     src/ppu/raster/painter.cpp
     src/ppu/raster/procedural_texture.cpp
     src/ppu/raster/rasterizer.cpp
+    src/ppu/raster/shadow_map.cpp
     src/ppu/raster/texture_cache.cpp
     src/ppu/raster/texture_decoder.cpp
     src/ppu/raster/texture_unit.cpp
     src/ppu/raster/triangle.cpp
+    src/services/accessory_service.cpp
     src/services/account_service.cpp
     src/services/applet_service.cpp
     src/services/background_download_service.cpp
@@ -86,8 +93,10 @@ add_library(n3ds_raven_core STATIC
     src/services/http_service.cpp
     src/services/infrared_service.cpp
     src/services/input_service.cpp
+    src/services/jump_commands.cpp
     src/services/local_wireless_service.cpp
     src/services/microphone_service.cpp
+    src/services/module_service.cpp
     src/services/network_daemon_service.cpp
     src/services/news_service.cpp
     src/services/nfc_service.cpp
@@ -100,10 +109,12 @@ add_library(n3ds_raven_core STATIC
     src/services/service_manager.cpp
     src/services/socket_service.cpp
     src/services/sound_service.cpp
+    src/services/street_pass_service.cpp
     src/services/title_service.cpp
     src/services/video_conversion_service.cpp
     src/storage/file_tree.cpp
     src/storage/storage.cpp
+    src/storage/street_pass_boxes.cpp
 )
 target_include_directories(n3ds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(n3ds_raven_core PUBLIC ravenemu_common ravenemu_arm)
@@ -122,7 +133,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats modules shadows street_pass jump circle_pad)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

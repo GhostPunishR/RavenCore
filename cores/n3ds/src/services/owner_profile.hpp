@@ -9,6 +9,8 @@
 namespace ravenemu::n3ds {
 
 inline constexpr std::string_view owner_name = "Raven";
+// Dernière version du contrat d'utilisation : aucune mise à jour ne le redemande.
+inline constexpr std::array<std::uint8_t, 2> accepted_agreement{0xff, 0xff};
 
 // Son nom en UTF-16, complété par des zéros.
 template <std::size_t Bytes>

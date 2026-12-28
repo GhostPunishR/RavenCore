@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace ravenemu::detail {
 namespace {
@@ -88,6 +89,22 @@ std::array<std::uint8_t, 32> sha256(std::span<const std::uint8_t> data) {
         result[i * 4 + 3] = static_cast<std::uint8_t>(hash[i]);
     }
     return result;
+}
+
+std::array<std::uint8_t, 32> hmac_sha256(std::span<const std::uint8_t> key, std::span<const std::uint8_t> data) {
+    std::array<std::uint8_t, 64> block{};
+    if (key.size() > block.size()) {
+        std::ranges::copy(sha256(key), block.begin());
+    } else {
+        std::ranges::copy(key, block.begin());
+    }
+    const auto keyed = [&block](std::uint8_t mask, std::span<const std::uint8_t> bytes) {
+        std::vector<std::uint8_t> text(block.size() + bytes.size());
+        std::ranges::transform(block, text.begin(), [mask](std::uint8_t byte) { return static_cast<std::uint8_t>(byte ^ mask); });
+        std::ranges::copy(bytes, text.begin() + static_cast<std::ptrdiff_t>(block.size()));
+        return sha256(text);
+    };
+    return keyed(0x5cU, keyed(0x36U, data));
 }
 
 } // namespace ravenemu::detail

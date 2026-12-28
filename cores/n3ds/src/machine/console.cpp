@@ -1,6 +1,7 @@
 #include "machine/console.hpp"
 
 #include "kernel/system_pages.hpp"
+#include "services/accessory_service.hpp"
 #include "services/account_service.hpp"
 #include "services/applet_service.hpp"
 #include "services/background_download_service.hpp"
@@ -17,6 +18,7 @@
 #include "services/input_service.hpp"
 #include "services/local_wireless_service.hpp"
 #include "services/microphone_service.hpp"
+#include "services/module_service.hpp"
 #include "services/network_daemon_service.hpp"
 #include "services/news_service.hpp"
 #include "services/nfc_service.hpp"
@@ -26,6 +28,7 @@
 #include "services/service_manager.hpp"
 #include "services/socket_service.hpp"
 #include "services/sound_service.hpp"
+#include "services/street_pass_service.hpp"
 #include "services/title_service.hpp"
 #include "services/video_conversion_service.hpp"
 
@@ -63,12 +66,13 @@ Console::Console(const Program& program, const Settings& settings)
     map_system_pages(kernel_.memory, settings.local_time);
 
     services_ = std::make_shared<ServiceManager>();
-    applets_ = std::make_shared<AppletService>(kernel_, settings.language);
+    applets_ = std::make_shared<AppletService>(kernel_, settings.language, program, settings.arrival);
     graphics_ = std::make_shared<GraphicsService>(kernel_, video_, graphics_processor_);
     input_ = std::make_shared<InputService>(kernel_);
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
     microphone_ = std::make_shared<MicrophoneService>(kernel_);
     camera_ = std::make_shared<CameraService>(kernel_);
+    accessories_ = std::make_shared<AccessoryService>(kernel_, settings.circle_pad_pro);
     if (program.homebrew) place_sound_program(storage_->card());
     const auto add = [this](std::initializer_list<const char*> names, std::shared_ptr<Service> service) {
         for (const auto* name : names) services_->add(name, service);
@@ -85,6 +89,7 @@ Console::Console(const Program& program, const Settings& settings)
     add({"cfg:u", "cfg:s", "cfg:i"}, std::make_shared<ConfigService>(settings.language, settings.region));
     add({"ptm:u", "ptm:sysm"}, std::make_shared<PowerService>());
     add({"ir:u"}, std::make_shared<InfraredService>());
+    add({"ir:USER"}, accessories_);
     add({"ndm:u"}, std::make_shared<NetworkDaemonService>());
     add({"ac:u", "ac:i"}, std::make_shared<ConnectionService>());
     add({"act:u"}, std::make_shared<AccountService>());
@@ -100,6 +105,8 @@ Console::Console(const Program& program, const Settings& settings)
     add({"ps:ps"}, std::make_shared<SecurityService>());
     add({"gsp::Lcd"}, std::make_shared<BacklightService>());
     add({"cam:u"}, camera_);
+    add({"ldr:ro"}, std::make_shared<ModuleService>(kernel_, program));
+    add({"cecd:u"}, std::make_shared<StreetPassService>(kernel_, storage_));
     const auto errors = std::make_shared<ErrorService>();
     all_services_.insert(all_services_.end(), {services_, errors});
     kernel_.ports = [services = services_, errors](std::string_view name) -> std::shared_ptr<Service> {
@@ -116,12 +123,16 @@ void Console::take_memory_of(Console& previous) noexcept {
     kernel_.memory.follow_physical();
 }
 
+std::optional<ApplicationJump> Console::relaunch() const { return applets_->departure(); }
+
 void Console::set_local_time(std::int64_t local_time) { set_time(kernel_.memory, local_time, kernel_.now()); }
 
 void Console::run_frame(const Controls& controls) {
     sound_.clear();
     if (kernel_.finished()) return;
-    input_->update(applets_->update(controls));
+    const auto left = applets_->update(controls);
+    input_->update(left);
+    accessories_->update(left);
     while (next_sound_frame_ <= next_frame_) run_sound_frame();
     kernel_.run_until(next_frame_);
     const auto count = static_cast<std::ptrdiff_t>(next_frame_ / SoundProcessor::cycles_per_sample -
@@ -141,6 +152,7 @@ void Console::run_sound_frame() {
     waiting_sound_.insert(waiting_sound_.end(), frame.begin(), frame.end());
     sound_service_->frame_done();
     microphone_->record();
+    accessories_->receive();
 }
 
 const std::vector<std::uint32_t>& Console::picture(Screen screen) {

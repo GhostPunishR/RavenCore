@@ -17,6 +17,7 @@ constexpr const char* layout_key = "ravenemu_n3ds_screen_layout";
 constexpr const char* language_key = "ravenemu_n3ds_language";
 constexpr const char* region_key = "ravenemu_n3ds_region";
 constexpr const char* processor_key = "ravenemu_n3ds_processor";
+constexpr const char* circle_pad_key = "ravenemu_n3ds_circle_pad_pro";
 
 struct LanguageChoice {
     const char* value;
@@ -74,7 +75,7 @@ std::vector<OptionChoice> with_automatic(const Choices& choices) {
 } // namespace
 
 void declare() {
-    static const std::array<OptionSpec, 4> specs{{
+    static const std::array<OptionSpec, 5> specs{{
         {layout_key, "Disposition des écrans",
          "Où placer les deux écrans dans l'image. Le stylet suit l'écran du bas où qu'il soit ; quand il n'est pas "
          "affiché, l'écran tactile ne répond pas.",
@@ -91,6 +92,11 @@ void declare() {
          "interprètent toujours. Le jeu se déroule de la même façon dans les deux cas : interprétés sert à chercher "
          "l'origine d'un défaut. Appliqué au chargement du jeu et au redémarrage.",
          "system", {{"recompiled", "Recompilés"}, {"interpreted", "Interprétés"}}},
+        {circle_pad_key, "Circle Pad Pro",
+         "L'accessoire qui ajoute un second stick (le stick droit de la manette), ZL et ZR (L2 et R2). Seuls les jeux "
+         "prévus pour lui s'en servent, souvent après un réglage dans leurs menus. Appliqué au chargement du jeu et au "
+         "redémarrage.",
+         "system", {{"connected", "Branché"}, {"absent", "Absent"}}},
     }};
     static const std::array<retro_core_option_v2_category, 3> categories{{
         {"video", "Image", "Disposition des deux écrans."},
@@ -125,6 +131,11 @@ Region region(const ravenemu::n3ds::Program& program) {
 bool recompile() {
     const char* value = option(processor_key);
     return value == nullptr || std::string_view{value} != "interpreted";
+}
+
+bool circle_pad_pro() {
+    const char* value = option(circle_pad_key);
+    return value == nullptr || std::string_view{value} != "absent";
 }
 
 bool updated() {

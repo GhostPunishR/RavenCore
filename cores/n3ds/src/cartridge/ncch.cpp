@@ -132,6 +132,7 @@ Program read_ncch(const FileView& file) {
         throw FileError("Programme 3DS abîmé : ses parties se recouvrent.");
 
     program.stack_size = container.extended32(0x21c);
+    program.save_size = container.extended32(0x3c0);
     program.application_memory = application_memory(container.extended8(0x40e) >> 4U);
     program.old_linear_memory = uses_old_linear_memory(container);
     program.priority = std::min<std::uint8_t>(container.extended8(0x40f), 63);

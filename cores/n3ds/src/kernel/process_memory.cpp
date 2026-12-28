@@ -157,8 +157,9 @@ Result ProcessMemory::mirror(std::uint32_t address, std::uint32_t source, std::u
         return result::invalid_address;
     if (!all(address, size, PageState::free) || !all(source, size, PageState::exclusive)) return result::invalid_address_state;
     for (std::uint32_t offset = 0; offset < size; offset += page_size) {
-        page(source + offset).state = PageState::aliased;
-        set(address + offset, {page(source + offset).physical, PageState::alias, access});
+        const auto physical = page(source + offset).physical;
+        set(source + offset, {physical, PageState::aliased, Access::none});
+        set(address + offset, {physical, PageState::alias, access});
     }
     return result::success;
 }
@@ -170,7 +171,7 @@ Result ProcessMemory::unmirror(std::uint32_t address, std::uint32_t source, std:
     for (std::uint32_t offset = 0; offset < size; offset += page_size)
         if (page(address + offset).physical != page(source + offset).physical) return result::invalid_address_state;
     for (std::uint32_t offset = 0; offset < size; offset += page_size) {
-        page(source + offset).state = PageState::exclusive;
+        set(source + offset, {page(source + offset).physical, PageState::exclusive, Access::read_write});
         set(address + offset, {});
     }
     return result::success;

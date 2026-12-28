@@ -29,6 +29,7 @@ struct Program {
     Segment data;                     // lecture et écriture, BSS comprise
     std::uint32_t stack_size{};
     std::uint32_t application_memory{};  // mémoire réservée aux applications
+    std::uint32_t save_size{};        // de sa sauvegarde, 0 si elle n'est pas annoncée
     bool old_linear_memory{};         // écrit pour un système d'avant 8.0, dont la mémoire linéaire est ailleurs
     std::uint8_t priority{};          // du fil principal, 0 (urgent) à 63
     bool homebrew{};                  // .3dsx : lit ses fichiers dans son propre .3dsx

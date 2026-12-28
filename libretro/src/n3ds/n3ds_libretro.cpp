@@ -74,13 +74,16 @@ std::int64_t host_time() {
     return std::chrono::seconds{day.time_since_epoch()}.count() + local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
 }
 
-std::unique_ptr<n3ds::Console> new_console(const Game& target, std::shared_ptr<n3ds::Storage> storage) {
+std::unique_ptr<n3ds::Console> new_console(const Game& target, std::shared_ptr<n3ds::Storage> storage,
+                                          std::optional<n3ds::ApplicationJump> arrival = {}) {
     n3ds::Settings settings;
     settings.language = n3ds_options::language();
     settings.region = n3ds_options::region(target.program);
     settings.local_time = host_time();
     settings.storage = std::move(storage);
     settings.recompile = n3ds_options::recompile();
+    settings.circle_pad_pro = n3ds_options::circle_pad_pro();
+    settings.arrival = std::move(arrival);
     settings.log = [](std::string_view text) { log_line(RETRO_LOG_INFO, std::string{text}); };
     return std::make_unique<n3ds::Console>(target.program, settings);
 }
@@ -166,7 +169,9 @@ void run_console() {
         const auto controls = n3ds_input::read(game->screens);
         game->cheats.run(*game->console, controls);
         game->console->run_frame(controls);
-        if (game->console->finished()) stop("le programme est terminé");
+        if (!game->console->finished()) return;
+        if (auto jump = game->console->relaunch()) return replace_console(new_console(*game, game->storage, std::move(jump)));
+        stop("le programme est terminé");
     } catch (const std::exception& error) {
         stop(std::string{"le programme s'est arrêté : "} + error.what());
     }

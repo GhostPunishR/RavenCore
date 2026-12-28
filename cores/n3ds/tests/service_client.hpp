@@ -34,7 +34,7 @@ inline Program idle_program() {
 // Une console et un fil du programme, au nom duquel le test parle aux services.
 class Client {
 public:
-    explicit Client(Settings settings = {}) : console_(idle_program(), with_log(std::move(settings))) {
+    explicit Client(Settings settings = {}, const Program& program = idle_program()) : console_(program, with_log(std::move(settings))) {
         auto& kernel = console_.kernel();
         thread_ = kernel.create_thread(call::entry, call::list(1), heap_end, 0x3f, 0);
         check(kernel.memory.allocate(buffer, 0x1'0000, Access::read_write) == result::success, "mémoire du test");
@@ -65,8 +65,8 @@ public:
         return object<Session>(3)->service;
     }
     // Tampon où le fil attend une réponse.
-    void expect_reply(std::uint32_t address, std::uint32_t size) {
-        const auto place = thread_->local_storage + Request::message_offset + 0x100;
+    void expect_reply(std::uint32_t address, std::uint32_t size, std::uint32_t index = 0) {
+        const auto place = thread_->local_storage + Request::message_offset + 0x100 + index * 8U;
         kernel().memory.space().write(place, size << 14U | 2U);
         kernel().memory.space().write(place + 4U, address);
     }

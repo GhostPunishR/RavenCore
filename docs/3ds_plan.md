@@ -17,6 +17,8 @@ Le code est écrit pour RavenCore, comme les autres cœurs ([CONTRIBUTING.md](..
 | Architecture ARMv6K et VFPv2, telles que publiées | Instructions, accès exclusifs, arrondis |
 | [libctru](https://github.com/devkitPro/libctru), la bibliothèque des programmes amateurs | Ce que les programmes attendent du noyau, des services et du processeur sonore : numéros, messages, mémoires partagées. Rien n'en est recopié |
 | [citro3d](https://github.com/devkitPro/citro3d), la bibliothèque 3D des programmes amateurs | L'usage des registres du processeur graphique. Rien n'en est recopié |
+| [3dbrew](https://www.3dbrew.org), l'encyclopédie publique du matériel et du système | Modules de code d'un jeu (`.cro`, `.crs`) et service qui les charge, droits de la mémoire montrée à deux adresses, brouillard linéaire, StreetPass, relance d'un programme par lui-même, numéros des pays, liaison infrarouge et Circle Pad Pro, commandes que libctru n'emploie pas |
+| [Note de fincs](https://gist.github.com/fincs/543f7e1375815f495f10020a053f14e9), l'auteur de citro3d, sur les ombres du PICA200 | Ce que contient une carte d'ombre, ce que le tracé y écrit, le calcul de la pénombre, les coordonnées de lecture |
 | [Liste des types de codes](https://gist.github.com/Nanquitas/d6c920a59c757cf7917c2bffa76de860) de CTRPluginFramework, un outil de triche pour vraie console | Le format des codes Action Replay 3DS |
 
 ## Fichiers acceptés
@@ -48,20 +50,22 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | `cpu/` | Processeur ARM11 en mode utilisateur (`processor`), sur le CPU ARM commun (`cores/common/arm/`, ARMv6K) ; unité flottante VFP11 (`float_unit`) |
 | `cpu/recompiler/` | Traduction du programme en code ARM64 : assembleur (`arm64_assembler`), instructions ARM et Thumb ramenées à une même forme (`instruction`), traduction d'un bloc (`block_compiler`, et `compile_alu`, `compile_media`, `compile_memory`, `compile_float`), registres flottants gardés (`float_cache`), mémoire du code (`code_memory`), recherche et enchaînement des blocs (`recompiler`) |
 | `kernel/` | Noyau : ordonnanceur, attente et priorités (`kernel`), fils (`thread`), événements, mutex, sémaphores et minuteries (`synchronization`), poignées (`handle_table`), mémoire du programme (`process_memory`), appels système (`system_calls`), pages d'information lues par les programmes (`system_pages`), horloge (`clock`), codes de retour (`result`) |
-| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « csnd:SND » (`direct_sound_service`), « mic:u » (`microphone_service`), « y2r:u » (`video_conversion_service`), « cam:u » (`camera_service`), « nfc:u » (`nfc_service`), « ps:ps » (`security_service`), « gsp::Lcd » (`backlight_service`) ; et ceux qui répondent qu'il n'y a ni réseau, ni ami, ni titre installé : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`), « http:C » (`http_service`), « ssl:C » (`secure_connection_service`), « soc:U » (`socket_service`), « nwm::UDS » (`local_wireless_service`), « am:app » et ses variantes (`title_service`) |
+| `modules/` | Modules de code qu'un jeu charge en route : lecture du fichier (`module_image`), adresses à corriger (`relocation`), chargement et liens (`module_loader`) |
+| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`, `jump_commands`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u », « cfg:i » et « cfg:s » (`config_service`, `country_codes`), « ptm:u » et « ptm:sysm » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`), « dsp::DSP » (`sound_service`), « csnd:SND » (`direct_sound_service`), « mic:u » (`microphone_service`), « y2r:u » (`video_conversion_service`), « cam:u » (`camera_service`), « nfc:u » (`nfc_service`), « ps:ps » (`security_service`), « gsp::Lcd » (`backlight_service`), « ldr:ro » (`module_service`), « cecd:u » (`street_pass_service`) ; et ceux qui répondent qu'il n'y a ni réseau, ni ami, ni titre installé : « ac:u » et « ac:i » (`connection_service`), « frd:u » (`friends_service`), « act:u » (`account_service`), « boss:U » et « boss:P » (`background_download_service`), « news:u » et « news:s » (`news_service`), « ir:u » (`infrared_service`), « http:C » (`http_service`), « ssl:C » (`secure_connection_service`), « soc:U » (`socket_service`), « nwm::UDS » (`local_wireless_service`), « am:app » et ses variantes (`title_service`) |
 | `memory/` | Mémoires physiques (`physical_memory`), pages et droits vus par le programme (`address_space`), pages libres (`page_allocator`) |
 | `cartridge/` | Lecture des fichiers : `threedsx`, `ncsd`, `ncch`, `exefs`, `romfs`, code compressé (`code_compression`), accès borné au fichier (`file_view`), programme prêt à charger (`program`) |
 | `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`), images de vidéo mises en couleurs (`yuv_converter`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
 | `dma/` | Transferts ligne par ligne, avec un saut entre deux (`gapped_transfer`) |
 | `ppu/geometry/` | Des sommets aux triangles : lecture (`vertex_loader`), programmes de sommets et de géométrie (`shader_unit`, `shader_instruction`, `shader_port`), assemblage (`primitive_assembler`), découpe (`clipper`), enchaînement (`geometry_pipeline`) |
-| `ppu/raster/` | Des triangles aux pixels : ordre et mise à l'écran (`rasterizer`, `triangle`), réglages relevés dans les registres (`drawing_settings`), partage entre les fils (`drawing_batch`, `drawing_threads`), peinture (`painter`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
+| `ppu/raster/` | Des triangles aux pixels : ordre et mise à l'écran (`rasterizer`, `triangle`), réglages relevés dans les registres (`drawing_settings`), partage entre les fils (`drawing_batch`, `drawing_threads`), peinture (`painter`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`), ombres portées (`shadow_map`) |
 | `apu/` | Processeur sonore (`sound_processor`) et sa mémoire partagée (`sound_memory`), voix (`voice`), tampons joués (`sample_queue`), son compressé (`adpcm_decoder`), filtres (`voice_filter`) ; canaux que le matériel joue seul (`direct_channel`, `direct_mixer`) et leurs captures (`capture_unit`) |
 | `applets/` | Petits programmes du système qu'un jeu lance par-dessus lui (`system_applet`) : clavier (`software_keyboard`, `keyboard_layout`), message d'erreur (`error_message`) et choix de Mii (`mii_selector`, `mii_data`) ; leur dessin (`canvas`, `message_box`, `button_bar`), leurs commandes (`applet_input`) et leurs mots (`applet_words`) |
 | `cheats/` | Codes Action Replay 3DS sur la mémoire du programme (`action_replay`) ; leur lecture et leur exécution sont communes avec la DS (`ravenemu/action_replay.hpp`) |
 | `font/` | Police dessinée pour RavenCore : traits de chaque caractère (`glyph_paths`), rendu à toute taille (`stroke_font`), et mise au format que le système prête aux programmes (`system_font`) |
-| `storage/` | Fichiers modifiables : arborescence en mémoire (`file_tree`), sauvegarde, données supplémentaires et carte SD (`storage`) |
+| `storage/` | Fichiers modifiables : arborescence en mémoire (`file_tree`), sauvegarde, données supplémentaires et carte SD (`storage`), boîtes et messages de StreetPass (`street_pass_boxes`) |
 | `input/` | Boutons, stick et stylet |
-| `machine/` | Assemblage de la console, une image à la fois (`console`) ; états instantanés (`console_state`) et objets qu'ils numérotent (`object_archive`) |
+| `infrared/` | Circle Pad Pro (`circle_pad_pro`) ; messages reçus, rangés dans la mémoire du programme (`received_packets`) ; leur somme de contrôle (`crc8`) |
+| `machine/` | Assemblage de la console, une image à la fois (`console`) ; message qu'un programme laisse à celui qu'il lance (`application_jump`) ; états instantanés (`console_state`) et objets qu'ils numérotent (`object_archive`) |
 
 Quelques choix :
 
@@ -78,7 +82,7 @@ Quelques choix :
 - **Rien n'est cru sur parole.** Une adresse, une taille ou une poignée vient du programme, donc peut-être d'un fichier abîmé : chaque accès vérifie la page et ses droits. Une faute arrête le programme avec son motif, son fil et son instruction ; elle n'atteint pas l'hôte.
 - **Ce que le cœur ne sait pas faire se voit** : service absent, commande inconnue ou réglage inconnu sont notés au journal, et le programme reçoit une erreur.
 - **Le processeur graphique finit aussitôt.** Une liste de commandes est dessinée au moment où elle est envoyée, et son interruption suit. Un jeu ne voit donc pas le temps que son image aurait pris sur la console.
-- **La console est seule, et le dit.** Les services d'internet, du jeu local à plusieurs, des amis, des téléchargements et de l'infrarouge répondent comme sur une console hors ligne : liste vide, pas connecté, rien reçu. Aucun contenu téléchargé ni mise à jour n'est installé. Un jeu qui les consulte au démarrage continue ; aucune donnée ne sort de l'appareil.
+- **La console est seule, et le dit.** Les services d'internet, du jeu local à plusieurs, des amis, des téléchargements et de l'infrarouge répondent comme sur une console hors ligne : liste vide, pas connecté, rien reçu. Par infrarouge, seul le Circle Pad Pro répond. Aucun contenu téléchargé ni mise à jour n'est installé. Un jeu qui les consulte au démarrage continue ; aucune donnée ne sort de l'appareil.
 - **Le clavier, les messages d'erreur et le choix de Mii sont les nôtres.** Sur la console, ce sont des programmes de Nintendo que le jeu lance. Le cœur les remplace par les siens, dessinés sur l'écran du bas dans la langue de la console. Le clavier suit les règles que le jeu fixe : longueur, chiffres permis, texte vide refusé, mot de passe caché, vérification par le jeu.
 - **La police du système est la nôtre.** Celle de la console appartient à Nintendo. Un programme qui la demande en reçoit une autre, au même format, dont les caractères sont décrits par leurs traits dans RavenCore : latin accentué, cyrillique, ponctuation et quelques symboles. Les textes ont donc une autre allure, et une largeur un peu différente.
 - **Le micro n'entend que du silence et les caméras voient noir.** Le son et les images arrivent à la cadence demandée, dans la mémoire du programme, sans jamais ouvrir le micro ni l'appareil photo du téléphone. Le lecteur de figurines cherche, sans rien trouver.
@@ -91,8 +95,8 @@ Quelques choix :
 | Étape | Contenu | État |
 | --- | --- | --- |
 | 1. Fondations | Processeur, flottants, mémoire, lecture des fichiers, noyau, premiers services, écrans par tampon d'image, commandes | Fait ; codes de retour à vérifier |
-| 2. Services | Sauvegardes, données supplémentaires et carte SD ; réglages ; réseau, amis, micro et caméras, absents mais répondants ; clavier, message d'erreur et choix de Mii | Fait, sauf quelques services (voir les limites) |
-| 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
+| 2. Services | Sauvegardes, données supplémentaires et carte SD ; réglages ; réseau, amis, micro et caméras, absents mais répondants ; clavier, message d'erreur et choix de Mii | Fait, sauf quelques commandes (voir les limites) |
+| 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, ombres portées, combineurs, brouillard, transferts d'image | Fait, sauf le gaz |
 | 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; ancien service « csnd » ; puis effets | Fait, sauf les effets |
 | 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil, états instantanés, codes de triche, mémoire du jeu pour RetroAchievements | Fait ; RetroAchievements n'a pas ouvert la 3DS |
 | 6. Vitesse | Recompilation dynamique pour ARM64 ; tracé sur plusieurs fils ; puis, s'il le faut, tracé par le processeur graphique du téléphone | Recompilation et tracé sur plusieurs fils faits |
@@ -136,12 +140,13 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | Image | Les deux écrans l'un sous l'autre, 400 × 480 ; ou, selon l'option, côte à côte (720 × 240), inversés, ou un seul |
 | Son | Stéréo, à 32 728,5 Hz |
 | Commandes | La croix, le stick gauche, A, B, X, Y, L, R, Start et Select ; le stylet par le pointeur, sur l'écran du bas |
+| Circle Pad Pro | Branché, sauf si l'option l'enlève : le stick droit, ZL sur L2 et ZR sur R2. Seuls les jeux prévus pour lui s'en servent, souvent après un réglage dans leurs menus |
 | Clavier du système | Au stylet ; ou la croix pour choisir une touche, A pour la presser, B pour effacer, X pour les majuscules, Y pour l'espace, L et R pour déplacer le curseur, Select pour changer de page, Start pour valider |
 | Horloge | La date et l'heure de l'appareil, au lancement et à la reprise d'un état |
-| Sauvegarde | Fichier `.srm` de 8 Mio : la sauvegarde et les données supplémentaires en occupent le début. **La carte SD n'est pas gardée** : elle est vide à chaque lancement |
+| Sauvegarde | Fichier `.srm` de 8 Mio : la sauvegarde, les données supplémentaires et les boîtes de StreetPass en occupent le début. **La carte SD n'est pas gardée** : elle est vide à chaque lancement |
 | États instantanés | La console entière, sauvegarde et carte SD comprises. Un état n'est accepté que par le programme qui l'a créé, et par la même version du format. Le cœur annonce la taille du pire cas, 104 Mio pour un programme amateur, comme Libretro le demande ; ce qui sert vraiment pèse de 0,3 à 2,6 Mio sur les exemples publics, et le reste, à zéro, disparaît si le frontend compresse ses états |
-| Arrêt du programme | S'il se termine ou commet une faute, un message le dit et la dernière image reste ; « Redémarrer » le relance |
-| Options | Disposition des écrans, langue et région de la console, processeurs recompilés ou interprétés |
+| Arrêt du programme | S'il se termine ou commet une faute, un message le dit et la dernière image reste ; « Redémarrer » le relance. Un jeu qui se relance lui-même, pour revenir à son début, retrouve aussitôt une console neuve, avec sa sauvegarde et le message qu'il s'est laissé |
+| Options | Disposition des écrans, langue et région de la console, processeurs recompilés ou interprétés, Circle Pad Pro |
 | Codes de triche | Action Replay 3DS (Gateway, GateShark, Rosalina), depuis le menu de RetroArch ([détails](#codes-de-triche)) |
 | RetroAchievements | **Pas encore possible** : le site n'a pas ouvert la 3DS. La mémoire du jeu est prête ([détails](#retroachievements)) |
 
@@ -183,13 +188,22 @@ De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée 
 
 ## Limites connues
 
-- **Aucun jeu du commerce n'a été essayé**, et tous les services ne sont pas là (`ldr:ro`, StreetPass) : certains s'arrêteraient au démarrage.
-- **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place. Pour les ombres, les sources ci-dessus nomment les registres sans dire ce que la console range dans la carte d'ombre, ni comment elle la relit.
+- **Aucun jeu du commerce n'a été essayé** : certains s'arrêteraient sans doute au démarrage, sur une commande ou une réponse que les sources publiques ne décrivent pas.
+- **Modules de code** (« ldr:ro ») : chargés, liés et retirés d'après 3dbrew, mais seulement essayés sur des modules écrits pour les tests. La signature et les empreintes que la console vérifie sont acceptées sans contrôle. La console rend au jeu la fin d'un module qui ne sert plus ; ce cœur la garde. Plusieurs codes d'erreur sont déduits, faute de source.
+- **3D** : le gaz (fumée, flammes) manque ; il est noté au journal et rien n'est dessiné à sa place. Ses calculs sont publics : le brevet [WO2008015780](https://patents.google.com/patent/WO2008015780A1/en) de DMP, le fabricant du PICA200, décrit les deux densités gardées par pixel, l'atténuation contre un objet solide, l'éclairage et la transparence, et ses réglages correspondent aux registres que nomment 3dbrew et citro3d. Il manque trois réponses, qu'un petit programme sur une vraie console donnerait :
+  - quelle composante du pixel dessiné porte la densité ;
+  - quelle composante porte la lumière du plan de l'écran, dans la seconde passe ;
+  - dans quelle unité se compte l'écart de profondeur que règle `GPUREG_GAS_DELTAZ_DEPTH`.
+- **Ombres portées** : le dessin de la carte suit la note de fincs. Sa lecture est en partie déduite, sans mesure sur console : la marge est retirée de la profondeur du pixel ; au-delà de l'obstacle la lumière est nulle, sinon c'est celle que garde la carte ; elle remplit les quatre composantes ; le filtre compare les quatre voisins, puis les mêle ; hors de la carte, la couleur du bord se lit comme un point de la carte.
 - **Son** : les effets (écho, réverbération) et les envois vers eux manquent. Le son « surround » se joue en stéréo, les voies arrière avec celles de devant. L'interpolation la plus fine et la saturation douce de la console ne sont pas documentées : une courbe par quatre points et une borne franche les remplacent. Le nombre de zones de la mémoire partagée vient de libctru et reste à vérifier.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
 - **Petits programmes du système** : ceux que le cœur n'a pas (boutique, appareil photo, navigateur, réglage du Circle Pad Pro…) rendent la main aussitôt, sans rien changer. Le clavier ne propose ni japonais, ni mots suggérés. Le choix de Mii n'offre que celui du propriétaire, « Raven », au visage neutre ; ses numéros d'identité restent à vérifier. Avec l'option qui ne montre que l'écran du haut, ces programmes sont invisibles.
 - **Ancien service sonore** (« csnd:SND ») : libctru et GBATEK ne sont pas d'accord sur le côté gauche et le côté droit d'un volume ; le cœur suit libctru. La commande qui joue un son en une seule demande n'est pas documentée : elle manque.
 - **Services hors ligne** : quand le réseau manque, le code d'erreur de chaque service est construit sur le même modèle, sans avoir été relevé sur une console. L'état d'une partie locale et les événements du lecteur de figurines ne sont pas documentés par libctru : l'état reste nul, et les événements manquent.
+- **StreetPass** (« cecd:u ») : le jeu prépare sa boîte et y range ses messages, gardés avec sa sauvegarde ; il ne croise jamais personne. Commandes et formats viennent de 3dbrew. Sont déduits, faute de source : les codes d'erreur, la version de la liste des boîtes, le sens des bits d'ouverture autres que lire et écrire, le choix d'un identifiant quand le jeu n'en donne pas, et la mise à jour de la liste, des descriptions et de l'index par la console elle-même. Les commandes `SetData` et `GetCecInfoBuffer`, trop peu décrites, manquent ; le journal les note.
+- **Circle Pad Pro** (« ir:USER ») : la liaison, la mémoire partagée et les messages viennent de 3dbrew, les trois valeurs de l'état de la liaison de [ctru-rs](https://github.com/rust3ds/ctru-rs/pull/86), dont les auteurs l'ont essayée sur l'accessoire. Sont déduits, faute de source : les codes d'erreur, le rôle dans la liaison (zéro) et la valeur de « en cours de connexion » (un). L'accessoire répond du premier coup, alors que sur la console il faut souvent plusieurs essais ; sa pile est toujours pleine. Les demandes 3, 4 et 5, dont l'effet n'est pas connu, reçoivent leur réponse sans rien changer. Un message qui ne tient plus dans la file est perdu. Aucun jeu ne s'en est encore servi
+- **Lancement d'un autre programme** : le jeu ne peut que se relancer lui-même. Un autre titre ou un jeu reçu d'une autre console est toujours absent. Le menu HOME n'existe pas : un jeu qui y retourne reprend aussitôt la main.
+- **Gyroscope** : il reste au repos. L'écart de référence que la console mesure pour chaque appareil est donc une valeur choisie, sans effet.
 - **Caméras** : une image demandée est noire, sans tenir compte du cadrage ni des effets. La taille de chaque transfert vient de celle de la file du matériel, d'après GBATEK.
 - **Images de vidéo** (« y2r:u ») : la conversion est finie aussitôt demandée. Le tramage est retenu sans être appliqué, et les facteurs des normes BT.601 et BT.709 sont calculés, non relevés sur une console.
 - **Police du système** : ni japonais, ni chinois, ni coréen, ni grec, ni les dessins des boutons de la console ; un point d'interrogation les remplace.
@@ -201,22 +215,26 @@ De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée 
 - **Priorités** : deux fils de même priorité ne se partagent pas le processeur ; l'un tourne jusqu'à ce qu'il attende. La part du second processeur accordée à une application n'est pas limitée.
 - **Limites par application** : celle des fils (32) est appliquée ; celles des autres objets sont annoncées sans l'être, et la table des poignées a 1 024 places.
 - **Console** : la première 3DS seulement, pas la New 3DS. Le bouton HOME, la veille, l'accéléromètre, le gyroscope et le réseau manquent ; le micro n'entend rien et les caméras ne voient rien.
-- **Recompilation** : Linux, Android et macOS en ARM 64 bits seulement. Windows, les processeurs Intel et AMD et les téléphones 32 bits interprètent. Un programme qui modifie son propre code est interprété aussi.
+- **Recompilation** : Linux, Android et macOS en ARM 64 bits seulement. Windows, les processeurs Intel et AMD et les téléphones 32 bits interprètent. Un programme qui modifie son propre code est interprété aussi ; celui d'un module est recompilé, car le jeu ne peut pas l'écrire tant qu'il est chargé.
 - **`.3dsx`** : le programme démarre comme une application installée. Son archive RomFS est la sienne, sans passer par le lanceur de programmes amateurs. Pour jouer du son, ces programmes exigent sur la carte SD le microprogramme sonore que chacun extrait de sa console (`/3ds/dspfirm.cdc`) ; le cœur n'en a pas besoin et y met un fichier vide de tout code, sauf si la carte a déjà le vrai.
 
 ## Vérifications
 
-**Dans le dépôt**, vingt-neuf exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, trente-quatre exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
 | `n3ds_raven_float` | Unité flottante : opérations, arrondis, vecteurs courts, transferts |
 | `n3ds_raven_assembler` | Chaque instruction ARM64 produite, face au mot que donne l'assembleur GNU |
 | `n3ds_raven_recompiler` | Programmes au hasard, ARM, Thumb et flottants, recompilés et interprétés : mêmes registres, même mémoire, même durée, mêmes fautes ; code qui change. Sans processeur ARM 64 bits, seule la traduction est vérifiée |
-| `n3ds_raven_memory` | Pages, droits, accès à cheval, fautes |
+| `n3ds_raven_memory` | Pages, droits, accès à cheval, fautes, pages montrées à une autre adresse |
 | `n3ds_raven_cartridge` | Fichiers de chaque format, abîmés, tronqués ou chiffrés |
 | `n3ds_raven_kernel` | Fils, priorités, synchronisation, attente, mémoire, poignées, limites |
+| `n3ds_raven_modules` | Modules de code : adresses corrigées, face aux mots que donne l'assembleur GNU ; liens par nom, par numéro et par place ; module exécuté, retiré, rechargé ; fichiers abîmés, état instantané |
 | `n3ds_raven_services` | Chaque service, interrogé comme par un programme |
+| `n3ds_raven_jump` | Programme qui se relance : message et sceau remis au suivant, tailles, refus, état instantané |
+| `n3ds_raven_circle_pad` | Liaison avec le Circle Pad Pro, commandes, réglage d'usine, file des messages reçus, refus, état instantané |
+| `n3ds_raven_street_pass` | Boîtes et messages : fichiers, liste, descriptions, index, limites, sceaux, réponses hors ligne, sauvegarde, état instantané ; messages mal formés et commandes au hasard |
 | `n3ds_raven_storage` | Arborescence, place, octets gardés, tronqués ou abîmés |
 | `n3ds_raven_files` | Sauvegarde, données supplémentaires et carte SD, demandées comme par un programme |
 | `n3ds_raven_sound` | Son compressé, tampons, filtres, voix, volumes, dialogue avec le processeur sonore, débit |
@@ -233,14 +251,15 @@ De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée 
 | `n3ds_raven_shader` | Instructions des programmes de sommets, sauts, boucles, constantes |
 | `n3ds_raven_geometry` | Lecture des sommets, assemblage, découpe, programmes de géométrie |
 | `n3ds_raven_drawing` | Tracé partagé : scènes au hasard où images, textures et sommets se recouvrent, peintes par un à quatre fils comme tracé par tracé ; longues listes ; travail compté de même |
-| `n3ds_raven_raster` | Couverture, profondeur, pochoir, mélange, combineurs, brouillard |
+| `n3ds_raven_raster` | Couverture, profondeur, pochoir, mélange, combineurs, brouillard en table et en droite |
 | `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
+| `n3ds_raven_shadows` | Ombres portées : carte dessinée (obstacles, bords, pénombre), carte relue à plat et en cube (marge, filtre, bord), obstacle et son ombre d'un bout à l'autre |
 | `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
 | `n3ds_raven_procedural` | Répétitions, formes, couleurs, niveaux et bruit de la texture procédurale |
 | `n3ds_raven_state` | États instantanés : fils en attente, fichiers ouverts, clavier affiché, services en plein travail, heure ; états tronqués, abîmés ou d'un autre programme ; mémoire qui garde son adresse d'une console à l'autre |
 | `n3ds_raven_cheats` | Codes de triche sur un programme qui tourne : pages dispersées ou en lecture seule, adresses sans mémoire, instruction remplacée en recompilé et en interprété, boutons, état instantané |
 
-Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, son du programme, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, états instantanés, codes de triche, mémoire du jeu, arrêt et redémarrage), sur un programme écrit pour lui.
+Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, son du programme, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, états instantanés, codes de triche, mémoire du jeu, arrêt, redémarrage et relance par le programme), sur un programme écrit pour lui.
 
 Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`), l'écriture des états avec `ravenemu_state_archive` et chaque type de code de triche avec `ravenemu_action_replay`.
 

@@ -109,6 +109,9 @@ bool FrameBuffer::configure(const GpuRegisters& registers) noexcept {
     stencil_writes_ = stencil_tests_ && (writable & 1U) != 0 && stencil_write_mask_ != 0 &&
                       stencil_operations_ != std::array<std::uint8_t, 3>{};
 
+    shadows_ = (operation & 3U) == 3;
+    if (shadows_) configure_shadows(registers);
+
     // Les pavés incomplets du bord occupent toute leur place.
     const auto block = layout_.large_blocks ? 32U : 8U;
     const auto pixels = ((layout_.width + block - 1U) & ~(block - 1U)) * ((height_ + block - 1U) & ~(block - 1U));
@@ -126,6 +129,15 @@ bool FrameBuffer::configure(const GpuRegisters& registers) noexcept {
         if (depth_.empty()) return false;
     }
     return true;
+}
+
+// La carte remplace l'image et tient lieu de profondeur ; les autres réglages de fin de
+// tracé sont ignorés.
+void FrameBuffer::configure_shadows(const GpuRegisters& registers) noexcept {
+    shadow_.configure(registers);
+    color_format_ = ColorFormat::rgba8;
+    color_mask_ = 15U;
+    depth_tests_ = depth_writes_ = stencil_tests_ = stencil_writes_ = false;
 }
 
 void FrameBuffer::list_uses(MemoryUses& uses) const {
@@ -165,6 +177,7 @@ void FrameBuffer::write(const FragmentBatch& batch, const Tests& tests, Fragment
     if (stencil_writes_) write_stencil(batch, tests, alive);
     const auto passed = alive & tests.passed();
     if (passed == 0) return;
+    if (shadows_) return shadow_.write(batch, passed, colors, color_);
     if (depth_writes_) write_depth(batch, tests, passed);
     if (color_mask_ != 0) write_color(batch, passed, colors);
 }

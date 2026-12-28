@@ -182,6 +182,51 @@ void extra_test() {
     check(client.send(*files.fs, 0x852, {1, 0x77, 0, 0}) == 0 && result::failed(files.open_extra(0x77)), "données effacées");
 }
 
+// Les commandes des premières versions de la console, que les anciens jeux gardent.
+void early_commands_test() {
+    Files files;
+    auto& client = files.client;
+    auto& fs = *files.fs;
+    // 512 octets par bloc, deux dossiers, trois fichiers, doublés.
+    check(client.send(fs, 0x80f, {512, 2, 3, 1, 1, 1}) == 0 && files.open_archive(4) == 0, "sauvegarde préparée");
+    check(client.send(fs, 0x845, {4, 1, 1, 0, path_a}) == 0 && client.word(3) == 2 && client.word(4) == 3 && client.word(5) == 1, "description");
+
+    client.write(data, 0x1234'5678);
+    const auto create = [&] { return client.send(fs, 0x830, {1, 0x77, 0, 4, 4, 4, 4U << 4U | 0xaU, data}); };
+    check(create() == 0 && create() == 0xc820'44be && files.open_extra(0x77) == 0, "données créées");
+    check(client.send(fs, 0x832, {1, 0x77, 0, 4, 4U << 4U | 0xcU, data + 0x100}) == 0 && client.word(2) == 4 &&
+              client.read(data + 0x100) == 0x1234'5678, "icône");
+    check(client.send(fs, 0x83f, {1, 0x77, 0}) == 0 && client.word(6) == 0x200 && client.word(2) == client.word(4) && client.word(2) != 0, "blocs");
+    check(client.send(fs, 0x835, {1, 0x78}) == 0xc880'4478 && client.send(fs, 0x835, {1, 0x77, 0xdead}) == 0 && result::failed(files.open_extra(0x77)),
+          "données effacées");
+}
+
+// Une archive peut être essayée sans rester ouverte.
+void check_archive_test() {
+    Files files;
+    auto& client = files.client;
+    check(client.send(*files.fs, 0x870, {4, 1, 1, 0, path_a}) == 0xc8a0'4554, "sauvegarde à préparer");
+    check(client.send(*files.fs, 0x870, {9, 1, 1, 0, path_a}) == 0, "carte SD présente");
+}
+
+// Valeurs de contrôle du programme lui-même, par l'archive de sa sauvegarde ou non.
+void own_value_test() {
+    Files files;
+    auto& client = files.client;
+    auto& fs = *files.fs;
+    check(client.send(fs, 0x86f, {5}) == 0 && client.word(2) == 0 && client.word(4) == 0, "aucune valeur");
+    check(client.send(fs, 0x86e, {5, 7, 8}) == 0 && client.send(fs, 0x86f, {5}) == 0 && client.word(2) == 1 && client.word(4) == 7 &&
+              client.word(5) == 8, "valeur gardée");
+    check(client.send(fs, 0x86f, {6}) == 0 && client.word(2) == 0, "autre emplacement");
+    check(client.send(fs, 0x80f, {512, 1, 1, 1, 1, 0}) == 0 && files.open_archive(4) == 0, "sauvegarde ouverte");
+    const auto archive = files.archive;
+    check(client.send(fs, 0x876, {archive, 0, 5}) == 0 && client.word(2) == 1 && client.word(4) == 7 && client.word(5) == 8, "la même valeur");
+    check(client.send(fs, 0x875, {archive, 0, 6, 9, 0}) == 0 && client.send(fs, 0x86f, {6}) == 0 && client.word(4) == 9, "par l'archive");
+    check(files.open_archive(9) == 0 && result::failed(client.send(fs, 0x876, {files.archive, 0, 5})) &&
+              result::failed(client.send(fs, 0x875, {files.archive, 0, 5, 1, 0})), "la carte SD n'en a pas");
+    check(result::failed(client.send(fs, 0x876, {0x1234, 0, 5})), "archive inconnue");
+}
+
 } // namespace
 
 int main() {
@@ -189,4 +234,7 @@ int main() {
     folders_test();
     save_test();
     extra_test();
+    early_commands_test();
+    check_archive_test();
+    own_value_test();
 }

@@ -1,3 +1,4 @@
+#include "kernel/process_memory.hpp"
 #include "memory/address_space.hpp"
 #include "memory/physical_memory.hpp"
 
@@ -51,10 +52,32 @@ void physical_test() {
     check(memory.range(0x1000'0000, 4).empty() && memory.range(fcram_begin, 0xffff'ffffU).empty(), "hors des mémoires");
 }
 
+// Des pages vues à une autre adresse ne le sont plus à la leur, jusqu'au retrait.
+void mirror_test() {
+    constexpr std::uint32_t source = heap_begin + 0x4000, address = 0x0020'0000, size = 2 * page_size;
+    PhysicalMemory physical;
+    AddressSpace space;
+    ProcessMemory memory{physical, space};
+    Program program;
+    program.application_memory = 64U << 20U;
+    memory.load(program);
+    check(memory.allocate(source, size, Access::read_write) == result::success, "mémoire du programme");
+    space.write<std::uint32_t>(source + 4, 0x1234);
+    check(memory.mirror(address, source, size, Access::read_write) == result::success, "pages montrées ailleurs");
+    check(space.read<std::uint32_t>(address + 4) == 0x1234 && faults([&] { (void)space.read<std::uint8_t>(source); }, source, Access::read), "d'une seule adresse");
+    check(result::failed(memory.mirror(address + size, source, size, Access::read)) && result::failed(memory.release(source, size)), "déjà prises");
+    check(memory.protect(address, size, Access::read_execute) == result::success && memory.fixed_code(address), "code que rien ne peut écrire");
+    check(result::failed(memory.unmirror(address, source + page_size, page_size)), "retrait d'une autre page");
+    check(memory.unmirror(address, source, size) == result::success && !space.readable(address, 1), "pages retirées");
+    space.write<std::uint32_t>(source + 4, 0x5678);
+    check(memory.release(source, size) == result::success, "pages rendues");
+}
+
 } // namespace
 
 int main() {
     pages_test();
     physical_test();
+    mirror_test();
     return 0;
 }

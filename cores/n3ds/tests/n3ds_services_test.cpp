@@ -17,7 +17,7 @@ void manager_test() {
     Client client;
     for (const auto* name : {"APT:U", "APT:A", "APT:S", "gsp::Gpu", "hid:USER", "fs:USER", "cfg:u", "ptm:u", "ndm:u", "dsp::DSP", "csnd:SND", "mic:u", "y2r:u"})
         check(client.open(name) != nullptr, std::string{"service "} + name);
-    check(client.open("ldr:ro") == nullptr && client.log.find("ldr:ro") != std::string::npos, "service absent, noté au journal");
+    check(client.open("cecd:s") == nullptr && client.log.find("cecd:s") != std::string::npos, "service absent, noté au journal");
     check(client.kernel().ports("autre") == nullptr, "port inconnu");
     check(client.send(client.manager(), 0x2) == 0 && client.object<Semaphore>(3) != nullptr, "annonces");
     check(client.send(client.manager(), 0xe, {0x3a67'6663, 0x75, 5}) == 0 && client.word(2) == 1, "service connu");
@@ -54,6 +54,15 @@ void graphics_registers_test() {
     check(result::failed(client.send(*gsp, 0x1, {0x40'0468, 0x84, 0, buffer})), "trop de registres");
     check(result::failed(client.send(*gsp, 0x1, {0x40'0ffc, 8, 0, buffer})), "registres au-delà des derniers");
     check(result::failed(client.send(*gsp, 0x1, {0x40'0469, 4, 0, buffer})), "adresse non alignée");
+    // Plusieurs valeurs dans un seul registre : la dernière reste.
+    check(client.send(*gsp, 0x3, {0x40'0468, 8, 8 << 14U | 2U, buffer}) == 0 && client.send(*gsp, 0x4, {0x40'0468, 8}) == 0, "écritures répétées");
+    check(client.read(buffer + 0x20) == 0x89ab'cdef && client.read(buffer + 0x24) == 0x0000'cdef, "dans un seul registre");
+    check(client.send(*gsp, 0x3, {0x40'0468, 0, 0, buffer}) == 0 && client.send(*gsp, 0x4, {0x40'0468, 8}) == 0 &&
+              client.read(buffer + 0x20) == 0x89ab'cdef, "aucune valeur");
+    check(result::failed(client.send(*gsp, 0x3, {0x40'0468, 0x84, 0, buffer})) && result::failed(client.send(*gsp, 0x3, {0x40'0469, 4, 0, buffer})) &&
+              result::failed(client.send(*gsp, 0x3, {0x40'0468, 6, 0, buffer})), "écritures refusées");
+    check(client.send(*gsp, 0x1f, {0, buffer, 8, 0xffff'8001U}) == 0 && client.send(*gsp, 0x11, {1}) == 0, "sans effet");
+    check(client.send(*gsp, 0x12) == 0 && client.word(2) == 0 && client.word(15) == 0, "durées nulles");
 }
 
 void graphics_queue_test() {
@@ -129,6 +138,12 @@ void input_test() {
     check(event->signaled, "relevé signalé");
     for (int frame = 0; frame < 6; ++frame) client.console().run_frame({});
     check(client.read(shared + 0x10) == 0 && client.read(shared) > client.read(shared + 8), "retour au premier relevé");
+
+    // Pour chaque axe du gyroscope : le repos, puis un écart dans chaque sens.
+    check(client.send(*hid, 0x16) == 0, "réglage du gyroscope");
+    const auto value = [&client](unsigned index) { return static_cast<std::int16_t>(client.word(2 + index / 2) >> index % 2 * 16U); };
+    for (unsigned axis = 0; axis < 3; ++axis)
+        check(value(axis * 3) == 0 && value(axis * 3 + 1) > 0 && value(axis * 3 + 2) == -value(axis * 3 + 1), "axe du gyroscope");
 }
 
 void files_test() {
@@ -167,7 +182,7 @@ void files_test() {
 }
 
 void settings_test() {
-    Client client{{.language = Language::french, .region = Region::europe, .local_time = 1'000, .storage = {}, .log = {}}};
+    Client client{{.language = Language::french, .region = Region::europe, .local_time = 1'000, .storage = {}, .arrival = {}, .log = {}}};
     const auto cfg = client.open("cfg:u");
     client.write(buffer, 0);
     check(client.send(*cfg, 0x1, {1, 0x000a'0002, 1U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == 2, "langue");
@@ -181,6 +196,20 @@ void settings_test() {
     check(result::failed(client.send(*cfg, 0x1, {2, 0x000a'0002, 0, buffer})), "mauvaise taille");
     check(result::failed(client.send(*cfg, 0x1, {1, 0x0123'0000, 0, buffer})), "réglage inconnu");
     check(client.send(*cfg, 0x2) == 0 && client.word(2) == 2, "région");
+    // Pays : numéro et code, puis les cinq régions renumérotées du Royaume-Uni.
+    check(client.send(*cfg, 0x9, {77}) == 0 && client.word(2) == ('F' | 'R' << 8), "code du pays");
+    check(client.send(*cfg, 0x9, {186}) == 0 && client.word(2) == ('B' | 'M' << 8), "dernier pays");
+    for (const auto absent : {0U, 2U, 187U, 0xffffU}) check(client.send(*cfg, 0x9, {absent}) == 0xd901'03fa, "aucun pays");
+    check(client.send(*cfg, 0xa, {'F' | 'R' << 8}) == 0 && client.word(2) == 77, "numéro du pays");
+    check(client.send(*cfg, 0xa, {'J' | 'P' << 8}) == 0 && client.word(2) == 1, "premier pays");
+    for (const auto absent : {0x2020U, 0U, 0x5151U}) check(client.send(*cfg, 0xa, {absent}) == 0 && client.word(2) == 0xff, "code inconnu");
+    const auto translate = [&](std::uint32_t info, std::uint32_t direction) {
+        check(client.send(*cfg, 0x8, {info, direction}) == 0, "pays traduit");
+        return client.word(2);
+    };
+    check(translate(0x6e03'0000, 1) == 0x6e04'0000 && translate(0x6e07'0000, 1) == 0x6e03'0000, "vers la seconde version");
+    check(translate(0x6e04'0000, 0) == 0x6e03'0000 && translate(0x6e03'0000, 0) == 0x6e07'0000, "vers la première");
+    for (const auto same : {0x6e02'0000U, 0x6e08'0000U, 0x4d03'0000U, 0x6e03'0001U}) check(translate(same, 1) == same, "sans changement");
     // Heure de la console, en millisecondes depuis 1900.
     const auto milliseconds = std::uint64_t{client.read(shared_page + 0x24)} << 32U | client.read(shared_page + 0x20);
     check(milliseconds == (2'208'988'800ULL + 1'000ULL) * 1000ULL, "heure de référence");

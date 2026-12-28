@@ -423,7 +423,16 @@ void SystemCalls::get_resource_values(bool limits) {
     r[0] = result::success;
 }
 
-void SystemCalls::stop_program() { throw ProgramStopped(hexadecimal("arrêt demandé par le programme, motif ", r[0])); }
+// r0 : motif. Un jeu annonce ainsi au débogueur les modules qu'il charge et décharge :
+// ce n'est pas un arrêt.
+void SystemCalls::stop_program() {
+    enum Reason : std::uint32_t { module_loaded = 3, module_unloaded = 4 };
+    if (r[0] == module_loaded || r[0] == module_unloaded) {
+        r[0] = result::success;
+        return;
+    }
+    throw ProgramStopped(hexadecimal("arrêt demandé par le programme, motif ", r[0]));
+}
 
 // r0 : texte ; r1 : taille.
 void SystemCalls::print() {

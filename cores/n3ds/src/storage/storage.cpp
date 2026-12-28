@@ -7,7 +7,7 @@ namespace ravenemu::n3ds {
 namespace {
 
 constexpr std::uint32_t signature = 0x5256'3344;  // « RV3D »
-constexpr std::uint32_t version = 1;
+constexpr std::uint32_t version = 2, version_without_street_pass = 1;
 
 void save_area(const SaveArea& area, detail::BinaryWriter& writer) {
     writer.u32(area.format.folders);
@@ -79,7 +79,7 @@ bool Storage::set_secure_value(const SecureSlot& slot, std::uint64_t value) {
 }
 
 std::uint64_t Storage::save_revision() const noexcept {
-    auto total = changes_;
+    auto total = changes_ + street_pass_->revision();
     if (save_) total += save_->tree->revision();
     for (const auto& [id, area] : extra_) total += area.tree->revision();
     return total;
@@ -102,13 +102,16 @@ std::vector<std::uint8_t> Storage::save_bytes() const {
         writer.u32(slot.second);
         writer.u64(value);
     }
+    street_pass_->save(writer);
     return std::move(writer).take();
 }
 
 bool Storage::load_save(std::span<const std::uint8_t> bytes) {
     try {
         detail::BinaryReader reader{bytes};
-        if (reader.u32() != signature || reader.u32() != version) return false;
+        if (reader.u32() != signature) return false;
+        const auto kept_version = reader.u32();
+        if (kept_version != version && kept_version != version_without_street_pass) return false;
         std::unique_ptr<SaveArea> loaded_save;
         decltype(extra_) loaded_extra;
         decltype(secure_values_) loaded_values;
@@ -126,12 +129,15 @@ bool Storage::load_save(std::span<const std::uint8_t> bytes) {
             const auto title = reader.u32();
             loaded_values[{slot, title}] = reader.u64();
         }
+        auto loaded_boxes = std::make_shared<FileTree>(street_pass_limits);
+        if (kept_version == version) loaded_boxes->load(reader);
         if (!reader.exhausted()) return false;
         // Le compte ne recule pas : le contenu d'avant y reste.
         changes_ = save_revision() + 1;
         save_ = std::move(loaded_save);
         extra_ = std::move(loaded_extra);
         secure_values_ = std::move(loaded_values);
+        street_pass_ = std::move(loaded_boxes);
         return true;
     } catch (const SaveStateError&) {
         return false;

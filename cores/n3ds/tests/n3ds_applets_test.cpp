@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <span>
 #include <string>
@@ -36,7 +37,8 @@ public:
     }
 
     void write(const Record& record) { client_.kernel().memory.space().write_bytes(configuration, record.bytes()); }
-    Result prepare(std::uint32_t id) { return client_.send(*apt_, 0x18, {id}); }
+    Result send(std::uint32_t command, std::initializer_list<std::uint32_t> words = {}) { return client_.send(*apt_, command, words); }
+    Result prepare(std::uint32_t id) { return send(0x18, {id}); }
     Result start(std::uint32_t id, const Record& record) {
         size_ = static_cast<std::uint32_t>(record.bytes().size());
         write(record);
@@ -315,6 +317,31 @@ void absent_test() {
     check(launcher.client().log.find("0x408") != std::string::npos, "absence notée");
 }
 
+void cancel_test() {
+    Launcher launcher;
+    check(launcher.send(0x16, {keyboard}) == 0 && launcher.send(0x17, {keyboard}) == 0, "clavier préparé d'avance");
+    check(launcher.send(0x3b, {1}) == 0 && launcher.receive() == 0, "rien à annuler");
+    launcher.launch(keyboard, keyboard_request({}));
+    check(launcher.send(0x3b, {1}) == 0 && launcher.receive() == 12 && launcher.sender == keyboard, "clavier annulé");
+    launcher.launch(keyboard, keyboard_request({}));
+    launcher.frames(2);
+    check(launcher.receive() == 0, "et relancé");
+}
+
+// Aller au menu HOME : il n'y en a pas, et le joueur revient aussitôt.
+void home_test() {
+    constexpr std::uint32_t home_menu = 0x101, system_request = 16;
+    Launcher launcher;
+    auto& client = launcher.client();
+    check(launcher.send(0x2b) == 0, "départ prévu");
+    client.write(configuration, 0x1000);
+    check(launcher.send(0xc, {application, home_menu, system_request, 4, handle_descriptor, 0, 4U << 14U | 2U, configuration}) == 0, "image proposée");
+    check(launcher.receive() == 3 && launcher.sender == home_menu && client.object<MemoryBlock>(6), "mémoire prêtée");
+    check(launcher.send(0x2c, {0}) == 0 && launcher.receive() == 11 && launcher.sender == home_menu, "retour au jeu");
+    check(launcher.send(0x6, {application}) == 0 && client.word(5) == 1 && client.word(6) == 1, "le jeu est inscrit");
+    check(result::failed(launcher.send(0x6, {keyboard})), "le clavier ne l'est pas");
+}
+
 void text_test() {
     const auto lines = wrap_text(u"un deux\ntrois quatre", text_width(u"trois qu", 16), 16);
     check(lines.size() == 4 && lines[0] == u"un " && lines[1] == u"deux\n" && lines[2] == u"trois " && lines[3] == u"quatre", "lignes coupées aux espaces");
@@ -341,6 +368,8 @@ int main() {
     error_test();
     mii_test();
     absent_test();
+    cancel_test();
+    home_test();
     text_test();
     return 0;
 }

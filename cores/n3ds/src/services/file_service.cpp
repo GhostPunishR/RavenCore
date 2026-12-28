@@ -82,6 +82,12 @@ bool FileService::handle_archives(Request& request) {
     const auto command = request.command();
     switch (command) {
     case 0x80c: open_archive(request); return true;  // OpenArchive
+    case 0x870: {                                    // CheckArchive
+        Result status{};
+        if (find_archive(request, request.word(1), {request, 2, 5}, status)) status = result::success;
+        request.reply(status);
+        return true;
+    }
     case 0x80e:                                      // CloseArchive
         request.reply(archives_.close(request.wide(1)) ? result::success : file_result::not_found);
         return true;
@@ -94,7 +100,7 @@ bool FileService::handle_archives(Request& request) {
         request.set(5, static_cast<std::uint32_t>(storage_->card().free_bytes() / cluster));
         return true;
     }
-    case 0x80d: case 0x812: case 0x85a: case 0x85b: break;
+    case 0x80d: case 0x812: case 0x85a: case 0x85b: case 0x875: case 0x876: break;
     default: return false;
     }
     auto* archive = archives_.find(request.wide(1));
@@ -111,6 +117,12 @@ bool FileService::handle_archives(Request& request) {
     case 0x85a:  // SetArchivePriority
         archive->priority = request.word(3);
         request.reply(result::success);
+        break;
+    case 0x875:  // SetSaveArchiveSecureValue, GetSaveArchiveSecureValue : la seule sauvegarde est celle du programme
+    case 0x876:
+        if (archive->id != ArchiveId::save) request.reply(file_result::not_permitted);
+        else if (command == 0x875) saves_.set_own_value(request, request.word(3), request.wide(4));
+        else saves_.get_own_value(request, request.word(3));
         break;
     default:  // GetArchivePriority
         request.reply(result::success, 2);

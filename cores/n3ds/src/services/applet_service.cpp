@@ -27,6 +27,7 @@ constexpr Result invalid_state = result::make(result::Level::status, result::Sum
 } // namespace
 
 void AppletService::handle(Request& request) {
+    if (handle_applets(request) || jumps_.handle(request)) return;
     switch (request.command()) {
     case 0x01:  // GetLockHandle
         request.reply(result::success, 3, 2);
@@ -47,6 +48,7 @@ void AppletService::handle(Request& request) {
     case 0x40:  // SendCaptureBufferInfo
     case 0x43:  // NotifyToWait
     case 0x55:  // SetScreenCapPostPermission
+    case 0x2b:  // PrepareToJumpToHomeMenu
         return request.reply(result::success);
     case 0x05:  // GetAppletManInfo
         request.reply(result::success, 5);
@@ -54,6 +56,7 @@ void AppletService::handle(Request& request) {
         request.set(3, 0);
         request.set(4, home_menu);
         return request.set(5, application);
+    case 0x06: return describe_applet(request);
     case 0x09: {  // IsRegistered
         const auto wanted = request.word(1);
         const auto known = wanted == home_menu || wanted == application || (wanted != 0 && wanted == applet_id_);
@@ -72,14 +75,9 @@ void AppletService::handle(Request& request) {
         request.reply(result::success, 2);
         return request.set(2, canceled);
     }
-    case 0x18:  // PrepareToStartLibraryApplet
-    case 0x19:  // PrepareToStartSystemApplet
-        if (applet_) return request.reply(invalid_state);
-        applet_id_ = request.word(1);
-        return request.reply(result::success);
-    case 0x1e:  // StartLibraryApplet
-    case 0x1f:  // StartSystemApplet
-        return start_applet(request);
+    case 0x2c:  // JumpToHomeMenu : il n'y en a pas, le joueur revient aussitôt
+        request.reply(result::success);
+        return post({home_menu, Command::wake_up_after_pause, {}, nullptr});
     case 0x44:  // GetSharedFont
         if (!font_) load_font();
         request.reply(result::success, 2, 2);
@@ -99,6 +97,42 @@ void AppletService::handle(Request& request) {
         request.reply(result::success, 2);
         return request.set(2, 0);
     default: return request.unsupported("APT");
+    }
+}
+
+// GetAppletInfo, pour l'application et le menu HOME, dont l'identifiant n'est pas connu.
+void AppletService::describe_applet(Request& request) const {
+    const auto wanted = request.word(1);
+    if (wanted != application && wanted != home_menu) return request.reply(result::nothing_there(result::Module::applet));
+    request.reply(result::success, 7);
+    request.set_wide(2, wanted == application ? jumps_.program_id() : 0U);
+    request.set(4, wanted == application ? jumps_.media() : 0U);
+    request.set(5, 1);  // inscrit,
+    request.set(6, 1);  // et chargé
+    request.set(7, 0);
+}
+
+// Lancement des petits programmes.
+bool AppletService::handle_applets(Request& request) {
+    switch (request.command()) {
+    case 0x16:  // PreloadLibraryApplet : ils sont toujours prêts
+    case 0x17:  // FinishPreloadingLibraryApplet
+        request.reply(result::success);
+        return true;
+    case 0x18:  // PrepareToStartLibraryApplet
+    case 0x19:  // PrepareToStartSystemApplet
+        if (!applet_) applet_id_ = request.word(1);
+        request.reply(applet_ ? invalid_state : result::success);
+        return true;
+    case 0x1e:  // StartLibraryApplet
+    case 0x1f:  // StartSystemApplet
+        start_applet(request);
+        return true;
+    case 0x3b:  // CancelLibraryApplet
+        if (applet_) finish_applet(Command::wake_up_after_cancel);
+        request.reply(result::success);
+        return true;
+    default: return false;
     }
 }
 
@@ -142,15 +176,15 @@ void AppletService::receive_parameter(Request& request, bool remove) {
 // image, ou la réponse à une question.
 void AppletService::send_parameter(Request& request) {
     const auto target = request.word(2), command = request.word(3), size = request.word(4);
-    if (target == 0 || target != applet_id_) return request.reply(result::success);
+    if (target != home_menu && (target == 0 || target != applet_id_)) return request.reply(result::success);
     if (size > largest_message) return request.reply(invalid_state);
     const auto bytes = request.read(request.word(8), size);
     if (command == static_cast<std::uint32_t>(Command::message)) {
-        if (applet_) applet_->answer(bytes);
+        if (applet_ && target == applet_id_) applet_->answer(bytes);
     } else if (command == static_cast<std::uint32_t>(Command::request) || command == static_cast<std::uint32_t>(Command::system_request)) {
         const auto wanted = Record{bytes}.get<std::uint32_t>(0);
         if (wanted == 0 || wanted > largest_capture) return request.reply(invalid_state);
-        post({applet_id_, Command::response, {}, capture_block(wanted)});
+        post({target, Command::response, {}, capture_block(wanted)});
     }
     request.reply(result::success);
 }
@@ -190,8 +224,8 @@ std::unique_ptr<SystemApplet> AppletService::make_applet() const {
     }
 }
 
-void AppletService::finish_applet() {
-    post({applet_id_, Command::wake_up_after_exit, applet_->result(), nullptr});
+void AppletService::finish_applet(Command reason) {
+    post({applet_id_, reason, applet_->result(), nullptr});
     applet_.reset();
     configuration_.clear();
     lent_memory_.reset();
@@ -203,7 +237,7 @@ Controls AppletService::update(const Controls& controls) {
         kept_ = controls;
         applet_->update(input_.read(controls));
         if (auto question = applet_->take_question()) post({applet_id_, Command::message, std::move(*question), nullptr});
-        if (applet_->finished()) finish_applet();
+        if (applet_->finished()) finish_applet(Command::wake_up_after_exit);
         return {};
     }
     kept_.buttons &= controls.buttons;

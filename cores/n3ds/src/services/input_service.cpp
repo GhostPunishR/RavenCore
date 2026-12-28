@@ -75,6 +75,16 @@ void InputService::handle(Request& request) {
         request.reply(result::success, 2);
         return request.set(2, bits);
     }
+    case 0x16: {  // GetGyroscopeLowCalibrateParam : pour chaque axe, le repos et un écart dans chaque sens
+        // Le gyroscope reste au repos : l'écart, nul nulle part, n'a pas d'autre effet.
+        constexpr std::uint32_t unit = 0x1000, opposite = 0x1'0000 - unit;
+        request.reply(result::success, 6);
+        request.set(2, unit << 16U);
+        request.set(3, opposite);
+        request.set(4, opposite << 16U | unit);
+        request.set(5, unit << 16U);
+        return request.set(6, opposite);
+    }
     case 0x17:  // GetSoundVolume, 0 à 63
         request.reply(result::success, 2);
         return request.set(2, 63);

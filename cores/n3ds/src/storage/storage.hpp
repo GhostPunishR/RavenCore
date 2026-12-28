@@ -11,7 +11,7 @@
 #include <vector>
 
 // Ce que la console garde pour le programme : sa sauvegarde, ses données
-// supplémentaires (« extdata ») et la carte SD.
+// supplémentaires (« extdata »), ses boîtes de StreetPass et la carte SD.
 namespace ravenemu::n3ds {
 
 // Sauvegarde ou données supplémentaires, telles que le programme les a préparées.
@@ -41,6 +41,7 @@ public:
     // n'en demandent qu'une petite partie.
     static constexpr FileTree::Limits area_limits{32ULL << 20U, 0x8000};
     static constexpr FileTree::Limits card_limits{128ULL << 20U, 0x1'0000};
+    static constexpr FileTree::Limits street_pass_limits{2ULL << 20U, 0x1000};
     static constexpr std::size_t maximum_extra_areas = 16;
     static constexpr std::size_t maximum_secure_values = 64;
     static constexpr std::size_t maximum_icon = SaveArea::maximum_icon;
@@ -65,10 +66,13 @@ public:
     // Faux s'il y en a trop.
     bool set_secure_value(const SecureSlot& slot, std::uint64_t value);
 
+    // Boîtes de StreetPass, que StreetPassBoxes range.
+    [[nodiscard]] FileTree& street_pass() noexcept { return *street_pass_; }
+
     [[nodiscard]] FileTree& card() noexcept { return *card_; }
     [[nodiscard]] const std::shared_ptr<FileTree>& shared_card() const noexcept { return card_; }
 
-    // La sauvegarde et les données supplémentaires, sans la carte SD.
+    // Tout, sauf la carte SD.
     [[nodiscard]] std::vector<std::uint8_t> save_bytes() const;
     // Faux, sans rien changer, si les octets sont abîmés.
     [[nodiscard]] bool load_save(std::span<const std::uint8_t> bytes);
@@ -86,6 +90,7 @@ public:
         archive.table(secure_values_, maximum_secure_values, [&archive](SecureSlot& slot, std::uint64_t& value) {
             archive(slot.first, slot.second, value);
         });
+        archive.object(street_pass_);
         archive.object(card_);
     }
 
@@ -96,6 +101,7 @@ private:
     std::unique_ptr<SaveArea> save_;
     std::map<std::uint64_t, SaveArea> extra_;
     std::map<SecureSlot, std::uint64_t> secure_values_;
+    std::shared_ptr<FileTree> street_pass_ = std::make_shared<FileTree>(street_pass_limits);
     std::shared_ptr<FileTree> card_ = std::make_shared<FileTree>(card_limits);
     std::uint64_t changes_{};
 };
