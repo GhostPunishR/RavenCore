@@ -149,7 +149,7 @@ void FrameBuffer::test(const FragmentBatch& batch, Tests& tests) const noexcept 
     });
 }
 
-void FrameBuffer::write(const FragmentBatch& batch, const Tests& tests, FragmentMask alive, const ColorBatch& colors) noexcept {
+void FrameBuffer::write(const FragmentBatch& batch, const Tests& tests, FragmentMask alive, const ColorBatch& colors) const noexcept {
     if (stencil_writes_) write_stencil(batch, tests, alive);
     const auto passed = alive & tests.passed();
     if (passed == 0) return;
@@ -157,7 +157,7 @@ void FrameBuffer::write(const FragmentBatch& batch, const Tests& tests, Fragment
     if (color_mask_ != 0) write_color(batch, passed, colors);
 }
 
-void FrameBuffer::write_stencil(const FragmentBatch& batch, const Tests& tests, FragmentMask alive) noexcept {
+void FrameBuffer::write_stencil(const FragmentBatch& batch, const Tests& tests, FragmentMask alive) const noexcept {
     each(alive, [&](std::size_t index) {
         const auto bit = FragmentMask{1} << index;
         const auto operation = stencil_operations_[(tests.stencil & bit) == 0 ? 0U : (tests.depth & bit) == 0 ? 1U : 2U];
@@ -168,7 +168,7 @@ void FrameBuffer::write_stencil(const FragmentBatch& batch, const Tests& tests, 
     });
 }
 
-void FrameBuffer::write_depth(const FragmentBatch& batch, const Tests& tests, FragmentMask passed) noexcept {
+void FrameBuffer::write_depth(const FragmentBatch& batch, const Tests& tests, FragmentMask passed) const noexcept {
     with_depth_format([&](auto format) {
         using Format = decltype(format);
         each(passed, [&](std::size_t index) { Format::write(depth_.data() + batch.place[index] * Format::size, tests.depths[index]); });
@@ -177,7 +177,7 @@ void FrameBuffer::write_depth(const FragmentBatch& batch, const Tests& tests, Fr
 
 // --- Couleur ---
 
-void FrameBuffer::write_color(const FragmentBatch& batch, FragmentMask passed, const ColorBatch& colors) noexcept {
+void FrameBuffer::write_color(const FragmentBatch& batch, FragmentMask passed, const ColorBatch& colors) const noexcept {
     with_color_format([&](auto format) {
         using Format = decltype(format);
         auto* bytes = color_.data();

@@ -42,7 +42,7 @@ public:
 
     // Écrit les pixels de `alive` : le stencil de tous, la profondeur et la couleur de
     // ceux qui ont passé les tests.
-    void write(const FragmentBatch& batch, const Tests& tests, FragmentMask alive, const ColorBatch& colors) noexcept;
+    void write(const FragmentBatch& batch, const Tests& tests, FragmentMask alive, const ColorBatch& colors) const noexcept;
 
 private:
     enum class DepthFormat : std::uint8_t { bits16, unknown, bits24, bits24_stencil8 };
@@ -54,9 +54,9 @@ private:
     template <class Function>
     decltype(auto) with_depth_format(Function&& function) const;
 
-    void write_stencil(const FragmentBatch& batch, const Tests& tests, FragmentMask alive) noexcept;
-    void write_depth(const FragmentBatch& batch, const Tests& tests, FragmentMask passed) noexcept;
-    void write_color(const FragmentBatch& batch, FragmentMask passed, const ColorBatch& colors) noexcept;
+    void write_stencil(const FragmentBatch& batch, const Tests& tests, FragmentMask alive) const noexcept;
+    void write_depth(const FragmentBatch& batch, const Tests& tests, FragmentMask passed) const noexcept;
+    void write_color(const FragmentBatch& batch, FragmentMask passed, const ColorBatch& colors) const noexcept;
     void blend(const ColorBatch& source, const ColorBatch& target, ColorBatch& output) const noexcept;
     void combine_bits(const ColorBatch& source, const ColorBatch& target, ColorBatch& output) const noexcept;
 

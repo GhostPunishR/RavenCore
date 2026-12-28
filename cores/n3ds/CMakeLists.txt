@@ -55,9 +55,11 @@ add_library(n3ds_raven_core STATIC
     src/ppu/memory_fill.cpp
     src/ppu/yuv_converter.cpp
     src/ppu/raster/color_combiner.cpp
+    src/ppu/raster/drawing_settings.cpp
     src/ppu/raster/fog.cpp
     src/ppu/raster/fragment_lighting.cpp
     src/ppu/raster/frame_buffer.cpp
+    src/ppu/raster/painter.cpp
     src/ppu/raster/procedural_texture.cpp
     src/ppu/raster/rasterizer.cpp
     src/ppu/raster/texture_cache.cpp

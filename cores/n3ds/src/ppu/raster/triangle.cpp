@@ -14,10 +14,11 @@ namespace {
 
 } // namespace
 
-Triangle::Triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c) noexcept : vertices_{a, b, c} {
+Triangle::Triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c) noexcept : x_(a.x), y_(a.y) {
+    const std::array vertices{&a, &b, &c};
     for (std::size_t number = 0; number < 3; ++number) {
-        const auto& from = vertices_[number];
-        const auto& to = vertices_[(number + 1U) % 3U];
+        const auto& from = *vertices[number];
+        const auto& to = *vertices[(number + 1U) % 3U];
         const auto x = to.x - from.x;
         const auto y = to.y - from.y;
         // Un centre posé juste sur un côté n'appartient qu'au triangle dont c'est le
@@ -28,11 +29,13 @@ Triangle::Triangle(const ScreenVertex& a, const ScreenVertex& b, const ScreenVer
     const auto [low, high] = std::minmax({a.y, b.y, c.y});
     first_row_ = first_center(low);
     last_row_ = first_center(high + 1);
+}
 
+Gradients::Gradients(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c) noexcept : vertices_{&a, &b, &c} {
     const auto x1 = static_cast<double>(b.x - a.x), y1 = static_cast<double>(b.y - a.y);
     const auto x2 = static_cast<double>(c.x - a.x), y2 = static_cast<double>(c.y - a.y);
     const auto scale = static_cast<double>(pixel_size) / (x1 * y2 - x2 * y1);
-    gradients_ = {y2 * scale, -y1 * scale, -x2 * scale, x1 * scale};
+    slopes_ = {y2 * scale, -y1 * scale, -x2 * scale, x1 * scale};
 }
 
 std::pair<std::int64_t, std::int64_t> Triangle::columns(std::int64_t row) const noexcept {
