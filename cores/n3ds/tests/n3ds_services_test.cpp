@@ -85,6 +85,12 @@ void graphics_queue_test() {
     check(std::ranges::count(client.console().picture(Screen::top), 0x33'6699U) == 400 * 240, "écran rempli");
     check((client.read(shared) & 0xffffU) == 0x0300 && client.read(shared + 0xc) == 0x0003'0200, "retour du balayage des deux écrans");
 
+    // Ce que l'écran montre, aux adresses du programme : il en fait une copie avant de
+    // lancer un petit programme du système.
+    check(client.send(*gsp, 0x18) == 0 && client.word(2) == linear && client.word(3) == linear && client.word(4) == 0x21 && client.word(5) == 720,
+          "image à copier");
+    check(client.word(6) == 0, "rien sur l'écran du bas");
+
     // Copie, puis file d'interruptions pleine.
     client.write(shared + 0x800, client.read(shared + 0x800) | 1U << 8U);
     client.write(shared + 0x840, 0);

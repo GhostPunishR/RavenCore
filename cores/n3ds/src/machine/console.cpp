@@ -50,6 +50,7 @@ Console::Console(const Program& program, const Settings& settings)
     map_system_pages(kernel_.memory, settings.local_time);
 
     services_ = std::make_shared<ServiceManager>();
+    applets_ = std::make_shared<AppletService>(kernel_, settings.language);
     graphics_ = std::make_shared<GraphicsService>(kernel_, video_, graphics_processor_);
     input_ = std::make_shared<InputService>(kernel_);
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
@@ -59,7 +60,7 @@ Console::Console(const Program& program, const Settings& settings)
     const auto add = [this](std::initializer_list<const char*> names, std::shared_ptr<Service> service) {
         for (const auto* name : names) services_->add(name, service);
     };
-    add({"APT:U", "APT:A", "APT:S"}, std::make_shared<AppletService>());
+    add({"APT:U", "APT:A", "APT:S"}, applets_);
     add({"gsp::Gpu"}, graphics_);
     add({"hid:USER"}, input_);
     add({"fs:USER"}, std::make_shared<FileService>(program, storage));
@@ -87,7 +88,7 @@ Console::~Console() = default;
 void Console::run_frame(const Controls& controls) {
     sound_.clear();
     if (kernel_.finished()) return;
-    input_->update(controls);
+    input_->update(applets_->update(controls));
     while (next_sound_frame_ <= next_frame_) run_sound_frame();
     kernel_.run_until(next_frame_);
     const auto count = static_cast<std::ptrdiff_t>(next_frame_ / SoundProcessor::cycles_per_sample -
@@ -110,6 +111,8 @@ void Console::run_sound_frame() {
 const std::vector<std::uint32_t>& Console::picture(Screen screen) {
     auto& output = screen == Screen::top ? top_ : bottom_;
     read_screen(memory_, video_, screen, output);
+    Canvas canvas{output, screen_width(screen)};
+    applets_->draw(screen, canvas);
     return output;
 }
 

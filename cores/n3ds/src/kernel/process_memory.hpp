@@ -79,8 +79,11 @@ public:
 
     // Pages du système, à zéro : mémoire partagée des services, mémoire locale des fils.
     std::uint32_t allocate_system(std::uint32_t size);
-    // Adresse où la mémoire linéaire du programme montre cette adresse physique.
-    [[nodiscard]] std::uint32_t linear_address(std::uint32_t physical) const noexcept { return linear_begin_ + (physical - fcram_begin); }
+    // Adresse où le programme voit celle-ci, dans sa mémoire linéaire ou la mémoire vidéo ; 0 ailleurs.
+    [[nodiscard]] std::uint32_t linear_address(std::uint32_t physical) const noexcept {
+        if (physical - fcram_begin < fcram_size) return linear_begin_ + (physical - fcram_begin);
+        return physical - vram_begin < vram_size ? virtual_vram_begin + (physical - vram_begin) : 0;
+    }
     void map_system(std::uint32_t address, std::uint32_t physical, std::uint32_t size, PageState state, Access access);
 
     [[nodiscard]] Region query(std::uint32_t address) const noexcept;

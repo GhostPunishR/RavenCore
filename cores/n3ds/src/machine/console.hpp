@@ -19,6 +19,7 @@
 // sonore, écrans.
 namespace ravenemu::n3ds {
 
+class AppletService;
 class GraphicsService;
 class InputService;
 class MicrophoneService;
@@ -65,6 +66,7 @@ private:
     SoundProcessor sound_processor_{memory_};
     Kernel kernel_{memory_};
     std::shared_ptr<ServiceManager> services_;
+    std::shared_ptr<AppletService> applets_;
     std::shared_ptr<GraphicsService> graphics_;
     std::shared_ptr<InputService> input_;
     std::shared_ptr<SoundService> sound_service_;

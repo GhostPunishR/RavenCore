@@ -78,10 +78,15 @@ void GraphicsService::handle(Request& request) {
     case 0x18: {  // ImportDisplayCaptureInfo : adresses, format et pas des deux écrans
         request.reply(result::success, 9);
         unsigned word = 2;
-        for (const auto screen : {Screen::top, Screen::bottom})
-            for (const auto field : {display_register::left_0, display_register::right_0, display_register::format,
-                                     display_register::stride})
-                request.set(word++, registers_.gpu(display_register::begin(screen) + field));
+        for (const auto screen : {Screen::top, Screen::bottom}) {
+            const auto value = [&](std::uint32_t field) { return registers_.gpu(display_register::begin(screen) + field); };
+            // L'image montrée est l'une des deux que le programme fait alterner.
+            const bool second = (value(display_register::select) & 1U) != 0;
+            request.set(word++, kernel_.memory.linear_address(value(second ? display_register::left_1 : display_register::left_0)));
+            request.set(word++, kernel_.memory.linear_address(value(second ? display_register::right_1 : display_register::right_0)));
+            request.set(word++, value(display_register::format));
+            request.set(word++, value(display_register::stride));
+        }
         return;
     }
     default: return request.unsupported("gsp::Gpu");
