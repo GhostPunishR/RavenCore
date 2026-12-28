@@ -148,6 +148,26 @@ jobs:
       - name: Run all synthetic tests
         run: ctest --test-dir build --output-on-failure --parallel 2
 
+  linux-arm64:
+    # Android phones run the ARM64 code that the 3DS core generates, and the
+    # Android jobs only cross-compile it: here it runs natively, on the same
+    # memory protections as Android.
+    name: C++20 engines and tests on Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Build
+        run: cmake --build build --parallel 4
+      - name: Run all synthetic tests
+        run: ctest --test-dir build --output-on-failure --parallel 4
+      # 40 000 other random programs, and the time of an instruction.
+      - name: Compare the 3DS recompiler with the interpreter
+        run: build/cores/n3ds/n3ds_raven_recompiler_tests 100000 40000
+
   windows:
     # Visual Studio is a multi-config generator: build, test and install all
     # name the Release configuration explicitly.
