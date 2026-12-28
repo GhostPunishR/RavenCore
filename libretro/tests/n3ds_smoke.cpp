@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -15,13 +16,15 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 /**
  * Raven3DS par sa seule interface Libretro, comme un frontend le voit, sur un
  * programme écrit pour ce test (n3ds_program.hpp) : image, son, commandes, stylet,
- * réglages, sauvegarde, états instantanés, arrêt et redémarrage.
+ * réglages, sauvegarde, états instantanés, codes de triche, mémoire du jeu, arrêt et
+ * redémarrage.
  */
 namespace {
 
@@ -44,6 +47,8 @@ std::vector<std::string> declared_options;
 std::map<std::string, std::string> option_values;
 bool options_changed = false;
 std::optional<retro_game_geometry> new_geometry;
+bool achievements_supported = false;
+std::vector<retro_memory_descriptor> memory_map;
 
 bool environment(unsigned command, void* value) {
     switch (command) {
@@ -68,6 +73,12 @@ bool environment(unsigned command, void* value) {
     }
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool*>(value) = std::exchange(options_changed, false); return true;
     case RETRO_ENVIRONMENT_SET_GEOMETRY: new_geometry = *static_cast<const retro_game_geometry*>(value); return true;
+    case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS: achievements_supported = *static_cast<const bool*>(value); return true;
+    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+        const auto& map = *static_cast<const retro_memory_map*>(value);
+        memory_map.assign(map.descriptors, map.descriptors + map.num_descriptors);
+        return true;
+    }
     default: return false;
     }
 }
@@ -291,6 +302,96 @@ void state_test() {
     retro_unload_game();
 }
 
+// Codes Action Replay 3DS du menu : appliqués à chaque image, gardés après un
+// redémarrage ou un état ; un code refusé le dit et laisse sa place vide.
+void cheats_test() {
+    const auto top_pixel = [] { return frame.at(239 * 400); };
+    // L'instruction qui montre le compte devient mov r0, #42.
+    const auto& program = ravenemu::n3ds::testing::test_program;
+    const auto place = std::ranges::find(program, 0xe1a0'0007U) - program.begin();
+    constexpr std::string_view digits = "0123456789ABCDEF";
+    const auto address = 0x10'0000U + 4U * static_cast<std::uint32_t>(place);
+    std::string count_is_42;
+    for (unsigned shift = 32; shift > 0; shift -= 4) count_is_42 += digits[address >> (shift - 4U) & 15U];
+    count_is_42 += " E3A0002A";
+
+    check(load(test_file()), "programme chargé");
+    retro_cheat_set(0, true, "D3000000 10000000+0F000000 ABCDEF00");  // la mémoire vidéo, à 0x1f000000
+    run(3);
+    check(top_pixel() == 0xab'cdef && shown(count) == 1, "code appliqué");
+    retro_cheat_set(2, true, count_is_42.c_str());
+    run(2);
+    check(shown(count) == 42, "instruction du programme remplacée");
+    std::vector<std::uint8_t> state(retro_serialize_size());
+    check(retro_serialize(state.data(), state.size()), "état pris");
+    retro_reset();
+    run(3);
+    check(top_pixel() == 0xab'cdef && shown(count) == 42, "redémarrage : les codes restent");
+
+    last_message.clear();
+    retro_cheat_set(1, true, "C5000000 00010001");
+    check(last_message.starts_with("Raven3DS : code de triche 2 refusé ("), "code refusé : message à l'écran");
+    retro_cheat_set(0, true, "D3000000 10000000 DD000000 00000001 0F000000 00FF0000 D0000000 00000000 "
+                             "DD000000 00000002 0F000000 0000FF00");
+    held[RETRO_DEVICE_ID_JOYPAD_A] = true;
+    run(2);
+    check(top_pixel() == 0xff00, "bouton A tenu");
+    held = {};
+    held[RETRO_DEVICE_ID_JOYPAD_B] = true;
+    run(2);
+    held = {};
+    check(top_pixel() == 0xff, "bouton B tenu");
+
+    retro_cheat_reset();
+    retro_reset();
+    run(3);
+    check(top_pixel() == 0x12'3456 && shown(count) == 3, "codes retirés");
+    check(retro_unserialize(state.data(), state.size()), "état repris");
+    run(2);
+    check(shown(count) == 42, "un état garde ce que les codes ont écrit");
+    retro_unload_game();
+    retro_cheat_set(0, true, "00100000 00000001");
+    retro_cheat_reset();
+}
+
+// La mémoire du jeu, que RetroAchievements et la recherche de codes du frontend
+// lisent : toujours à la même adresse, même quand une autre console remplace la première.
+void memory_test() {
+    check(load(test_file()), "programme chargé");
+    auto* ram = static_cast<std::uint8_t*>(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+    const auto size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+    check(ram != nullptr && size == std::size_t{64} << 20U, "mémoire des applications");
+    check(achievements_supported && memory_map.size() == 1 && memory_map[0].ptr == ram && memory_map[0].len == size &&
+              memory_map[0].start == 0x2000'0000 && memory_map[0].flags == RETRO_MEMDESC_SYSTEM_RAM,
+          "carte mémoire, à son adresse physique");
+    const auto find = [&](std::uint32_t wanted) {
+        for (std::size_t at = 0; at + 4 <= size; at += 4)
+            if (std::memcmp(ram + at, &wanted, 4) == 0) return at;
+        return size;
+    };
+    const auto color = find(0x1234'5600);  // dans le programme, avant qu'il le lise
+    check(color != size, "le programme y est");
+    const std::uint32_t other = 0x00be'ef00;
+    std::memcpy(ram + color, &other, 4);
+    run(3);
+    check(frame.at(239 * 400) == 0xbeef, "ce que le frontend y écrit, le programme le lit");
+    std::vector<std::uint8_t> state(retro_serialize_size());
+    check(retro_serialize(state.data(), state.size()), "état pris");
+
+    const auto same_place = [&] { return retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) == ram; };
+    ram[size - 1] = 0x5a;
+    retro_reset();
+    check(same_place() && find(0x1234'5600) == color && ram[size - 1] == 0, "redémarrage : même adresse, mémoire neuve");
+    run(3);
+    check(frame.at(239 * 400) == 0x12'3456, "le programme redémarré s'en sert");
+    check(retro_unserialize(state.data(), state.size()) && same_place() && find(other) == color, "état : même adresse, sa mémoire");
+    std::memcpy(ram + color, &state[0], 4);
+    check(!retro_unserialize(state.data(), 100) && same_place() && std::memcmp(ram + color, &state[0], 4) == 0, "état refusé : rien ne bouge");
+    retro_unload_game();
+    check(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) == nullptr && retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 0,
+          "sans jeu, pas de mémoire");
+}
+
 void settings_test() {
     constexpr unsigned japan = 0, america = 1, europe = 2;
     constexpr unsigned english = 1, french = 2, italian = 4;
@@ -355,6 +456,8 @@ int main() {
         touch_and_layout_test();
         save_test();
         state_test();
+        cheats_test();
+        memory_test();
         settings_test();
         stop_test();
         retro_deinit();

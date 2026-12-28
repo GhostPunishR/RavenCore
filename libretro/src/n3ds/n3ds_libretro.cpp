@@ -7,13 +7,16 @@
 // - Sauvegarde : SAVE_RAM (save_memory.hpp). La carte SD se vide à la fermeture.
 // - États instantanés : la console entière, sauvegarde et carte SD comprises. À la
 //   lecture, l'horloge du jeu reprend l'heure de l'appareil.
-// - Pas encore : codes de triche, RetroAchievements.
+// - Codes de triche : Action Replay 3DS (cheats/action_replay.hpp).
+// - Mémoire du jeu, à adresse fixe jusqu'à sa fermeture : SYSTEM_RAM, et la carte
+//   mémoire que lirait RetroAchievements, qui n'a pas encore ouvert la 3DS.
 #include "common/frontend.hpp"
 #include "common/local_time.hpp"
 #include "common/state_container.hpp"
 
 #include <libretro.h>
 
+#include "cheats/action_replay.hpp"
 #include "machine/console.hpp"
 #include "n3ds/game_file.hpp"
 #include "n3ds/input.hpp"
@@ -30,6 +33,7 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -51,6 +55,7 @@ struct Game {
     std::shared_ptr<n3ds::Storage> storage = std::make_shared<n3ds::Storage>();
     std::unique_ptr<n3ds::Console> console;
     SaveMemory save;
+    n3ds::ActionReplay cheats;  // ceux du frontend : un redémarrage ou un état n'y change rien
     // Le frontend remplit SAVE_RAM après le chargement : la console la reçoit
     // avant la première image.
     bool pending_save_import = true;
@@ -79,9 +84,32 @@ std::unique_ptr<n3ds::Console> new_console(const Game& target, std::shared_ptr<n
     settings.log = [](std::string_view text) { log_line(RETRO_LOG_INFO, std::string{text}); };
     return std::make_unique<n3ds::Console>(target.program, settings);
 }
-void start_console(Game& target) {
-    target.console = new_console(target, target.storage);
-    target.stopped = false;
+// La console neuve garde la mémoire de l'ancienne, que le frontend connaît par son
+// adresse.
+void replace_console(std::unique_ptr<n3ds::Console> console) {
+    console->take_memory_of(*game->console);
+    game->console = std::move(console);
+    game->stopped = false;
+}
+
+// La mémoire des applications, à son adresse physique. RetroAchievements n'a pas
+// encore de carte mémoire de la 3DS ; il faudra suivre la sienne.
+void declare_memory_map(n3ds::Console& console) {
+    const auto memory = console.application_memory();
+    retro_memory_descriptor descriptor{};
+    descriptor.flags = RETRO_MEMDESC_SYSTEM_RAM;
+    descriptor.ptr = memory.data();
+    descriptor.start = n3ds::fcram_begin;
+    descriptor.len = memory.size();
+    retro_memory_map map{&descriptor, 1};
+    env_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+}
+// Ce que le frontend lit et écrit, à adresse fixe jusqu'au déchargement du jeu.
+std::span<std::uint8_t> memory(unsigned id) {
+    if (!game) return {};
+    if (id == RETRO_MEMORY_SAVE_RAM) return game->save.bytes();
+    if (id == RETRO_MEMORY_SYSTEM_RAM) return game->console->application_memory();
+    return {};
 }
 
 // Libretro veut une taille fixe : la mémoire du jeu, et de quoi garder à côté les
@@ -135,7 +163,9 @@ void stop(const std::string& message) {
 void run_console() {
     if (game->stopped) return;
     try {
-        game->console->run_frame(n3ds_input::read(game->screens));
+        const auto controls = n3ds_input::read(game->screens);
+        game->cheats.run(*game->console, controls);
+        game->console->run_frame(controls);
         if (game->console->finished()) stop("le programme est terminé");
     } catch (const std::exception& error) {
         stop(std::string{"le programme s'est arrêté : "} + error.what());
@@ -170,6 +200,8 @@ void retro_set_environment(retro_environment_t callback) {
     if (!env_cb) return;
     retro_log_callback logging{};
     log_cb = env_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) ? logging.log : nullptr;
+    bool achievements = true;
+    env_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
     n3ds_options::declare();
 }
 void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
@@ -212,10 +244,11 @@ bool retro_load_game(const struct retro_game_info* info) {
     try {
         auto loaded = std::make_unique<Game>();
         loaded->program = n3ds::read_program(open_game_file(info->path));
-        start_console(*loaded);
+        loaded->console = new_console(*loaded, loaded->storage);
         loaded->screens.set_layout(n3ds_options::screen_layout());
         game = std::move(loaded);
         n3ds_input::announce();
+        declare_memory_map(*game->console);
         return true;
     } catch (const std::exception& error) {
         game.reset();
@@ -235,7 +268,7 @@ void retro_reset(void) {
     if (!game) return;
     try {
         import_save_once();
-        start_console(*game);
+        replace_console(new_console(*game, game->storage));
     } catch (const std::exception& error) {
         log_failure(RETRO_LOG_ERROR, "redémarrage refusé", error.what());
     }
@@ -281,9 +314,9 @@ bool retro_unserialize(const void* data, std::size_t size) {
         auto console = new_console(*game, storage);
         console->load_state(states->front());
         console->set_local_time(host_time());
-        game->console = std::move(console);
+        replace_console(std::move(console));
         game->storage = std::move(storage);
-        game->pending_save_import = game->stopped = false;
+        game->pending_save_import = false;
         game->save.forget();
         export_save();
         return true;
@@ -292,11 +325,25 @@ bool retro_unserialize(const void* data, std::size_t size) {
         return false;
     }
 }
-void retro_cheat_reset(void) {}
-void retro_cheat_set(unsigned, bool, const char*) {}
+void retro_cheat_reset(void) {
+    if (game) game->cheats.clear();
+}
+// Une entrée du menu : un code Action Replay 3DS, ses lignes séparées par '+', des
+// espaces ou des retours à la ligne. Un code refusé dit pourquoi, à l'écran et dans
+// le journal ; sa place reste vide.
+void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+    if (!game) return;
+    try {
+        game->cheats.set(index, enabled && code && *code, code ? code : "");
+    } catch (const ravenemu::ActionReplayError& error) {
+        report_refused_cheat(index, error.what());
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "codes de triche non appliqués", error.what());
+    }
+}
 unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
-void* retro_get_memory_data(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? game->save.bytes().data() : nullptr; }
-std::size_t retro_get_memory_size(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? SaveMemory::capacity : 0; }
+void* retro_get_memory_data(unsigned id) { return memory(id).data(); }
+std::size_t retro_get_memory_size(unsigned id) { return memory(id).size(); }
 
 } // extern "C"
