@@ -48,7 +48,8 @@ foreach(system IN ITEMS gbc gba)
     target_compile_definitions(ravenemu_${system}_libretro PRIVATE RAVENEMU_LIBRETRO_${system_upper}=1)
 endforeach()
 # Not yet in the published archives (package.sh): the owner decides when.
-ravenemu_libretro_core(nds nds_raven_core src/nds/nds_libretro.cpp src/nds/options.cpp src/nds/screens.cpp)
+ravenemu_libretro_core(nds nds_raven_core src/common/screen_layout.cpp src/nds/nds_libretro.cpp src/nds/options.cpp
+    src/nds/screens.cpp)
 ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/disk.cpp src/n64/game_paks.cpp src/n64/input.cpp src/n64/n64_libretro.cpp
     src/n64/options.cpp src/n64/voice.cpp)
 
@@ -75,7 +76,7 @@ if(BUILD_TESTING)
     endforeach()
     # RavenNDS screen layouts, without the engine: image and touch area.
     add_executable(libretro_nds_screens_tests tests/nds_screens_test.cpp src/nds/screens.cpp)
-    target_include_directories(libretro_nds_screens_tests PRIVATE src ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
+    target_include_directories(libretro_nds_screens_tests PRIVATE include src ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
     target_compile_features(libretro_nds_screens_tests PRIVATE cxx_std_20)
     target_compile_options(libretro_nds_screens_tests PRIVATE ${RAVENEMU_WARNING_OPTIONS})
     add_test(NAME libretro_nds_screens COMMAND libretro_nds_screens_tests)

@@ -9,12 +9,6 @@ namespace {
 
 constexpr std::size_t screen_pixels = std::size_t{Screens::screen_width} * Screens::screen_height;
 
-// Coordonnée du pointeur (-0x7FFF à 0x7FFF sur l'image) en point de l'image,
-// de 0 à size - 1 : 0x10000 pas répartis également entre les points.
-constexpr unsigned pointer_axis(int value, unsigned size) {
-    const auto shifted = static_cast<std::uint64_t>(std::clamp(value, -0x7fff, 0x7fff) + 0x8000);
-    return static_cast<unsigned>((shifted * size) >> 16U);
-}
 static_assert(pointer_axis(-0x7fff, 256) == 0 && pointer_axis(0x7fff, 256) == 255);
 static_assert(pointer_axis(-0x8000, 384) == 0 && pointer_axis(0x8000, 384) == 383);
 static_assert(pointer_axis(-1, 384) == 191 && pointer_axis(0, 384) == 192,
