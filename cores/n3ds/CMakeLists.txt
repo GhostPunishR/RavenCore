@@ -1,6 +1,9 @@
 # Cœur Nintendo 3DS, en construction : pas encore d'API publique ni
 # d'installation. « n3ds » se lit « Nintendo 3DS », comme « nds » Nintendo DS.
 add_library(n3ds_raven_core STATIC
+    src/apu/sample_queue.cpp
+    src/apu/sound_processor.cpp
+    src/apu/voice.cpp
     src/cartridge/code_compression.cpp
     src/cartridge/exefs.cpp
     src/cartridge/file_view.cpp
@@ -52,6 +55,7 @@ add_library(n3ds_raven_core STATIC
     src/services/request.cpp
     src/services/save_commands.cpp
     src/services/service_manager.cpp
+    src/services/sound_service.cpp
     src/storage/file_tree.cpp
     src/storage/storage.cpp
 )
@@ -69,7 +73,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

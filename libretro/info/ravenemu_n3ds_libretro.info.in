@@ -15,4 +15,4 @@ savestate = "false"
 memory_descriptors = "false"
 cheats = "false"
 firmware_count = 0
-notes = "Cœur à l'essai : programmes amateurs seulement, sans son ni états instantanés. Aucun fichier système, aucune clé : les jeux chiffrés sont refusés. Écran tactile par le pointeur, sur l'écran du bas. Tout est calculé par le processeur : il faut un appareil rapide."
+notes = "Cœur à l'essai : programmes amateurs seulement, sans états instantanés. Aucun fichier système, aucune clé : les jeux chiffrés sont refusés. Écran tactile par le pointeur, sur l'écran du bas. Tout est calculé par le processeur : il faut un appareil rapide."

@@ -9,8 +9,29 @@
 #include "services/network_daemon_service.hpp"
 #include "services/power_service.hpp"
 #include "services/service_manager.hpp"
+#include "services/sound_service.hpp"
+
+#include <algorithm>
+#include <array>
 
 namespace ravenemu::n3ds {
+
+namespace {
+
+// Un programme amateur refuse de jouer du son sans le microprogramme du processeur
+// sonore, que chacun extrait de sa console vers la carte SD. Le cœur n'en a pas
+// besoin : un fichier vide de tout code en tient lieu, sauf si la carte a le vrai.
+void place_sound_program(FileTree& card) {
+    const FilePath folder{u"3ds"}, path{u"3ds", u"dspfirm.cdc"};
+    if (card.find(path)) return;
+    constexpr std::uint32_t size = 0x300;  // un en-tête, sans aucune partie (GBATEK, « DSP1 »)
+    if (!card.find(folder) && card.create_folder(folder) != FileTree::Status::done) return;
+    if (card.create_file(path, size) != FileTree::Status::done) return;
+    const auto header = card.writable(*card.find(path), 0x100, 8);
+    if (header) std::ranges::copy(std::array<std::uint8_t, 8>{'D', 'S', 'P', '1', size & 0xffU, size >> 8U, 0, 0}, header->begin());
+}
+
+} // namespace
 
 Console::Console(const Program& program, const Settings& settings)
     : top_(std::size_t{screen_width(Screen::top)} * screen_height),
@@ -23,11 +44,15 @@ Console::Console(const Program& program, const Settings& settings)
     services_ = std::make_shared<ServiceManager>();
     graphics_ = std::make_shared<GraphicsService>(kernel_, video_, graphics_processor_);
     input_ = std::make_shared<InputService>(kernel_);
+    sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
     const auto applets = std::make_shared<AppletService>();
     for (const auto* name : {"APT:U", "APT:A", "APT:S"}) services_->add(name, applets);
     services_->add("gsp::Gpu", graphics_);
     services_->add("hid:USER", input_);
-    services_->add("fs:USER", std::make_shared<FileService>(program, settings.storage ? settings.storage : std::make_shared<Storage>()));
+    const auto storage = settings.storage ? settings.storage : std::make_shared<Storage>();
+    if (program.homebrew) place_sound_program(storage->card());
+    services_->add("fs:USER", std::make_shared<FileService>(program, storage));
+    services_->add("dsp::DSP", sound_service_);
     services_->add("cfg:u", std::make_shared<ConfigService>(settings.language, settings.region));
     services_->add("ptm:u", std::make_shared<PowerService>());
     services_->add("ndm:u", std::make_shared<NetworkDaemonService>());
@@ -42,11 +67,25 @@ Console::Console(const Program& program, const Settings& settings)
 Console::~Console() = default;
 
 void Console::run_frame(const Controls& controls) {
+    sound_.clear();
     if (kernel_.finished()) return;
     input_->update(controls);
+    while (next_sound_frame_ <= next_frame_) run_sound_frame();
     kernel_.run_until(next_frame_);
+    const auto count = static_cast<std::ptrdiff_t>(next_frame_ / SoundProcessor::cycles_per_sample -
+                                                   (next_frame_ - cycles_per_frame) / SoundProcessor::cycles_per_sample);
+    sound_.assign(waiting_sound_.begin(), waiting_sound_.begin() + count);
+    waiting_sound_.erase(waiting_sound_.begin(), waiting_sound_.begin() + count);
     next_frame_ += cycles_per_frame;
     graphics_->vertical_blank();
+}
+
+void Console::run_sound_frame() {
+    kernel_.run_until(next_sound_frame_);
+    next_sound_frame_ += SoundProcessor::cycles_per_frame;
+    const auto frame = sound_processor_.render();
+    waiting_sound_.insert(waiting_sound_.end(), frame.begin(), frame.end());
+    sound_service_->frame_done();
 }
 
 const std::vector<std::uint32_t>& Console::picture(Screen screen) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "apu/sound_processor.hpp"
 #include "cartridge/program.hpp"
 #include "input/controls.hpp"
 #include "kernel/kernel.hpp"
@@ -14,12 +15,14 @@
 #include <memory>
 #include <vector>
 
-// Assemblage d'une Nintendo 3DS : mémoires, noyau, services, processeur graphique et écrans.
+// Assemblage d'une Nintendo 3DS : mémoires, noyau, services, processeurs graphique et
+// sonore, écrans.
 namespace ravenemu::n3ds {
 
 class GraphicsService;
 class InputService;
 class ServiceManager;
+class SoundService;
 
 struct Settings {
     Language language{Language::english};
@@ -47,18 +50,30 @@ public:
     // Image de l'écran en 0x00RRVVBB, 400 ou 320 pixels sur 240.
     [[nodiscard]] const std::vector<std::uint32_t>& picture(Screen screen);
 
+    // Son de la dernière image, à 32 728,5 Hz ; vide quand le programme est terminé.
+    [[nodiscard]] const std::vector<StereoSample>& sound() const noexcept { return sound_; }
+
     [[nodiscard]] Kernel& kernel() noexcept { return kernel_; }
 
 private:
+    void run_sound_frame();
+
     PhysicalMemory memory_;
     VideoRegisters video_;
     GraphicsProcessor graphics_processor_{memory_};
+    SoundProcessor sound_processor_{memory_};
     Kernel kernel_{memory_};
     std::shared_ptr<ServiceManager> services_;
     std::shared_ptr<GraphicsService> graphics_;
     std::shared_ptr<InputService> input_;
+    std::shared_ptr<SoundService> sound_service_;
     std::vector<std::uint32_t> top_, bottom_;
+    // Le son avance par trames de 160 échantillons, l'image en demande 547 : une
+    // trame d'avance, silencieuse au départ, évite d'en manquer.
+    std::vector<StereoSample> waiting_sound_ = std::vector<StereoSample>(samples_per_sound_frame);
+    std::vector<StereoSample> sound_;
     Ticks next_frame_{cycles_per_frame};
+    Ticks next_sound_frame_{SoundProcessor::cycles_per_frame};
 };
 
 } // namespace ravenemu::n3ds

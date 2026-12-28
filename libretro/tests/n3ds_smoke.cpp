@@ -35,7 +35,7 @@ int av_flags = RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
 std::vector<std::uint32_t> frame;
 unsigned frame_width = 0, frame_height = 0;
 std::size_t audio_frames = 0;
-bool silent = true;
+std::size_t loud_frames = 0;
 std::array<bool, 16> held{};
 int stick_x = 0, stick_y = 0;
 struct Pointer { bool pressed; int x, y; };
@@ -79,7 +79,11 @@ void video(const void* data, unsigned width, unsigned height, std::size_t) {
 }
 std::size_t audio(const std::int16_t* samples, std::size_t frames) {
     audio_frames += frames;
-    silent = silent && std::all_of(samples, samples + 2 * frames, [](std::int16_t sample) { return sample == 0; });
+    for (std::size_t index = 0; index < frames; ++index) {
+        const auto left = samples[2 * index], right = samples[2 * index + 1];
+        if (left == 0x1000 && right == 0x800) ++loud_frames;
+        else check(left == 0 && right == 0, "le son du programme, ou du silence");
+    }
     return frames;
 }
 void input_poll() {}
@@ -149,11 +153,12 @@ void refused_test() {
 void picture_and_sound_test() {
     check(load(test_file()), "programme chargé");
     check(descriptors.size() == 17, "douze boutons, le stick et le stylet décrits");
-    audio_frames = 0;
+    audio_frames = loud_frames = 0;
     run(4);
     check(frame_width == 400 && frame_height == 480 && frame.at(239 * 400) == 0x12'3456, "écran du haut");
     check(frame.at(479 * 400 + 39) == 0 && shown(count) == 1, "écran du bas, centré ; première partie");
-    check(audio_frames == 4 * 547 && silent, "du silence, au bon débit");
+    // Une trame de silence d'avance, puis le son dès que le programme l'a demandé.
+    check(audio_frames == 4 * 547 && loud_frames == 4 * 547 - 160, "le son du programme, au bon débit");
     av_flags = RETRO_AV_ENABLE_VIDEO;
     run(1);
     check(audio_frames == 4 * 547, "son refusé par le frontend");
@@ -266,6 +271,9 @@ void stop_test() {
     run(3);
     held = {};
     check(last_message.find("s'est arrêté") != std::string::npos, "faute du programme : dite à l'écran");
+    audio_frames = loud_frames = 0;
+    run(2);
+    check(audio_frames == 2 * 547 && loud_frames == 0, "un programme arrêté se tait, au bon débit");
     last_message.clear();
     run(3);
     check(last_message.empty() && frame.at(239 * 400) == 0x12'3456 && shown(buttons) == 0xc, "une seule fois, la dernière image reste");

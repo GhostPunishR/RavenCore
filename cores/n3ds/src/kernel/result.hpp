@@ -31,6 +31,7 @@ enum class Module : std::uint32_t {
     fs = 17,
     hid = 19,
     srv = 25,
+    dsp = 41,
     applet = 51,
     config = 64,
 };

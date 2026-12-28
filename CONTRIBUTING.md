@@ -37,7 +37,7 @@ Les tests GB/GBC disposent aussi d'un [runner de conformité](cores/gbc/tests/RE
 | `cores/gba/` | Moteur Game Boy Advance |
 | `cores/nds/` | Moteur Nintendo DS, en construction : pas encore d'API ; son cœur Libretro, RavenNDS, n'est pas encore publié ([plan](docs/nds_melonds_map.md)) |
 | `cores/n64/` | Moteur Nintendo 64, en construction : pas encore d'API ; son cœur Libretro, RavenN64, sert à l'essayer et n'est pas publié ([plan](docs/n64_plan.md)) |
-| `cores/n3ds/` | Moteur Nintendo 3DS, en construction : programmes amateurs en texte et en 3D, sans son ni API ; son cœur Libretro, Raven3DS, sert à l'essayer et n'est pas publié ([plan](docs/3ds_plan.md)) |
+| `cores/n3ds/` | Moteur Nintendo 3DS, en construction : programmes amateurs en texte, en 3D et avec du son, sans API ; son cœur Libretro, Raven3DS, sert à l'essayer et n'est pas publié ([plan](docs/3ds_plan.md)) |
 | `cores/nds/homebrew/` | Homebrew de démonstration du cœur NDS, en C sans libnds, compilé par Clang et ld.lld avec `-DRAVENEMU_NDS_HOMEBREW=ON` ; la ROM `raven_hello.nds` reste dans le répertoire de build |
 | `libretro/` | Cœurs Libretro, leurs métadonnées et leurs tests : `src/common/` (rappels du frontend, journal, format des états, disposition de deux écrans), `src/gameboy/` (RavenGBC et RavenGBA, un fichier par composant), `src/nds/` (RavenNDS), `src/n64/` (RavenN64), `src/n3ds/` (Raven3DS) |
 | `sdk/` | API C (`bridge.h`), fabrique C++ et paquet CMake |
@@ -58,7 +58,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `interrupts/` | interruptions | ✓ | ✓ | ✓ | ✓ | |
 | `timers/` | timers | ✓ | ✓ | ✓ | | |
 | `ppu/` | image : 2D, et 3D du DS, du N64 et de la 3DS (`ppu/raster/`) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `apu/` | son | ✓ | ✓ | ✓ | ✓ | |
+| `apu/` | son | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `cartridge/` | cartouche, avec ses puces de sauvegarde et son horloge | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `input/` | boutons | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `machine/` | assemblage de la console, boucle d'image | ✓ | ✓ | ✓ | ✓ | ✓ |

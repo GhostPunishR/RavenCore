@@ -6,15 +6,16 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Ajouté
 
-- **Cœur Nintendo 3DS, premières étapes** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé, car le son manque. Il n'a pas d'API C.
-  - **Raven3DS, cœur Libretro d'essai** (`ravenemu_n3ds_libretro`) : à essayer dans RetroArch, sans BIOS ni fichier système. Il n'est pas dans les archives publiées ; la CI en fait un aperçu à part (`ravenemu-n3ds-preview-*`). Image des deux écrans, commandes, stylet, sauvegarde `.srm`, langue et région ; ni son, ni états instantanés.
+- **Cœur Nintendo 3DS, premières étapes** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs y tournent, en texte, en 3D et avec du son ; aucun jeu n'a été essayé, car plusieurs services manquent. Il n'a pas d'API C.
+  - **Raven3DS, cœur Libretro d'essai** (`ravenemu_n3ds_libretro`) : à essayer dans RetroArch, sans BIOS ni fichier système. Il n'est pas dans les archives publiées ; la CI en fait un aperçu à part (`ravenemu-n3ds-preview-*`). Image des deux écrans, son, commandes, stylet, sauvegarde `.srm`, langue et région ; pas d'états instantanés.
   - **Processeur** : ARMv6K dans le CPU ARM commun, et l'unité flottante VFP11. Comparés à `qemu-arm` sur 425 000 instructions au hasard, sans différence.
   - **Fichiers** : `.3dsx`, et `.3ds`, `.cci` ou `.cxi` déjà déchiffrés. Un fichier chiffré est refusé avec un message clair.
-  - **Système réécrit** : fils et priorités, synchronisation, mémoire, une quarantaine d'appels système et neuf services.
+  - **Système réécrit** : fils et priorités, synchronisation, mémoire, une quarantaine d'appels système et dix services.
   - **Écrans** par tampon d'image, boutons, stick et stylet.
   - **Sauvegardes et carte SD** : fichiers et dossiers en mémoire, que l'hôte garde d'une partie à l'autre.
   - **Image 3D** (PICA200) : listes de commandes, programmes de sommets et de géométrie, textures, lumière par pixel, texture procédurale, combineurs, brouillard, profondeur, mélange et transferts d'image. Les ombres portées et le gaz manquent.
-  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services`, `n3ds_raven_display`, `n3ds_raven_transfer`, `n3ds_raven_shader`, `n3ds_raven_geometry`, `n3ds_raven_raster`, `n3ds_raven_texture`, `n3ds_raven_lighting`, `n3ds_raven_procedural`, `n3ds_raven_storage`, `n3ds_raven_files`, `libretro_n3ds_screens` et `libretro_smoke_n3ds`.
+  - **Son** : le travail du processeur sonore, réécrit sans son microprogramme. Vingt-quatre voix, PCM 8 et 16 bits et ADPCM, tampons enchaînés ou en boucle, interpolation, filtres, volumes et mélange. Les effets manquent.
+  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services`, `n3ds_raven_display`, `n3ds_raven_transfer`, `n3ds_raven_shader`, `n3ds_raven_geometry`, `n3ds_raven_raster`, `n3ds_raven_texture`, `n3ds_raven_lighting`, `n3ds_raven_procedural`, `n3ds_raven_storage`, `n3ds_raven_files`, `n3ds_raven_sound`, `libretro_n3ds_screens` et `libretro_smoke_n3ds`.
 
 ### Corrigé
 

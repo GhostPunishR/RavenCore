@@ -1,7 +1,7 @@
 // Raven3DS : le cœur Libretro du Nintendo 3DS, à l'essai, sur la console de
 // RavenCore, sans fichier système ni clé de Nintendo : un jeu chiffré est refusé.
 // - Image : les deux écrans l'un sous l'autre, 400 × 480 en XRGB8888, sans relief.
-// - Son : du silence, au bon débit ; le processeur sonore reste à écrire.
+// - Son : celui du processeur sonore, à 32 728,5 Hz ; du silence quand le programme s'arrête.
 // - Manette : la croix, le stick, A, B, X, Y, L, R, Start et Select.
 // - Écran tactile : le pointeur du frontend sur l'écran du bas.
 // - Sauvegarde : SAVE_RAM (save_memory.hpp). La carte SD se vide à la fermeture.
@@ -38,7 +38,7 @@ namespace {
 namespace n3ds = ravenemu::n3ds;
 
 constexpr const char* name = "Raven3DS";
-constexpr std::uint64_t cycles_per_sample = 8192;  // 32 728,5 Hz, le débit du processeur sonore
+constexpr std::uint32_t cycles_per_sample = n3ds::SoundProcessor::cycles_per_sample;
 constexpr double fps = static_cast<double>(n3ds::clock_frequency) / static_cast<double>(n3ds::Console::cycles_per_frame);
 constexpr double sample_rate = static_cast<double>(n3ds::clock_frequency) / static_cast<double>(cycles_per_sample);
 
@@ -52,7 +52,6 @@ struct Game {
     bool pending_save_import = true;
     bool save_too_large = false;
     bool stopped = false;  // le programme a fini, ou commis une faute
-    std::uint64_t silent_cycles = 0;
     Screens screens;
 };
 std::unique_ptr<Game> game;
@@ -133,11 +132,16 @@ void send_picture() {
     const auto image = game->screens.compose(game->console->picture(n3ds::Screen::top), game->console->picture(n3ds::Screen::bottom));
     video_cb(image.pixels, image.width, image.height, image.width * sizeof(std::uint32_t));
 }
-void send_silence(bool deliver) {
-    game->silent_cycles += n3ds::Console::cycles_per_frame;
-    const auto count = static_cast<std::size_t>(game->silent_cycles / cycles_per_sample);
-    game->silent_cycles %= cycles_per_sample;
-    if (deliver) send_audio(std::vector<std::int16_t>(count * 2));
+void send_sound() {
+    constexpr auto usual_count = static_cast<std::size_t>(n3ds::Console::cycles_per_frame / cycles_per_sample);
+    const auto& sound = game->console->sound();
+    std::vector<std::int16_t> samples;
+    samples.reserve((usual_count + 1) * 2);
+    if (!game->stopped)
+        for (const auto& [left, right] : sound) samples.insert(samples.end(), {left, right});
+    // Un programme arrêté se tait, sans priver le frontend de son débit.
+    if (samples.empty()) samples.resize(usual_count * 2);
+    send_audio(samples);
 }
 
 } // namespace
@@ -230,7 +234,7 @@ void retro_run(void) {
         run_console();
         export_save();
         send_picture();
-        send_silence((wanted_av() & RETRO_AV_ENABLE_AUDIO) != 0);
+        if ((wanted_av() & RETRO_AV_ENABLE_AUDIO) != 0) send_sound();
     } catch (const std::exception& error) {
         // Jamais d'exception à travers l'ABI C.
         log_failure(RETRO_LOG_ERROR, "image interrompue", error.what());
