@@ -24,8 +24,8 @@
 /**
  * Raven3DS par sa seule interface Libretro, comme un frontend le voit, sur un
  * programme écrit pour ce test (n3ds_program.hpp) : image, son, commandes, stylet,
- * réglages, sauvegarde, états instantanés, codes de triche, mémoire du jeu, arrêt et
- * redémarrage.
+ * réglages, sauvegarde, états instantanés, codes de triche, mémoire du jeu, arrêt,
+ * redémarrage et relance.
  */
 namespace {
 
@@ -433,6 +433,12 @@ void stop_test() {
     retro_reset();
     run(3);
     check(shown(buttons) == 0 && shown(count) == 2, "redémarré");
+    last_message.clear();
+    held[RETRO_DEVICE_ID_JOYPAD_X] = held[RETRO_DEVICE_ID_JOYPAD_Y] = true;
+    run(1);  // plus longtemps, il se relancerait encore
+    held = {};
+    run(3);
+    check(shown(buttons) == 0 && shown(count) == 3 && last_message.empty(), "le programme s'est relancé, avec sa sauvegarde");
     held[RETRO_DEVICE_ID_JOYPAD_L] = held[RETRO_DEVICE_ID_JOYPAD_R] = true;
     run(3);
     held = {};

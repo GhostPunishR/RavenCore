@@ -20,7 +20,8 @@ class PathArgument;
 class FileService final : public Service {
 public:
     FileService(const Program& program, std::shared_ptr<Storage> storage)
-        : romfs_(program.romfs), program_id_(program.id), homebrew_(program.homebrew), storage_(storage), saves_(std::move(storage)) {}
+        : romfs_(program.romfs), program_id_(program.id), homebrew_(program.homebrew), storage_(storage),
+          saves_(program, std::move(storage)) {}
     void handle(Request& request) override;
     template <class Archive>
     void serialize(Archive& archive) { archive(archives_, priority_); }

@@ -10,11 +10,13 @@
 #include "ppu/graphics_processor.hpp"
 #include "ppu/registers.hpp"
 #include "services/config_service.hpp"
+#include "machine/application_jump.hpp"
 #include "storage/storage.hpp"
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -38,6 +40,7 @@ struct Settings {
     std::shared_ptr<Storage> storage;  // sauvegarde et carte SD, que l'hôte garde ; vides s'il n'en donne pas
     bool recompile{true};       // faux pour tout interpréter, même si l'hôte sait recompiler
     unsigned drawing_helpers{DrawingThreads::suitable_helpers()};  // fils qui peignent avec celui de la machine
+    std::optional<ApplicationJump> arrival;  // le programme est lancé par un autre, ou par lui-même
     Kernel::Log log;            // ce que le programme demande et que le cœur ne sait pas faire
 };
 
@@ -56,6 +59,9 @@ public:
     void run_frame(const Controls& controls);
     // Le programme s'est terminé de lui-même.
     [[nodiscard]] bool finished() const noexcept { return kernel_.finished(); }
+    // Il s'est terminé en se relançant : l'hôte construit une console neuve, avec ceci pour
+    // `arrival`. Absent sinon.
+    [[nodiscard]] std::optional<ApplicationJump> relaunch() const;
     // Image de l'écran en 0x00RRVVBB, 400 ou 320 pixels sur 240.
     [[nodiscard]] const std::vector<std::uint32_t>& picture(Screen screen);
 

@@ -65,7 +65,7 @@ Console::Console(const Program& program, const Settings& settings)
     map_system_pages(kernel_.memory, settings.local_time);
 
     services_ = std::make_shared<ServiceManager>();
-    applets_ = std::make_shared<AppletService>(kernel_, settings.language);
+    applets_ = std::make_shared<AppletService>(kernel_, settings.language, program, settings.arrival);
     graphics_ = std::make_shared<GraphicsService>(kernel_, video_, graphics_processor_);
     input_ = std::make_shared<InputService>(kernel_);
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
@@ -119,6 +119,8 @@ void Console::take_memory_of(Console& previous) noexcept {
     memory_.take_fcram_of(previous.memory_);
     kernel_.memory.follow_physical();
 }
+
+std::optional<ApplicationJump> Console::relaunch() const { return applets_->departure(); }
 
 void Console::set_local_time(std::int64_t local_time) { set_time(kernel_.memory, local_time, kernel_.now()); }
 

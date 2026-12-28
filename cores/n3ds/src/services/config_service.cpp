@@ -1,5 +1,6 @@
 #include "services/config_service.hpp"
 
+#include "services/country_codes.hpp"
 #include "services/owner_profile.hpp"
 #include "services/request.hpp"
 
@@ -10,6 +11,9 @@
 namespace ravenemu::n3ds {
 
 namespace {
+
+constexpr auto unknown_setting =
+    result::make(result::Level::permanent, result::Summary::wrong_argument, result::Module::config, result::not_found_value);
 
 struct Country {
     std::uint8_t code;  // dans la numérotation de la console
@@ -39,6 +43,16 @@ std::vector<std::uint8_t> country_names(std::string_view name) {
         for (std::size_t index = 0; index < name.size(); ++index)
             names[language * name_size + index * 2] = static_cast<std::uint8_t>(name[index]);
     return names;
+}
+
+// Cinq régions du Royaume-Uni ont changé de numéro : 3 à 7 dans la première version,
+// et le suivant dans la seconde, qui tourne en rond.
+std::uint32_t translate_country(std::uint32_t info, bool to_second) noexcept {
+    constexpr std::uint32_t united_kingdom = 110, first = 3, count = 5;
+    const auto region = info >> 16U & 0xffU;
+    if ((info & 0xff00'ffffU) != united_kingdom << 24U || region < first || region >= first + count) return info;
+    const auto moved = first + (region - first + (to_second ? 1 : count - 1)) % count;
+    return (info & 0xff00'ffffU) | moved << 16U;
 }
 
 } // namespace
@@ -72,8 +86,6 @@ std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
 }
 
 void ConfigService::read_block(Request& request) const {
-    constexpr auto unknown_block =
-        result::make(result::Level::permanent, result::Summary::wrong_argument, result::Module::config, result::not_found_value);
     constexpr auto bad_size =
         result::make(result::Level::permanent, result::Summary::wrong_argument, result::Module::config, 0x3ec);
     const auto id = request.word(2);
@@ -82,7 +94,7 @@ void ConfigService::read_block(Request& request) const {
         std::array<char, 48> text{};
         std::snprintf(text.data(), text.size(), "cfg : réglage 0x%08x inconnu", static_cast<unsigned>(id));
         request.kernel().log(text.data());
-        return request.reply(unknown_block);
+        return request.reply(unknown_setting);
     }
     if (request.word(1) != content.size()) return request.reply(bad_size);
     request.space().write_bytes(request.word(4), content);
@@ -110,6 +122,20 @@ void ConfigService::handle(Request& request) {
     case 0x6:  // GetModelNintendo2DS : 0 pour une 2DS
         request.reply(result::success, 2);
         return request.set(2, 1);
+    case 0x8:  // TranslateCountryInfo
+        request.set(2, translate_country(request.word(1), (request.word(2) & 0xffU) != 0));
+        return request.reply(result::success, 2);
+    case 0x9: {  // GetCountryCodeString
+        const auto code = country_code(request.word(1) & 0xffffU);
+        request.reply(code ? result::success : unknown_setting, 2);
+        return request.set(2, code ? static_cast<std::uint32_t>((*code)[0]) | static_cast<std::uint32_t>((*code)[1]) << 8U : 0U);
+    }
+    case 0xa: {  // GetCountryCodeID
+        const std::array<char, 2> letters{static_cast<char>(request.word(1)), static_cast<char>(request.word(1) >> 8U)};
+        const auto number = country_number({letters.data(), letters.size()});
+        request.reply(result::success, 2);
+        return request.set(2, number.value_or(0xff));
+    }
     case 0xb: return request.reply_zeros(1);  // IsNFCSupported : pas sur la première console
     default: return request.unsupported("cfg");
     }

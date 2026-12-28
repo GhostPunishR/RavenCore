@@ -44,6 +44,7 @@ private:
     static constexpr std::uint32_t command_size = 8;  // mots
 
     void write_registers(Request& request, bool masked);
+    void repeat_register(Request& request);
     void read_registers(Request& request);
     void set_buffer(Screen screen, const Buffer& buffer);
     void take_new_buffer(Screen screen);

@@ -23,6 +23,7 @@ constexpr std::uint32_t command_capacity = 15;
 constexpr std::uint32_t command_bytes = 0x20;
 
 constexpr std::uint32_t largest_register_access = 0x80;
+constexpr auto bad_address = result::make(result::Level::usage, result::Summary::invalid_argument, result::Module::gsp, 513);
 
 } // namespace
 
@@ -35,6 +36,7 @@ void GraphicsService::handle(Request& request) {
     switch (request.command()) {
     case 0x01: return write_registers(request, false);  // WriteHWRegs
     case 0x02: return write_registers(request, true);   // WriteHWRegsWithMask
+    case 0x03: return repeat_register(request);         // WriteHWRegRepeat
     case 0x04: return read_registers(request);          // ReadHWRegs
     case 0x05: {                                        // SetBufferSwap
         const Buffer buffer{request.word(2), request.word(3), request.word(4),
@@ -51,6 +53,7 @@ void GraphicsService::handle(Request& request) {
     case 0x1b:  // ResetGpuCore
     case 0x1c:  // SetLedForceOff
     case 0x1e:  // SetInternalPriorities
+    case 0x1f:  // StoreDataCache
         return request.reply(result::success);
     case 0x0b: {  // SetLcdForceBlack
         const auto forced = (request.word(1) & 1U) != 0 ? display_register::forced : 0U;
@@ -75,6 +78,10 @@ void GraphicsService::handle(Request& request) {
         relay_.reset();
         initialized_ = false;
         return request.reply(result::success);
+    case 0x10:  // SetAxiConfigQoSMode
+    case 0x11:  // SetPerfLogMode : les durées restent nulles
+        return request.reply(result::success);
+    case 0x12: return request.reply_zeros(14);  // GetPerfLog
     case 0x18: {  // ImportDisplayCaptureInfo : adresses, format et pas des deux écrans
         request.reply(result::success, 9);
         unsigned word = 2;
@@ -96,7 +103,6 @@ void GraphicsService::handle(Request& request) {
 // --- Registres ---
 
 void GraphicsService::write_registers(Request& request, bool masked) {
-    constexpr auto bad_address = result::make(result::Level::usage, result::Summary::invalid_argument, result::Module::gsp, 513);
     const auto address = VideoRegisters::lcd_begin - 0x20'2000U + request.word(1);
     const auto size = request.word(2);
     if (size > largest_register_access || size % 4U != 0) return request.reply(bad_address);
@@ -111,8 +117,16 @@ void GraphicsService::write_registers(Request& request, bool masked) {
     request.reply(result::success);
 }
 
+// Les mêmes valeurs, l'une après l'autre dans un seul registre : il garde la dernière.
+void GraphicsService::repeat_register(Request& request) {
+    const auto size = request.word(2);
+    auto* target = registers_.find(VideoRegisters::lcd_begin - 0x20'2000U + request.word(1));
+    if (target == nullptr || size > largest_register_access || size % 4U != 0) return request.reply(bad_address);
+    if (size != 0) *target = little_endian<std::uint32_t>(request.read(request.word(4), size), size - 4U);
+    request.reply(result::success);
+}
+
 void GraphicsService::read_registers(Request& request) {
-    constexpr auto bad_address = result::make(result::Level::usage, result::Summary::invalid_argument, result::Module::gsp, 513);
     const auto address = VideoRegisters::lcd_begin - 0x20'2000U + request.word(1);
     const auto size = request.word(2);
     if (size > largest_register_access || size % 4U != 0) return request.reply(bad_address);

@@ -12,11 +12,14 @@
 #include "kernel/synchronization.hpp"
 #include "ppu/display.hpp"
 #include "services/config_service.hpp"
+#include "services/jump_commands.hpp"
 #include "services/service.hpp"
 
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 // « APT:U », la vie de l'application parmi celles du système : réveil, menu HOME, mise
@@ -30,9 +33,13 @@ namespace ravenemu::n3ds {
 
 class AppletService final : public Service {
 public:
-    AppletService(Kernel& kernel, Language language) noexcept : kernel_(kernel), language_(language) {}
+    AppletService(Kernel& kernel, Language language, const Program& program, std::optional<ApplicationJump> arrival)
+        : kernel_(kernel), language_(language), jumps_(program, std::move(arrival)) {}
 
     void handle(Request& request) override;
+
+    // Le programme se relance, avec ce message ; absent tant qu'il ne l'a pas demandé.
+    [[nodiscard]] std::optional<ApplicationJump> departure() const { return jumps_.departure(); }
 
     // Fait vivre une image le petit programme lancé, s'il y en a un. Rend les commandes
     // qui restent à l'application : aucune tant qu'il est là, puis celles que le joueur
@@ -51,14 +58,14 @@ public:
         serialize_applet(archive);
         archive(input_, kept_, capture_);
         archive.optional_object(font_);
-        archive(processor_share_);
+        archive(processor_share_, jumps_);
     }
 
 private:
     static constexpr std::uint32_t largest_message = 0x1000;
     static constexpr std::size_t largest_queue = 0x100;  // le système en a sans doute bien moins
 
-    enum class Command : std::uint32_t { wake_up = 1, request = 2, response = 3, message = 5, wake_up_after_exit = 10, system_request = 16 };
+    enum class Command : std::uint32_t { wake_up = 1, request = 2, response = 3, message = 5, wake_up_after_exit = 10, wake_up_after_pause = 11, wake_up_after_cancel = 12, system_request = 16 };
     struct Message {
         template <class Archive>
         void serialize(Archive& archive) {
@@ -72,11 +79,13 @@ private:
         std::shared_ptr<Object> object;
     };
 
+    [[nodiscard]] bool handle_applets(Request& request);
     void post(Message message);
     void receive_parameter(Request& request, bool remove);
     void send_parameter(Request& request);
     void start_applet(Request& request);
-    void finish_applet();
+    void finish_applet(Command reason);
+    void describe_applet(Request& request) const;
     // Le programme n° `applet_id_`, ou nullptr s'il n'existe pas ici.
     [[nodiscard]] std::unique_ptr<SystemApplet> make_applet() const;
     template <class Archive>
@@ -113,6 +122,7 @@ private:
 
     std::shared_ptr<MemoryBlock> font_;  // préparée à la première demande
     std::uint32_t processor_share_{};
+    JumpCommands jumps_;
 };
 
 } // namespace ravenemu::n3ds

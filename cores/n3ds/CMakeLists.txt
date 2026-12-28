@@ -90,6 +90,7 @@ add_library(n3ds_raven_core STATIC
     src/services/http_service.cpp
     src/services/infrared_service.cpp
     src/services/input_service.cpp
+    src/services/jump_commands.cpp
     src/services/local_wireless_service.cpp
     src/services/microphone_service.cpp
     src/services/module_service.cpp
@@ -129,7 +130,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats modules shadows street_pass)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats modules shadows street_pass jump)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)
