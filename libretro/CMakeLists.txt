@@ -1,8 +1,8 @@
 # Independent shared Libretro adapters over the RavenCore engines: RavenGBC
 # for the Game Boy Color and the Game Boy (one engine, the hardware chosen per
 # game), RavenGBA for the Game Boy Advance, both on the adapter of
-# src/gameboy, RavenNDS for the Nintendo DS and RavenN64 for the Nintendo 64,
-# each on its own (src/nds, src/n64).
+# src/gameboy, RavenNDS for the Nintendo DS, RavenN64 for the Nintendo 64 and
+# Raven3DS for the Nintendo 3DS, each on its own (src/nds, src/n64, src/n3ds).
 
 # Only the Libretro interface is exported. The statically linked engines keep
 # their C++ symbols internal, so they cannot clash with another core loaded
@@ -52,6 +52,8 @@ ravenemu_libretro_core(nds nds_raven_core src/common/screen_layout.cpp src/nds/n
     src/nds/screens.cpp)
 ravenemu_libretro_core(n64 n64_raven_core src/n64/achievements.cpp src/n64/disk.cpp src/n64/game_paks.cpp src/n64/input.cpp src/n64/n64_libretro.cpp
     src/n64/options.cpp src/n64/voice.cpp)
+ravenemu_libretro_core(n3ds n3ds_raven_core src/common/screen_layout.cpp src/n3ds/game_file.cpp src/n3ds/input.cpp src/n3ds/n3ds_libretro.cpp
+    src/n3ds/options.cpp src/n3ds/save_memory.cpp src/n3ds/screens.cpp)
 
 # The smoke test plays one scenario per console: a Game Boy game on RavenGBC as
 # it comes, RavenGBC set to Game Boy Color hardware, a GBA game on RavenGBA.
@@ -80,6 +82,12 @@ if(BUILD_TESTING)
     target_compile_features(libretro_nds_screens_tests PRIVATE cxx_std_20)
     target_compile_options(libretro_nds_screens_tests PRIVATE ${RAVENEMU_WARNING_OPTIONS})
     add_test(NAME libretro_nds_screens COMMAND libretro_nds_screens_tests)
+    # Raven3DS screen layouts, the same way.
+    add_executable(libretro_n3ds_screens_tests tests/n3ds_screens_test.cpp src/n3ds/screens.cpp)
+    target_include_directories(libretro_n3ds_screens_tests PRIVATE include src ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
+    target_compile_features(libretro_n3ds_screens_tests PRIVATE cxx_std_20)
+    target_compile_options(libretro_n3ds_screens_tests PRIVATE ${RAVENEMU_WARNING_OPTIONS})
+    add_test(NAME libretro_n3ds_screens COMMAND libretro_n3ds_screens_tests)
     # RavenNDS, on a ROM written for the test: image, sound, buttons, touch
     # screen, options, cartridge save and states, through the Libretro
     # interface alone.
@@ -102,4 +110,11 @@ if(BUILD_TESTING)
         target_link_libraries(${test} PRIVATE ravenemu_n64_libretro)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
+    # Raven3DS, on a program written for the test, the same way.
+    add_executable(libretro_smoke_n3ds tests/n3ds_smoke.cpp)
+    target_include_directories(libretro_smoke_n3ds PRIVATE include ${PROJECT_SOURCE_DIR}/cores/common/tests/support)
+    target_compile_definitions(libretro_smoke_n3ds PRIVATE RAVENEMU_VERSION="${PROJECT_VERSION}")
+    target_compile_features(libretro_smoke_n3ds PRIVATE cxx_std_20)
+    target_link_libraries(libretro_smoke_n3ds PRIVATE ravenemu_n3ds_libretro)
+    add_test(NAME libretro_smoke_n3ds COMMAND libretro_smoke_n3ds)
 endif()

@@ -5,8 +5,8 @@
 # PLATFORM is linux-*, windows-*, macos-* or android-*; the archive is
 # NAME.tar.gz on Linux, NAME.zip elsewhere, in the current directory.
 # SYSTEM names the cores, gbc and gba by default: the published ones.
-# RavenNDS (nds) and RavenN64 (n64) are not published yet; CI packs each on its
-# own as a preview.
+# RavenNDS (nds), RavenN64 (n64) and Raven3DS (n3ds) are not published yet; CI
+# packs each on its own as a preview.
 set -euo pipefail
 build=$1 platform=$2 name=$3
 shift 3

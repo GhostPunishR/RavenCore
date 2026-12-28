@@ -1,0 +1,250 @@
+// Raven3DS : le cœur Libretro du Nintendo 3DS, à l'essai, sur la console de
+// RavenCore, sans fichier système ni clé de Nintendo : un jeu chiffré est refusé.
+// - Image : les deux écrans l'un sous l'autre, 400 × 480 en XRGB8888, sans relief.
+// - Son : du silence, au bon débit ; le processeur sonore reste à écrire.
+// - Manette : la croix, le stick, A, B, X, Y, L, R, Start et Select.
+// - Écran tactile : le pointeur du frontend sur l'écran du bas.
+// - Sauvegarde : SAVE_RAM (save_memory.hpp). La carte SD se vide à la fermeture.
+// - Pas encore : états instantanés, codes de triche, RetroAchievements.
+#include "common/frontend.hpp"
+#include "common/local_time.hpp"
+
+#include <libretro.h>
+
+#include "machine/console.hpp"
+#include "n3ds/game_file.hpp"
+#include "n3ds/input.hpp"
+#include "n3ds/options.hpp"
+#include "n3ds/save_memory.hpp"
+#include "n3ds/screens.hpp"
+
+#ifndef RAVENEMU_VERSION
+#error "RAVENEMU_VERSION comes from the CMake project version"
+#endif
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace ravenemu::libretro;
+
+namespace {
+
+namespace n3ds = ravenemu::n3ds;
+
+constexpr const char* name = "Raven3DS";
+constexpr std::uint64_t cycles_per_sample = 8192;  // 32 728,5 Hz, le débit du processeur sonore
+constexpr double fps = static_cast<double>(n3ds::clock_frequency) / static_cast<double>(n3ds::Console::cycles_per_frame);
+constexpr double sample_rate = static_cast<double>(n3ds::clock_frequency) / static_cast<double>(cycles_per_sample);
+
+struct Game {
+    n3ds::Program program;  // pour redémarrer
+    std::shared_ptr<n3ds::Storage> storage = std::make_shared<n3ds::Storage>();
+    std::unique_ptr<n3ds::Console> console;
+    SaveMemory save;
+    // Le frontend remplit SAVE_RAM après le chargement : la console la reçoit
+    // avant la première image.
+    bool pending_save_import = true;
+    bool save_too_large = false;
+    bool stopped = false;  // le programme a fini, ou commis une faute
+    std::uint64_t silent_cycles = 0;
+    Screens screens;
+};
+std::unique_ptr<Game> game;
+
+// Date et heure de l'appareil dans son fuseau, en secondes depuis 1970.
+std::int64_t host_time() {
+    const std::tm local = local_time();
+    const auto day = std::chrono::sys_days{std::chrono::year{local.tm_year + 1900} /
+                                           std::chrono::month{static_cast<unsigned>(local.tm_mon + 1)} /
+                                           std::chrono::day{static_cast<unsigned>(local.tm_mday)}};
+    return std::chrono::seconds{day.time_since_epoch()}.count() + local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
+}
+
+void start_console(Game& target) {
+    n3ds::Settings settings;
+    settings.language = n3ds_options::language();
+    settings.region = n3ds_options::region(target.program);
+    settings.local_time = host_time();
+    settings.storage = target.storage;
+    settings.log = [](std::string_view text) { log_line(RETRO_LOG_INFO, std::string{text}); };
+    target.console = std::make_unique<n3ds::Console>(target.program, settings);
+    target.stopped = false;
+}
+
+void import_save_once() {
+    if (!game->pending_save_import) return;
+    game->pending_save_import = false;
+    if (!game->save.restore(*game->storage)) {
+        log_line(RETRO_LOG_ERROR, "sauvegarde illisible");
+        show_message(std::string{name} + " : sauvegarde illisible, le jeu commence sans elle");
+    }
+}
+void export_save() {
+    const auto fits = game->save.update(*game->storage);
+    if (!fits && !game->save_too_large) {
+        log_line(RETRO_LOG_ERROR, "sauvegarde trop grande");
+        show_message(std::string{name} + " : sauvegarde trop grande, elle n'est plus gardée");
+    }
+    game->save_too_large = !fits;
+}
+
+retro_game_geometry geometry(const Screens& screens) {
+    retro_game_geometry shape{};
+    shape.base_width = screens.width();
+    shape.base_height = screens.height();
+    shape.max_width = Screens::max_width;
+    shape.max_height = Screens::max_height;
+    shape.aspect_ratio = static_cast<float>(screens.width()) / static_cast<float>(screens.height());
+    return shape;
+}
+void update_layout() {
+    if (!n3ds_options::updated()) return;
+    const auto layout = n3ds_options::screen_layout();
+    if (layout == game->screens.layout()) return;
+    game->screens.set_layout(layout);
+    auto shape = geometry(game->screens);
+    env_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &shape);
+}
+
+// Le programme s'arrête : sa dernière image reste à l'écran.
+void stop(const std::string& message) {
+    game->stopped = true;
+    log_line(RETRO_LOG_WARN, message);
+    show_message(std::string{name} + " : " + message);
+}
+void run_console() {
+    if (game->stopped) return;
+    try {
+        game->console->run_frame(n3ds_input::read(game->screens));
+        if (game->console->finished()) stop("le programme est terminé");
+    } catch (const std::exception& error) {
+        stop(std::string{"le programme s'est arrêté : "} + error.what());
+    }
+}
+
+void send_picture() {
+    if (!video_cb) return;
+    const auto image = game->screens.compose(game->console->picture(n3ds::Screen::top), game->console->picture(n3ds::Screen::bottom));
+    video_cb(image.pixels, image.width, image.height, image.width * sizeof(std::uint32_t));
+}
+void send_silence(bool deliver) {
+    game->silent_cycles += n3ds::Console::cycles_per_frame;
+    const auto count = static_cast<std::size_t>(game->silent_cycles / cycles_per_sample);
+    game->silent_cycles %= cycles_per_sample;
+    if (deliver) send_audio(std::vector<std::int16_t>(count * 2));
+}
+
+} // namespace
+
+const char* ravenemu::libretro::core_name() noexcept { return name; }
+
+extern "C" {
+
+void retro_set_environment(retro_environment_t callback) {
+    env_cb = callback;
+    if (!env_cb) return;
+    retro_log_callback logging{};
+    log_cb = env_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging) ? logging.log : nullptr;
+    n3ds_options::declare();
+}
+void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
+void retro_set_audio_sample(retro_audio_sample_t callback) { sample_cb = callback; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t callback) { batch_cb = callback; }
+void retro_set_input_poll(retro_input_poll_t callback) { poll_cb = callback; }
+void retro_set_input_state(retro_input_state_t callback) { input_cb = callback; }
+void retro_set_controller_port_device(unsigned, unsigned) {}
+unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+void retro_init(void) {}
+void retro_deinit(void) { game.reset(); }
+
+void retro_get_system_info(struct retro_system_info* info) {
+    if (!info) return;
+    info->library_name = name;
+    info->library_version = RAVENEMU_VERSION;
+    info->valid_extensions = "3dsx|3ds|cci|cxi";
+    info->need_fullpath = true;  // un jeu pèse jusqu'à 4 Gio : lu au fur et à mesure
+    info->block_extract = false;
+}
+void retro_get_system_av_info(struct retro_system_av_info* info) {
+    if (!info) return;
+    info->geometry = geometry(game ? game->screens : Screens{});
+    info->timing.fps = fps;
+    info->timing.sample_rate = sample_rate;
+}
+
+bool retro_load_game(const struct retro_game_info* info) {
+    game.reset();
+    if (!env_cb) return false;
+    if (!info || !info->path || !*info->path) {
+        report_load_failure("aucun fichier de jeu reçu");
+        return false;
+    }
+    enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+    if (!env_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+        report_load_failure("le frontend refuse les pixels XRGB8888");
+        return false;
+    }
+    try {
+        auto loaded = std::make_unique<Game>();
+        loaded->program = n3ds::read_program(open_game_file(info->path));
+        start_console(*loaded);
+        loaded->screens.set_layout(n3ds_options::screen_layout());
+        game = std::move(loaded);
+        n3ds_input::announce();
+        return true;
+    } catch (const std::exception& error) {
+        game.reset();
+        try {
+            report_load_failure(error.what());
+        } catch (const std::exception&) {
+            log_failure(RETRO_LOG_ERROR, "jeu refusé", error.what());
+        }
+        return false;
+    }
+}
+bool retro_load_game_special(unsigned, const struct retro_game_info*, std::size_t) { return false; }
+void retro_unload_game(void) { game.reset(); }
+
+// Une console neuve ; la sauvegarde et la carte SD restent.
+void retro_reset(void) {
+    if (!game) return;
+    try {
+        import_save_once();
+        start_console(*game);
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "redémarrage refusé", error.what());
+    }
+}
+void retro_run(void) {
+    if (!game) return;
+    try {
+        import_save_once();
+        if (poll_cb) poll_cb();
+        update_layout();
+        run_console();
+        export_save();
+        send_picture();
+        send_silence((wanted_av() & RETRO_AV_ENABLE_AUDIO) != 0);
+    } catch (const std::exception& error) {
+        // Jamais d'exception à travers l'ABI C.
+        log_failure(RETRO_LOG_ERROR, "image interrompue", error.what());
+    }
+}
+
+std::size_t retro_serialize_size(void) { return 0; }
+bool retro_serialize(void*, std::size_t) { return false; }
+bool retro_unserialize(const void*, std::size_t) { return false; }
+void retro_cheat_reset(void) {}
+void retro_cheat_set(unsigned, bool, const char*) {}
+unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+
+void* retro_get_memory_data(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? game->save.bytes().data() : nullptr; }
+std::size_t retro_get_memory_size(unsigned id) { return game && id == RETRO_MEMORY_SAVE_RAM ? SaveMemory::capacity : 0; }
+
+} // extern "C"

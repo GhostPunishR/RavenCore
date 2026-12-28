@@ -7,7 +7,7 @@
 #include <string>
 
 // Ce que le frontend donne à un cœur Libretro de RavenCore (RavenGBC, RavenGBA,
-// RavenNDS, RavenN64) : ses fonctions de rappel, les messages au journal et à
+// RavenNDS, RavenN64, Raven3DS) : ses fonctions de rappel, les messages au journal et à
 // l'écran, l'envoi du son. Chaque bibliothèque a les siens.
 namespace ravenemu::libretro {
 

@@ -1,6 +1,6 @@
 # Cœur Nintendo 3DS : plan
 
-Ce document décrit le cœur Nintendo 3DS de RavenCore (`cores/n3ds/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. **De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé.** Il n'a ni son, ni cœur Libretro, ni API C.
+Ce document décrit le cœur Nintendo 3DS de RavenCore (`cores/n3ds/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. **De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé.** Il n'a ni son, ni API C. Son cœur Libretro d'essai, [Raven3DS](#lessayer), n'est pas publié.
 
 ## Règles de travail
 
@@ -78,7 +78,7 @@ Quelques choix :
 | 2. Services | Sauvegardes, données supplémentaires et carte SD ; puis réglages manquants, clavier et autres petits programmes du système | Fichiers faits ; le reste à faire |
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son et mélange des voix | À faire |
-| 5. Libretro | Cœur d'essai, états instantanés, sauvegarde gardée sur l'appareil | À faire |
+| 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil ; puis états instantanés | Cœur d'essai fait ; les états à faire |
 | 6. Vitesse | Recompilation dynamique pour ARM64, rendu par le processeur graphique du téléphone | À faire |
 
 **La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes.
@@ -105,6 +105,22 @@ Pour la 3D, sur les exemples publics de devkitPro, un seul fil de l'hôte :
 Le dernier exemple est le pire cas mesuré : chaque pixel y est redessiné de nombreuses fois. Son temps se répartit entre tous les maillons du tracé, sans point chaud à corriger seul.
 
 Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur, l'image et le son, et un téléphone est plus lent que cette machine.
+
+## L'essayer
+
+Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pas dans les archives publiées : chaque exécution de la [CI](https://github.com/GhostPunishR/RavenCore/actions/workflows/ci.yml) le range dans les artefacts `ravenemu-n3ds-preview-*` (Linux, Windows, macOS, Android 64 et 32 bits). Son code est dans `libretro/src/n3ds/`.
+
+| Fonction | Raven3DS |
+| --- | --- |
+| Fichiers | `.3dsx`, et `.3ds`, `.cci` ou `.cxi` déjà déchiffrés, lus au fur et à mesure et non chargés en entier |
+| Image | Les deux écrans l'un sous l'autre, 400 × 480 ; ou, selon l'option, côte à côte (720 × 240), inversés, ou un seul |
+| Son | Du silence, au bon débit |
+| Commandes | La croix, le stick gauche, A, B, X, Y, L, R, Start et Select ; le stylet par le pointeur, sur l'écran du bas |
+| Horloge | La date et l'heure de l'appareil au lancement |
+| Sauvegarde | Fichier `.srm` de 8 Mio : la sauvegarde et les données supplémentaires en occupent le début. **La carte SD n'est pas gardée** : elle est vide à chaque lancement |
+| Arrêt du programme | S'il se termine ou commet une faute, un message le dit et la dernière image reste ; « Redémarrer » le relance |
+| Options | Disposition des écrans, langue et région de la console |
+| Pas encore | États instantanés, codes de triche, RetroAchievements |
 
 ## Limites connues
 
@@ -143,6 +159,8 @@ Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend
 | `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
 | `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
 | `n3ds_raven_procedural` | Répétitions, formes, couleurs, niveaux et bruit de la texture procédurale |
+
+Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, débit du son, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, arrêt et redémarrage), sur un programme écrit pour lui.
 
 Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`).
 
