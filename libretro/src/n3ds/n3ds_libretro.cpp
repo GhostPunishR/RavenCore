@@ -5,9 +5,12 @@
 // - Manette : la croix, le stick, A, B, X, Y, L, R, Start et Select.
 // - Écran tactile : le pointeur du frontend sur l'écran du bas.
 // - Sauvegarde : SAVE_RAM (save_memory.hpp). La carte SD se vide à la fermeture.
-// - Pas encore : états instantanés, codes de triche, RetroAchievements.
+// - États instantanés : la console entière, sauvegarde et carte SD comprises. À la
+//   lecture, l'horloge du jeu reprend l'heure de l'appareil.
+// - Pas encore : codes de triche, RetroAchievements.
 #include "common/frontend.hpp"
 #include "common/local_time.hpp"
+#include "common/state_container.hpp"
 
 #include <libretro.h>
 
@@ -29,6 +32,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace ravenemu::libretro;
@@ -65,16 +69,26 @@ std::int64_t host_time() {
     return std::chrono::seconds{day.time_since_epoch()}.count() + local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
 }
 
-void start_console(Game& target) {
+std::unique_ptr<n3ds::Console> new_console(const Game& target, std::shared_ptr<n3ds::Storage> storage) {
     n3ds::Settings settings;
     settings.language = n3ds_options::language();
     settings.region = n3ds_options::region(target.program);
     settings.local_time = host_time();
-    settings.storage = target.storage;
+    settings.storage = std::move(storage);
     settings.recompile = n3ds_options::recompile();
     settings.log = [](std::string_view text) { log_line(RETRO_LOG_INFO, std::string{text}); };
-    target.console = std::make_unique<n3ds::Console>(target.program, settings);
+    return std::make_unique<n3ds::Console>(target.program, settings);
+}
+void start_console(Game& target) {
+    target.console = new_console(target, target.storage);
     target.stopped = false;
+}
+
+// Libretro veut une taille fixe : la mémoire du jeu, et de quoi garder à côté les
+// autres mémoires, celle du système, les sauvegardes et la carte SD.
+std::size_t state_capacity() {
+    constexpr std::size_t others = std::size_t{40} << 20U;
+    return game->program.application_memory + others;
 }
 
 void import_save_once() {
@@ -242,9 +256,42 @@ void retro_run(void) {
     }
 }
 
-std::size_t retro_serialize_size(void) { return 0; }
-bool retro_serialize(void*, std::size_t) { return false; }
-bool retro_unserialize(const void*, std::size_t) { return false; }
+std::size_t retro_serialize_size(void) { return game ? state_capacity() : 0; }
+bool retro_serialize(void* data, std::size_t size) {
+    if (!game || !data || size < state_capacity() || game->stopped) return false;
+    try {
+        import_save_once();
+        StatePacker packer{static_cast<std::uint8_t*>(data), state_capacity(), 1};
+        if (packer.add(game->console->save_state())) return true;
+        log_line(RETRO_LOG_WARN, "état instantané trop grand");
+        show_message(std::string{name} + " : trop de fichiers sur la carte SD pour un état instantané");
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_ERROR, "état impossible", error.what());
+    }
+    return false;
+}
+// L'état est lu dans une console neuve, qui ne remplace l'ancienne qu'une fois
+// l'état accepté. Ses sauvegardes deviennent alors celles du jeu.
+bool retro_unserialize(const void* data, std::size_t size) {
+    if (!game || !data) return false;
+    try {
+        const auto states = unpack_states(static_cast<const std::uint8_t*>(data), size, 1);
+        if (!states) return false;
+        auto storage = std::make_shared<n3ds::Storage>();
+        auto console = new_console(*game, storage);
+        console->load_state(states->front());
+        console->set_local_time(host_time());
+        game->console = std::move(console);
+        game->storage = std::move(storage);
+        game->pending_save_import = game->stopped = false;
+        game->save.forget();
+        export_save();
+        return true;
+    } catch (const std::exception& error) {
+        log_failure(RETRO_LOG_WARN, "état refusé", error.what());
+        return false;
+    }
+}
 void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned, bool, const char*) {}
 unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }

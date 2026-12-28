@@ -59,7 +59,7 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | `font/` | Police dessinée pour RavenCore : traits de chaque caractère (`glyph_paths`), rendu à toute taille (`stroke_font`), et mise au format que le système prête aux programmes (`system_font`) |
 | `storage/` | Fichiers modifiables : arborescence en mémoire (`file_tree`), sauvegarde, données supplémentaires et carte SD (`storage`) |
 | `input/` | Boutons, stick et stylet |
-| `machine/` | Assemblage de la console, une image à la fois |
+| `machine/` | Assemblage de la console, une image à la fois (`console`) ; états instantanés (`console_state`) et objets qu'ils numérotent (`object_archive`) |
 
 Quelques choix :
 
@@ -72,6 +72,7 @@ Quelques choix :
 - **Réservations de `LDREX` perdues à chaque tranche** et à chaque changement de fil : l'autre processeur a pu écrire entre-temps.
 - **Priorité héritée** : un fil qui tient un mutex prend l'urgence du plus pressé de ceux qui l'attendent.
 - **Fichiers modifiables en mémoire, gardés par l'hôte.** Le cœur ne touche jamais au disque : il rend la sauvegarde en octets, et l'hôte la relit au lancement suivant. Un jeu ne voit que son arborescence, jamais les fichiers de l'appareil. La place est bornée : 32 Mio par sauvegarde, 128 Mio pour la carte SD.
+- **Un état instantané se relit toujours dans une console neuve**, qui ne remplace l'ancienne qu'une fois l'état accepté en entier : un état refusé ne change rien à la partie. Les objets du noyau (fils, événements, sessions, fichiers ouverts…) y sont numérotés à leur première rencontre, et chaque lien cite un numéro. Des mémoires, seules les pages qui ne sont pas à zéro sont écrites. Chaque composant vérifie ses propres valeurs à la lecture : une file, un index ou un lien impossible fait refuser l'état.
 - **Rien n'est cru sur parole.** Une adresse, une taille ou une poignée vient du programme, donc peut-être d'un fichier abîmé : chaque accès vérifie la page et ses droits. Une faute arrête le programme avec son motif, son fil et son instruction ; elle n'atteint pas l'hôte.
 - **Ce que le cœur ne sait pas faire se voit** : service absent, commande inconnue ou réglage inconnu sont notés au journal, et le programme reçoit une erreur.
 - **Le processeur graphique finit aussitôt.** Une liste de commandes est dessinée au moment où elle est envoyée, et son interruption suit. Un jeu ne voit donc pas le temps que son image aurait pris sur la console.
@@ -91,7 +92,7 @@ Quelques choix :
 | 2. Services | Sauvegardes, données supplémentaires et carte SD ; réglages ; réseau, amis, micro et caméras, absents mais répondants ; clavier, message d'erreur et choix de Mii | Fait, sauf quelques services (voir les limites) |
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; ancien service « csnd » ; puis effets | Fait, sauf les effets |
-| 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil ; puis états instantanés | Cœur d'essai fait ; les états à faire |
+| 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil, états instantanés | Fait |
 | 6. Vitesse | Recompilation dynamique pour ARM64 ; tracé sur plusieurs fils ; puis, s'il le faut, tracé par le processeur graphique du téléphone | Recompilation et tracé sur plusieurs fils faits |
 
 **La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes. Pour les processeurs, la recompilation y répond. Pour l'image, le tracé sur plusieurs fils y répond en partie ; un essai sur de vrais jeux et de vrais téléphones dira s'il suffit.
@@ -134,11 +135,12 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | Son | Stéréo, à 32 728,5 Hz |
 | Commandes | La croix, le stick gauche, A, B, X, Y, L, R, Start et Select ; le stylet par le pointeur, sur l'écran du bas |
 | Clavier du système | Au stylet ; ou la croix pour choisir une touche, A pour la presser, B pour effacer, X pour les majuscules, Y pour l'espace, L et R pour déplacer le curseur, Select pour changer de page, Start pour valider |
-| Horloge | La date et l'heure de l'appareil au lancement |
+| Horloge | La date et l'heure de l'appareil, au lancement et à la reprise d'un état |
 | Sauvegarde | Fichier `.srm` de 8 Mio : la sauvegarde et les données supplémentaires en occupent le début. **La carte SD n'est pas gardée** : elle est vide à chaque lancement |
+| États instantanés | La console entière, sauvegarde et carte SD comprises. Un état n'est accepté que par le programme qui l'a créé, et par la même version du format. Le cœur annonce la taille du pire cas, 104 Mio pour un programme amateur, comme Libretro le demande ; ce qui sert vraiment pèse de 0,3 à 2,6 Mio sur les exemples publics, et le reste, à zéro, disparaît si le frontend compresse ses états |
 | Arrêt du programme | S'il se termine ou commet une faute, un message le dit et la dernière image reste ; « Redémarrer » le relance |
 | Options | Disposition des écrans, langue et région de la console, processeurs recompilés ou interprétés |
-| Pas encore | États instantanés, codes de triche, RetroAchievements |
+| Pas encore | Codes de triche, RetroAchievements |
 
 ## Limites connues
 
@@ -165,7 +167,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Vérifications
 
-**Dans le dépôt**, vingt-sept exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, vingt-huit exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -196,10 +198,11 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
 | `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
 | `n3ds_raven_procedural` | Répétitions, formes, couleurs, niveaux et bruit de la texture procédurale |
+| `n3ds_raven_state` | États instantanés : fils en attente, fichiers ouverts, clavier affiché, services en plein travail, heure ; états tronqués, abîmés ou d'un autre programme |
 
-Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, son du programme, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, arrêt et redémarrage), sur un programme écrit pour lui.
+Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, son du programme, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, états instantanés, arrêt et redémarrage), sur un programme écrit pour lui.
 
-Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`).
+Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`), et l'écriture des états avec `ravenemu_state_archive`.
 
 **En local**, hors du dépôt et de la CI :
 

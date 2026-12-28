@@ -21,7 +21,7 @@
 /**
  * Raven3DS par sa seule interface Libretro, comme un frontend le voit, sur un
  * programme écrit pour ce test (n3ds_program.hpp) : image, son, commandes, stylet,
- * réglages, sauvegarde, arrêt et redémarrage.
+ * réglages, sauvegarde, états instantanés, arrêt et redémarrage.
  */
 namespace {
 
@@ -135,7 +135,7 @@ void metadata_test() {
     check(std::abs(av.timing.fps - 59.83) < 0.01 && std::abs(av.timing.sample_rate - 32'728.5) < 0.1, "débits");
     for (const auto* key : {"ravenemu_n3ds_screen_layout", "ravenemu_n3ds_language", "ravenemu_n3ds_region", "ravenemu_n3ds_processor"})
         check(std::find(declared_options.begin(), declared_options.end(), key) != declared_options.end(), "options déclarées");
-    check(retro_serialize_size() == 0 && !retro_serialize(nullptr, 0) && !retro_unserialize(nullptr, 0), "pas encore d'états instantanés");
+    check(retro_serialize_size() == 0 && !retro_serialize(nullptr, 0) && !retro_unserialize(nullptr, 0), "sans jeu, pas d'état");
     check(!save_ram() && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) == 0, "sans jeu, pas de sauvegarde");
 }
 
@@ -243,6 +243,54 @@ void save_test() {
     retro_unload_game();
 }
 
+void state_test() {
+    check(load(test_file()), "programme chargé");
+    run(4);
+    const auto size = retro_serialize_size();
+    std::vector<std::uint8_t> state(size);
+    check(size > (std::size_t{64} << 20U) && retro_serialize(state.data(), size), "état pris");
+    check(!retro_serialize(state.data(), size - 1) && !retro_serialize(nullptr, size), "tampon trop petit, ou absent");
+    const auto first = save_file();
+
+    // Une autre partie commence ; l'état ramène la première et sa sauvegarde.
+    retro_reset();
+    run(3);
+    check(shown(count) == 2 && save_file() != first, "deuxième partie");
+    check(retro_serialize_size() == size && retro_unserialize(state.data(), size), "état repris");
+    check(save_file() == first, "sauvegarde de l'état donnée au frontend");
+    held[RETRO_DEVICE_ID_JOYPAD_A] = true;
+    loud_frames = 0;
+    run(2);
+    held = {};
+    check(shown(count) == 1 && shown(buttons) == 1 && loud_frames == 2 * 547, "la première partie continue, son compris");
+
+    // Un état abîmé ou d'un autre programme est refusé sans toucher à la partie.
+    // Dans l'ordre : le paquet, la longueur, la signature, la version et l'empreinte du programme.
+    for (const std::size_t at : {std::size_t{0}, std::size_t{6}, std::size_t{8}, std::size_t{12}, std::size_t{20}}) {
+        auto damaged = state;
+        damaged[at] ^= 0xffU;
+        check(!retro_unserialize(damaged.data(), size), "état abîmé");
+    }
+    check(!retro_unserialize(state.data(), 100) && !retro_unserialize(state.data(), 0) && !retro_unserialize(nullptr, size), "état tronqué");
+    run(2);
+    check(shown(count) == 1 && shown(buttons) == 0, "la partie continue");
+    retro_unload_game();
+    check(load(test_file(1)) && !retro_unserialize(state.data(), size), "état d'un autre programme");
+    retro_unload_game();
+
+    // Le frontend peut reprendre un état avant la première image : sa sauvegarde l'emporte.
+    check(load(test_file()) && retro_unserialize(state.data(), size) && save_file() == first, "état repris au lancement");
+    // Un programme arrêté n'a plus d'état ; un état d'avant le ranime.
+    held[RETRO_DEVICE_ID_JOYPAD_START] = held[RETRO_DEVICE_ID_JOYPAD_SELECT] = true;
+    run(3);
+    held = {};
+    auto stopped = state;
+    check(!retro_serialize(stopped.data(), size) && retro_unserialize(state.data(), size), "programme arrêté, puis ranimé");
+    run(2);
+    check(shown(count) == 1 && shown(buttons) == 0, "il répond de nouveau");
+    retro_unload_game();
+}
+
 void settings_test() {
     constexpr unsigned japan = 0, america = 1, europe = 2;
     constexpr unsigned english = 1, french = 2, italian = 4;
@@ -306,6 +354,7 @@ int main() {
         controls_test();
         touch_and_layout_test();
         save_test();
+        state_test();
         settings_test();
         stop_test();
         retro_deinit();

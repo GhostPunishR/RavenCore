@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -22,10 +23,12 @@ public:
     // Recopie la sauvegarde si elle a changé ; faux si elle ne tient pas : la
     // copie d'avant reste.
     [[nodiscard]] bool update(const ravenemu::n3ds::Storage& storage);
+    // La sauvegarde a changé tout entière : la prochaine copie se fera.
+    void forget() noexcept { revision_.reset(); }
 
 private:
     std::vector<std::uint8_t> bytes_ = std::vector<std::uint8_t>(capacity);
-    std::uint64_t revision_{};
+    std::optional<std::uint64_t> revision_{0};  // recopiée en dernier
 };
 
 } // namespace ravenemu::libretro
