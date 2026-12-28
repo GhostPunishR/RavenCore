@@ -13,6 +13,7 @@ namespace result {
 enum class Level : std::uint32_t { success = 0, info = 1, status = 25, permanent = 27, usage = 28 };
 enum class Summary : std::uint32_t {
     success = 0,
+    nothing_happened = 1,
     out_of_resource = 3,
     not_found = 4,
     invalid_state = 5,

@@ -1,6 +1,6 @@
 # Cœur Nintendo 3DS : plan
 
-Ce document décrit le cœur Nintendo 3DS de RavenCore (`cores/n3ds/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. **De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé.** Il n'a ni son, ni sauvegardes, ni cœur Libretro, ni API C.
+Ce document décrit le cœur Nintendo 3DS de RavenCore (`cores/n3ds/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. **De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé.** Il n'a ni son, ni cœur Libretro, ni API C.
 
 ## Règles de travail
 
@@ -46,12 +46,13 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | --- | --- |
 | `cpu/` | Processeur ARM11 en mode utilisateur (`processor`), sur le CPU ARM commun (`cores/common/arm/`, ARMv6K) ; unité flottante VFP11 (`float_unit`) |
 | `kernel/` | Noyau : ordonnanceur, attente et priorités (`kernel`), fils (`thread`), événements, mutex, sémaphores et minuteries (`synchronization`), poignées (`handle_table`), mémoire du programme (`process_memory`), appels système (`system_calls`), pages d'information lues par les programmes (`system_pages`), horloge (`clock`), codes de retour (`result`) |
-| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `file_session`), « cfg:u » (`config_service`), « ptm:u » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`) |
+| `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `archive`, `save_commands`, `path_argument`, `file_session`, `folder_session`), « cfg:u » (`config_service`), « ptm:u » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`) |
 | `memory/` | Mémoires physiques (`physical_memory`), pages et droits vus par le programme (`address_space`), pages libres (`page_allocator`) |
 | `cartridge/` | Lecture des fichiers : `threedsx`, `ncsd`, `ncch`, `exefs`, `romfs`, code compressé (`code_compression`), accès borné au fichier (`file_view`), programme prêt à charger (`program`) |
 | `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
 | `ppu/geometry/` | Des sommets aux triangles : lecture (`vertex_loader`), programmes de sommets et de géométrie (`shader_unit`, `shader_instruction`, `shader_port`), assemblage (`primitive_assembler`), découpe (`clipper`), enchaînement (`geometry_pipeline`) |
 | `ppu/raster/` | Des triangles aux pixels : tracé (`rasterizer`, `triangle`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
+| `storage/` | Fichiers modifiables : arborescence en mémoire (`file_tree`), sauvegarde, données supplémentaires et carte SD (`storage`) |
 | `input/` | Boutons, stick et stylet |
 | `machine/` | Assemblage de la console, une image à la fois |
 
@@ -62,6 +63,7 @@ Quelques choix :
 - **Personne n'est prêt : l'horloge avance d'un coup** jusqu'à la prochaine échéance. Un programme qui attend la prochaine image ne coûte presque rien.
 - **Réservations de `LDREX` perdues à chaque tranche** et à chaque changement de fil : l'autre processeur a pu écrire entre-temps.
 - **Priorité héritée** : un fil qui tient un mutex prend l'urgence du plus pressé de ceux qui l'attendent.
+- **Fichiers modifiables en mémoire, gardés par l'hôte.** Le cœur ne touche jamais au disque : il rend la sauvegarde en octets, et l'hôte la relit au lancement suivant. Un jeu ne voit que son arborescence, jamais les fichiers de l'appareil. La place est bornée : 32 Mio par sauvegarde, 128 Mio pour la carte SD.
 - **Rien n'est cru sur parole.** Une adresse, une taille ou une poignée vient du programme, donc peut-être d'un fichier abîmé : chaque accès vérifie la page et ses droits. Une faute arrête le programme avec son motif, son fil et son instruction ; elle n'atteint pas l'hôte.
 - **Ce que le cœur ne sait pas faire se voit** : service absent, commande inconnue ou réglage inconnu sont notés au journal, et le programme reçoit une erreur.
 - **Le processeur graphique finit aussitôt.** Une liste de commandes est dessinée au moment où elle est envoyée, et son interruption suit. Un jeu ne voit donc pas le temps que son image aurait pris sur la console.
@@ -73,10 +75,10 @@ Quelques choix :
 | Étape | Contenu | État |
 | --- | --- | --- |
 | 1. Fondations | Processeur, flottants, mémoire, lecture des fichiers, noyau, premiers services, écrans par tampon d'image, commandes | Fait ; codes de retour à vérifier |
-| 2. Services | Sauvegardes, carte SD, archives et réglages manquants, clavier et autres petits programmes du système | À faire |
+| 2. Services | Sauvegardes, données supplémentaires et carte SD ; puis réglages manquants, clavier et autres petits programmes du système | Fichiers faits ; le reste à faire |
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son et mélange des voix | À faire |
-| 5. Libretro | Cœur d'essai, états instantanés, sauvegardes | À faire |
+| 5. Libretro | Cœur d'essai, états instantanés, sauvegarde gardée sur l'appareil | À faire |
 | 6. Vitesse | Recompilation dynamique pour ARM64, rendu par le processeur graphique du téléphone | À faire |
 
 **La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes.
@@ -106,12 +108,14 @@ Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend
 
 ## Limites connues
 
-- **Aucun jeu du commerce n'a été essayé**, faute de sauvegardes et de son : la plupart s'arrêteraient au démarrage.
+- **Aucun jeu du commerce n'a été essayé**, faute de son et de plusieurs services : la plupart s'arrêteraient au démarrage.
 - **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place. Pour les ombres, les sources ci-dessus nomment les registres sans dire ce que la console range dans la carte d'ombre, ni comment elle la relit.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
 - **Police du système** : elle appartient à Nintendo et n'est pas fournie. Un programme qui la demande reçoit une erreur, et peut s'arrêter.
 - **Relief** : l'écran du haut montre l'image de l'œil gauche.
 - **Codes de retour** : plusieurs sont déduits de la façon dont ils sont construits, sans source qui donne leur valeur exacte (trop de fils, fichier absent, service absent). Un programme qui les compare un à un pourrait s'y tromper.
+- **Sauvegardes** : chaque écriture est gardée aussitôt. Sur la console, un jeu qui ne valide pas ses changements les perd. Les anciennes commandes de préparation, que libctru n'utilise plus, manquent : le journal les note.
+- **Carte SD** : les majuscules comptent dans les noms, contrairement à une vraie carte. Les archives du système (données partagées, mémoire interne) n'existent pas.
 - **Appels système** : ceux des programmes ordinaires. Les ports créés par le programme, le débogage et les processus manquent.
 - **Priorités** : deux fils de même priorité ne se partagent pas le processeur ; l'un tourne jusqu'à ce qu'il attende. La part du second processeur accordée à une application n'est pas limitée.
 - **Limites par application** : celle des fils (32) est appliquée ; celles des autres objets sont annoncées sans l'être, et la table des poignées a 1 024 places.
@@ -120,7 +124,7 @@ Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend
 
 ## Vérifications
 
-**Dans le dépôt**, treize exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, quinze exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -129,6 +133,8 @@ Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend
 | `n3ds_raven_cartridge` | Fichiers de chaque format, abîmés, tronqués ou chiffrés |
 | `n3ds_raven_kernel` | Fils, priorités, synchronisation, attente, mémoire, poignées, limites |
 | `n3ds_raven_services` | Chaque service, interrogé comme par un programme |
+| `n3ds_raven_storage` | Arborescence, place, octets gardés, tronqués ou abîmés |
+| `n3ds_raven_files` | Sauvegarde, données supplémentaires et carte SD, demandées comme par un programme |
 | `n3ds_raven_display` | Formats des tampons, sens de l'image, remplissages |
 | `n3ds_raven_transfer` | Copies et conversions d'image, réductions, pavés |
 | `n3ds_raven_shader` | Instructions des programmes de sommets, sauts, boucles, constantes |
@@ -145,5 +151,6 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 - **Processeur** comparé à `qemu-arm` sur des programmes tirés au hasard : 180 000 instructions entières et 245 000 flottantes, sans différence.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.
+- **Fichiers** : l'exemple public `sdmc` affiche son image lue sur la carte SD. Un programme écrit pour l'occasion, sur la couche fichiers de libctru, crée, ajoute, tronque, liste, renomme et efface, puis retrouve sa sauvegarde à la partie suivante. Plus d'un million de messages au hasard à « fs:USER », sous ASan et UBSan, ne font rien tomber.
 - **Vingt exemples 3D publics de devkitPro**, compilés sur place avec citro3d et citro2d : cubes texturés, relief, théière à contours, cube d'environnement, brouillard, particules, programmes de géométrie, écran de 800 colonnes. Dix-neuf donnent une image cohérente, jugée à l'œil : aucune console n'a servi de comparaison. Le vingtième s'arrête, car il demande la police du système.
 - **Listes graphiques au hasard** : plus de 2 000 listes de commandes, dont plus de 1 000 sous ASan et UBSan, avec des adresses, des tailles et des programmes quelconques. Aucun accès hors limites ; la plus longue prend 1,7 s hors ASan.

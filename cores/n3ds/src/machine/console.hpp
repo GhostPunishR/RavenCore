@@ -8,6 +8,7 @@
 #include "ppu/graphics_processor.hpp"
 #include "ppu/registers.hpp"
 #include "services/config_service.hpp"
+#include "storage/storage.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -24,6 +25,7 @@ struct Settings {
     Language language{Language::english};
     Region region{Region::europe};
     std::int64_t local_time{};  // heure de la console au démarrage, en secondes depuis 1970
+    std::shared_ptr<Storage> storage;  // sauvegarde et carte SD, que l'hôte garde ; vides s'il n'en donne pas
     Kernel::Log log;            // ce que le programme demande et que le cœur ne sait pas faire
 };
 

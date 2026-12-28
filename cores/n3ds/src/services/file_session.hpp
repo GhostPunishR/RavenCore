@@ -1,22 +1,34 @@
 #pragma once
 
-#include "cartridge/file_view.hpp"
+#include "services/open_file.hpp"
 #include "services/service.hpp"
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 
-// Fichier ouvert en lecture par le programme.
+// Lien du programme vers un fichier ouvert, entier ou en partie.
 namespace ravenemu::n3ds {
 
 class FileSession final : public Service {
 public:
-    explicit FileSession(FileView file) noexcept : file_(std::move(file)) {}
+    struct Part {
+        std::uint64_t begin{};
+        std::uint64_t size{};
+    };
+    explicit FileSession(std::shared_ptr<OpenFile> file, std::optional<Part> part = std::nullopt) noexcept
+        : file_(std::move(file)), part_(part) {}
     void handle(Request& request) override;
 
 private:
+    [[nodiscard]] std::uint64_t begin() const noexcept { return part_ ? part_->begin : 0; }
+    [[nodiscard]] std::uint64_t size() const noexcept;
     void read(Request& request);
+    void write(Request& request);
+    void open_part(Request& request);
 
-    FileView file_;
+    std::shared_ptr<OpenFile> file_;
+    std::optional<Part> part_;  // une partie se lit seulement
     std::uint32_t priority_{};
 };
 

@@ -27,7 +27,7 @@ Console::Console(const Program& program, const Settings& settings)
     for (const auto* name : {"APT:U", "APT:A", "APT:S"}) services_->add(name, applets);
     services_->add("gsp::Gpu", graphics_);
     services_->add("hid:USER", input_);
-    services_->add("fs:USER", std::make_shared<FileService>(program.romfs));
+    services_->add("fs:USER", std::make_shared<FileService>(program, settings.storage ? settings.storage : std::make_shared<Storage>()));
     services_->add("cfg:u", std::make_shared<ConfigService>(settings.language, settings.region));
     services_->add("ptm:u", std::make_shared<PowerService>());
     services_->add("ndm:u", std::make_shared<NetworkDaemonService>());
