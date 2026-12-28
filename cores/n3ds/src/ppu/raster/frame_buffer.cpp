@@ -115,15 +115,27 @@ bool FrameBuffer::configure(const GpuRegisters& registers) noexcept {
     if (pixels == 0 || layout_.width % block != 0) return false;
     if (color_mask_ != 0) {
         const auto bytes = with_color_format([](auto format) { return decltype(format)::size; });
-        color_ = memory_.range((registers[reg::color_address] & 0x0fff'fff8U) << 3U, pixels * bytes);
+        color_address_ = (registers[reg::color_address] & 0x0fff'fff8U) << 3U;
+        color_ = memory_.range(color_address_, pixels * bytes);
         if (color_.empty()) return false;
     }
     if (depth_tests_ || depth_writes_ || stencil_tests_) {
         const auto bytes = with_depth_format([](auto format) { return decltype(format)::size; });
-        depth_ = memory_.range((registers[reg::depth_address] & 0x0fff'fff8U) << 3U, pixels * bytes);
+        depth_address_ = (registers[reg::depth_address] & 0x0fff'fff8U) << 3U;
+        depth_ = memory_.range(depth_address_, pixels * bytes);
         if (depth_.empty()) return false;
     }
     return true;
+}
+
+void FrameBuffer::list_uses(MemoryUses& uses) const {
+    // Rangement : dimensions, sens, taille des blocs, format, et couleur ou profondeur.
+    const auto shape = layout_.width | height_ << 11U | (upside_down_ ? 1U : 0U) << 22U | (layout_.large_blocks ? 1U : 0U) << 23U;
+    if (color_mask_ != 0)
+        uses.add({color_address_, color_address_ + std::uint64_t{color_.size()}, shape | 1U << 24U | static_cast<std::uint32_t>(color_format_) << 26U, true});
+    if (depth_tests_ || depth_writes_ || stencil_tests_)
+        uses.add({depth_address_, depth_address_ + std::uint64_t{depth_.size()}, shape | 2U << 24U | static_cast<std::uint32_t>(depth_format_) << 26U,
+                  depth_writes_ || stencil_writes_});
 }
 
 // --- Tests ---

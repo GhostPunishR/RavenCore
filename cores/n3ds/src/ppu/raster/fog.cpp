@@ -6,10 +6,10 @@ namespace ravenemu::n3ds {
 
 namespace reg = gpu_register;
 
-void Fog::write_table(std::uint32_t index, std::uint32_t value) noexcept {
+void Fog::write_table(std::uint32_t index, std::uint32_t value) {
     // Valeur sur 11 bits, puis écart signé sur 13 bits avec l'entrée suivante.
     const auto difference = static_cast<std::int32_t>(value << 19U) >> 19;
-    table_[index % table_size] = {static_cast<float>(value >> 13U & 0x7ffU) / 2047.0F, static_cast<float>(difference) / 2047.0F};
+    table_.edit()[index % table_size] = {static_cast<float>(value >> 13U & 0x7ffU) / 2047.0F, static_cast<float>(difference) / 2047.0F};
 }
 
 void Fog::configure(const GpuRegisters& registers) noexcept {
@@ -20,12 +20,13 @@ void Fog::configure(const GpuRegisters& registers) noexcept {
 }
 
 void Fog::apply(const FragmentBatch& batch, ColorBatch& colors) const noexcept {
+    const auto& table = *table_;
     PerFragment<std::uint32_t> shares{};
     for (std::uint32_t index = 0; index < batch.count; ++index) {
         const auto depth = flipped_ ? 1.0F - batch.depth[index] : batch.depth[index];
         const auto place = std::clamp(depth, 0.0F, 1.0F) * static_cast<float>(table_size);
         const auto number = std::min(static_cast<std::uint32_t>(place), table_size - 1U);
-        const auto& entry = table_[number];
+        const auto& entry = table[number];
         const auto share = entry.value + entry.difference * (place - static_cast<float>(number));
         shares[index] = static_cast<std::uint32_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.5F);
     }

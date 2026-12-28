@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 
 namespace ravenemu::n3ds {
 
@@ -10,7 +11,12 @@ namespace {
 
 namespace reg = gpu_register;
 
-constexpr std::uint32_t triangle_work = 32;  // préparation d'un triangle, en pixels
+// Préparations, comptées en pixels.
+constexpr std::uint32_t triangle_work = 32;
+constexpr std::uint32_t settings_work = 256;
+// Une liste ordinaire dessine dans quelques zones. Au-delà, mieux vaut repartir de zéro
+// que tenir un long registre.
+constexpr std::size_t uses_limit = 64;
 
 } // namespace
 
@@ -25,16 +31,76 @@ void Rasterizer::write(std::uint32_t number, std::uint32_t value) {
     if (number >= reg::procedural_data && number < reg::procedural_data + 8U)
         return settings_.procedural.write_table(registers_[reg::procedural_index], value);
     if (number >= reg::lighting_data && number < reg::lighting_data + 8U) return settings_.lighting.write_table(registers_[reg::lighting_index], value);
-    if (number == reg::texture_config && (value >> 16U & 1U) != 0) forget_textures();
-    // Le programme peut relire comme texture l'image qu'il vient de dessiner.
-    if (number == reg::buffer_write_back || number == reg::buffer_forget) forget_textures();
 }
 
-void Rasterizer::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
-    if (stale_) {
-        stale_ = false;
-        settings_.configure(registers_, log);
+// --- Ordre des tracés ---
+
+void Rasterizer::forget_textures() noexcept {
+    ++texture_age_;
+    drawn_.clear();
+}
+
+void Rasterizer::finish() {
+    threads_.finish();
+    batch_uses_.clear();
+    unfinished_.clear();
+    stale_ = true;
+}
+
+void Rasterizer::next_batch() {
+    threads_.submit();
+    batch_uses_ = uses_;
+    listed_ = false;
+}
+
+void Rasterizer::read_list(const MemoryUse& list) {
+    list_.clear();
+    list_.add(list);
+    reads_ = list_;
+    check_reads();
+}
+
+void Rasterizer::begin(const MemoryUses& vertices) {
+    reads_ = list_;
+    reads_.add(vertices);
+    check_reads();
+}
+
+void Rasterizer::check_reads() {
+    // Les réglages en cours comptent parmi ces zones : ils seront relevés à nouveau.
+    if (unfinished_.conflicts(reads_)) finish();
+    // Ce qui obligeait à peindre triangle par triangle a pu cesser.
+    if (alone_) stale_ = true;
+}
+
+void Rasterizer::configure() {
+    budget_.spend(settings_work);
+    settings_.configure(registers_, log);
+    uses_.clear();
+    if (settings_.drawable) {
+        settings_.list_uses(uses_);
+        order_drawing();
     }
+    listed_ = false;
+    stale_ = false;
+}
+
+void Rasterizer::order_drawing() {
+    // Le programme peut relire comme texture l'image qu'il vient de dessiner.
+    const bool redrawn = drawn_.conflicts(uses_);
+    alone_ = uses_.conflicts_within() || uses_.conflicts(reads_);
+    if (alone_ || unfinished_.size() >= uses_limit) finish();
+    else if (redrawn || batch_uses_.conflicts(uses_)) next_batch();
+    if (alone_ || redrawn || drawn_.size() >= uses_limit) forget_textures();
+    batch_uses_.add(uses_);
+    unfinished_.add_written(uses_);
+    drawn_.add_written(uses_);
+}
+
+// --- Triangles ---
+
+void Rasterizer::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
+    if (stale_) configure();
     if (!settings_.drawable || budget_.spent()) return;
     budget_.spend(triangle_work);
     if (!settings_.flat && !settings_.lights) return draw_polygon(clipper_.clip(a, b, c, settings_.clip_plane));
@@ -87,7 +153,12 @@ void Rasterizer::draw(const ScreenVertex& a, const ScreenVertex& b, const Screen
     prepared.begin = std::max(first_row, settings_.visible.bottom);
     prepared.end = std::min(last_row, settings_.visible.top);
     if (prepared.begin >= prepared.end) return;
-    budget_.spend(static_cast<std::uint64_t>(prepared.end - prepared.begin));
+    // Le travail se compte ici et non en peignant : il ne dépend pas de l'avance des fils.
+    const auto rows = static_cast<std::uint64_t>(prepared.end - prepared.begin);
+    const auto columns = static_cast<std::uint64_t>(std::max<std::int64_t>(settings_.visible.right - settings_.visible.left, 0));
+    const auto surface = static_cast<std::uint64_t>(std::abs(area) / (2 * pixel_size * pixel_size));
+    const auto work = rows + std::min(surface, rows * columns);
+    budget_.spend(work);
 
     const Gradients gradients{a, second, third};
     prepared.inverse_w = gradients.plane<float>([](const ScreenVertex& vertex) { return vertex.inverse_w; });
@@ -96,7 +167,18 @@ void Rasterizer::draw(const ScreenVertex& a, const ScreenVertex& b, const Screen
         const auto number = settings_.used[place];
         prepared.values[number] = gradients.plane<float>([number](const ScreenVertex& vertex) { return (*vertex.vertex)[number] * vertex.inverse_w; });
     }
-    painter_.paint(settings_, prepared, prepared.begin, prepared.end);
+    paint(work);
+}
+
+void Rasterizer::paint(std::uint64_t work) {
+    if (alone_) return threads_.paint_now(settings_, prepared_, texture_age_);
+    if (!listed_ && !threads_.batch().takes_settings()) next_batch();
+    auto& batch = threads_.batch();
+    batch.texture_age = texture_age_;
+    if (!listed_) batch.add(settings_);
+    listed_ = true;
+    batch.add(prepared_, triangle_work + work);
+    if (batch.full()) next_batch();
 }
 
 } // namespace ravenemu::n3ds

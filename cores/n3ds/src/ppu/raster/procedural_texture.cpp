@@ -29,7 +29,8 @@ namespace reg = gpu_register;
 
 // --- Tables et réglages ---
 
-void ProceduralTexture::write_table(std::uint32_t position, std::uint32_t value) noexcept {
+void ProceduralTexture::write_table(std::uint32_t position, std::uint32_t value) {
+    auto& tables = tables_.edit();
     const auto index = position & 0xffU;
     const auto write = [&](Table& table) {
         // Valeur, puis écart signé avec l'entrée suivante, sur douze bits chacun.
@@ -37,15 +38,15 @@ void ProceduralTexture::write_table(std::uint32_t position, std::uint32_t value)
         table[index % table.size()] = {static_cast<float>(value & 0xfffU) / 4095.0F, static_cast<float>(difference) / 4095.0F};
     };
     switch (position >> 8U & 15U) {
-    case 0: return write(noise_);
-    case 2: return write(rgb_map_);
-    case 3: return write(alpha_map_);
+    case 0: return write(tables.noise);
+    case 2: return write(tables.rgb_map);
+    case 3: return write(tables.alpha_map);
     case 4:
-        for (unsigned channel = 0; channel < 4; ++channel) colors_[index][channel] = static_cast<float>(value >> (8U * channel) & 0xffU);
+        for (unsigned channel = 0; channel < 4; ++channel) tables.colors[index][channel] = static_cast<float>(value >> (8U * channel) & 0xffU);
         return;
     case 5:  // moitié de l'écart avec la couleur suivante
         for (unsigned channel = 0; channel < 4; ++channel)
-            differences_[index][channel] = 2.0F * static_cast<float>(static_cast<std::int32_t>(value << (24U - 8U * channel)) >> 24);
+            tables.differences[index][channel] = 2.0F * static_cast<float>(static_cast<std::int32_t>(value << (24U - 8U * channel)) >> 24);
         return;
     default: return;
     }
@@ -91,7 +92,7 @@ float ProceduralTexture::noise(float u, float v) const noexcept {
     const auto x = bounded(u * u_.frequency + u_.phase), y = bounded(v * v_.frequency + v_.phase);
     const auto left = std::floor(x), low = std::floor(y);
     const auto column = static_cast<std::int32_t>(left), row = static_cast<std::int32_t>(low);
-    const auto across = read(noise_, x - left), up = read(noise_, y - low);
+    const auto across = read(tables_->noise, x - left), up = read(tables_->noise, y - low);
     const auto mixed = [](float a, float b, float part) { return a + (b - a) * part; };
     return mixed(mixed(lattice(column, row), lattice(column + 1, row), across), mixed(lattice(column, row + 1), lattice(column + 1, row + 1), across), up);
 }
@@ -139,9 +140,9 @@ ProceduralTexture::Channels ProceduralTexture::color(float place, std::uint32_t 
     const auto position = std::clamp(place, 0.0F, 1.0F) * last;
     const auto number = static_cast<std::uint32_t>(linear_ ? position : position + 0.5F);
     const auto entry = (offsets_[level] + number) & 0xffU;
-    auto result = colors_[entry];
+    auto result = tables_->colors[entry];
     if (linear_)
-        for (std::size_t channel = 0; channel < 4; ++channel) result[channel] += differences_[entry][channel] * (position - static_cast<float>(number));
+        for (std::size_t channel = 0; channel < 4; ++channel) result[channel] += tables_->differences[entry][channel] * (position - static_cast<float>(number));
     return result;
 }
 
@@ -158,7 +159,7 @@ void ProceduralTexture::sample(const FragmentBatch& batch, const PerFragment<flo
         }
         const auto across = wrapped(shifted(u, v, u_), u_.clamp);
         const auto up = wrapped(shifted(v, u, v_), v_.clamp);
-        const auto place = read(rgb_map_, shape(rgb_shape_, across, up));
+        const auto place = read(tables_->rgb_map, shape(rgb_shape_, across, up));
 
         Channels color;
         if (has_levels_) {
@@ -174,7 +175,7 @@ void ProceduralTexture::sample(const FragmentBatch& batch, const PerFragment<flo
         } else {
             color = this->color(place, 0);
         }
-        if (separate_alpha_) color[3] = 255.0F * read(alpha_map_, shape(alpha_shape_, across, up));
+        if (separate_alpha_) color[3] = 255.0F * read(tables_->alpha_map, shape(alpha_shape_, across, up));
         const auto byte = [&color](std::size_t channel) { return static_cast<std::uint8_t>(std::clamp(color[channel], 0.0F, 255.0F) + 0.5F); };
         output.set(index, {byte(0), byte(1), byte(2), byte(3)});
     }

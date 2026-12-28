@@ -36,7 +36,8 @@ VertexLoader::VertexLoader(PhysicalMemory& memory, const GpuRegisters& registers
     for (std::uint32_t number = 0; number < attribute_limit; ++number) add_array(memory, registers, number, formats);
     if (indexed) {
         const auto list = registers[reg::index_list];
-        indices_ = from(memory, (registers[reg::vertex_base] & 0x1fff'fffeU) * 8U + (list & 0x0fff'ffffU));
+        index_address_ = (registers[reg::vertex_base] & 0x1fff'fffeU) * 8U + (list & 0x0fff'ffffU);
+        indices_ = from(memory, index_address_);
         wide_indices_ = list >> 31U != 0;
     }
 }
@@ -46,7 +47,8 @@ void VertexLoader::add_array(PhysicalMemory& memory, const GpuRegisters& registe
     const auto components = std::min(config[2] >> 28U, attribute_limit);
     if (components == 0) return;
     auto& array = arrays_[array_count_++];
-    array.bytes = from(memory, (registers[reg::vertex_base] & 0x1fff'fffeU) * 8U + (config[0] & 0x0fff'ffffU));
+    array.address = (registers[reg::vertex_base] & 0x1fff'fffeU) * 8U + (config[0] & 0x0fff'ffffU);
+    array.bytes = from(memory, array.address);
     array.stride = config[2] >> 16U & 0xffU;
     const auto map = config[1] | std::uint64_t{config[2]} << 32U;
     std::uint32_t offset = 0;
@@ -65,6 +67,20 @@ void VertexLoader::add_array(PhysicalMemory& memory, const GpuRegisters& registe
                                                  static_cast<std::uint8_t>(offset)};
         offset += size * count;
         array.extent = offset;
+    }
+}
+
+void VertexLoader::list_uses(std::uint32_t count, MemoryUses& uses) const {
+    if (count == 0) return;
+    // Un numéro lu en mémoire peut désigner n'importe quel sommet.
+    const auto last = !indexed_ ? std::uint64_t{first_} + count - 1U : wide_indices_ ? 0xffffU : 0xffU;
+    const auto add = [&uses](std::uint32_t address, std::size_t available, std::uint64_t size) {
+        uses.add({address, address + std::min<std::uint64_t>(available, size)});
+    };
+    if (indexed_) add(index_address_, indices_.size(), std::uint64_t{count} * (wide_indices_ ? 2U : 1U));
+    for (std::uint32_t number = 0; number < array_count_; ++number) {
+        const auto& array = arrays_[number];
+        add(array.address, array.bytes.size(), last * array.stride + array.extent);
     }
 }
 

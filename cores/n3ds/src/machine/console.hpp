@@ -34,6 +34,7 @@ struct Settings {
     std::int64_t local_time{};  // heure de la console au démarrage, en secondes depuis 1970
     std::shared_ptr<Storage> storage;  // sauvegarde et carte SD, que l'hôte garde ; vides s'il n'en donne pas
     bool recompile{true};       // faux pour tout interpréter, même si l'hôte sait recompiler
+    unsigned drawing_helpers{DrawingThreads::suitable_helpers()};  // fils qui peignent avec celui de la machine
     Kernel::Log log;            // ce que le programme demande et que le cœur ne sait pas faire
 };
 
@@ -65,7 +66,7 @@ private:
 
     PhysicalMemory memory_;
     VideoRegisters video_;
-    GraphicsProcessor graphics_processor_{memory_};
+    GraphicsProcessor graphics_processor_;
     SoundProcessor sound_processor_{memory_};
     DirectMixer direct_mixer_{memory_};
     Kernel kernel_{memory_};

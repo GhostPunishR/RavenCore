@@ -2,6 +2,7 @@
 
 #include "memory/physical_memory.hpp"
 #include "ppu/gpu_registers.hpp"
+#include "ppu/memory_uses.hpp"
 #include "ppu/raster/fragment_batch.hpp"
 #include "ppu/tiling.hpp"
 
@@ -19,6 +20,9 @@ public:
 
     // Relève les réglages ; faux si les tampons sortent de la mémoire.
     [[nodiscard]] bool configure(const GpuRegisters& registers) noexcept;
+
+    // Zones de mémoire que les tests lisent et que le tracé écrit.
+    void list_uses(MemoryUses& uses) const;
 
     [[nodiscard]] std::uint32_t width() const noexcept { return layout_.width; }
     [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
@@ -66,6 +70,7 @@ private:
     bool upside_down_{};
 
     std::span<std::uint8_t> color_, depth_;
+    std::uint32_t color_address_{}, depth_address_{};
     ColorFormat color_format_{};
     DepthFormat depth_format_{};
 

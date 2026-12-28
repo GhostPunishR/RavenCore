@@ -2,6 +2,7 @@
 
 #include "ppu/gpu_registers.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/shared_table.hpp"
 
 #include <array>
 #include <cstdint>
@@ -13,7 +14,7 @@ namespace ravenemu::n3ds {
 class ProceduralTexture {
 public:
     // `position` : registre de rang, table et entrée.
-    void write_table(std::uint32_t position, std::uint32_t value) noexcept;
+    void write_table(std::uint32_t position, std::uint32_t value);
     void configure(const GpuRegisters& registers) noexcept;
 
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
@@ -38,6 +39,10 @@ private:
         float amplitude{}, frequency{}, phase{};
     };
     using Channels = std::array<float, 4>;
+    struct Tables {
+        Table noise{}, rgb_map{}, alpha_map{};
+        std::array<Channels, 256> colors{}, differences{};
+    };
 
     [[nodiscard]] static float read(const Table& table, float place) noexcept;
     [[nodiscard]] float noise(float u, float v) const noexcept;
@@ -46,8 +51,7 @@ private:
     [[nodiscard]] static float shape(Shape shape, float u, float v) noexcept;
     [[nodiscard]] Channels color(float place, std::uint32_t level) const noexcept;
 
-    Table noise_{}, rgb_map_{}, alpha_map_{};
-    std::array<Channels, 256> colors_{}, differences_{};
+    SharedTable<Tables> tables_;
 
     bool enabled_{};
     std::size_t coordinates_{};

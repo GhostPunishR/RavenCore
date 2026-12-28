@@ -92,6 +92,9 @@ void GeometryPipeline::draw(bool indexed) {
     prepare_outputs();
     const VertexLoader loader{memory_, registers_, fixed_, indexed};
     const auto count = registers_[reg::vertex_count];
+    reads_.clear();
+    loader.list_uses(count, reads_);
+    target_.begin(reads_);
     const bool geometry = has_geometry_program();
     if (geometry && (registers_[reg::geometry_mode] & 3U) == 1) return draw_variable_primitives(loader, count);
 

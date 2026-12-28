@@ -22,13 +22,25 @@ constexpr std::uint32_t word_work = 4;
 
 } // namespace
 
-GraphicsProcessor::GraphicsProcessor(PhysicalMemory& memory) : memory_(memory) {}
+GraphicsProcessor::GraphicsProcessor(PhysicalMemory& memory, unsigned drawing_helpers)
+    : memory_(memory), rasterizer_(memory, registers_, budget_, drawing_helpers) {}
 
 bool GraphicsProcessor::run(std::uint32_t address, std::uint32_t size) {
     budget_.left = list_work;
     rasterizer_.forget_textures();
-    auto list = std::span<const std::uint8_t>{memory_.range(address, size & ~7U)};
+    const auto list = open_list(address, size & ~7U);
     if (list.empty()) return size == 0;
+    const bool complete = execute(list);
+    rasterizer_.finish();
+    return complete;
+}
+
+std::span<const std::uint8_t> GraphicsProcessor::open_list(std::uint32_t address, std::uint32_t size) {
+    rasterizer_.read_list({address, std::uint64_t{address} + size});
+    return memory_.range(address, size);
+}
+
+bool GraphicsProcessor::execute(std::span<const std::uint8_t> list) {
     std::size_t place = 0;
     while (!budget_.spent() && place + 2U <= list.size() / 4U) {
         // Premier paramètre, en-tête, puis les paramètres suivants, complétés à huit octets.
@@ -51,7 +63,7 @@ bool GraphicsProcessor::run(std::uint32_t address, std::uint32_t size) {
         place += (extra + 1U) & ~1U;
         if (jump_ == 0) continue;
         const auto target = jump_ - 1U;
-        list = memory_.range((registers_[reg::list_address + target] & 0x1fff'ffffU) << 3U, (registers_[reg::list_size + target] & 0x1f'ffffU) << 3U);
+        list = open_list((registers_[reg::list_address + target] & 0x1fff'ffffU) << 3U, (registers_[reg::list_size + target] & 0x1f'ffffU) << 3U);
         place = 0;
         if (list.empty()) return false;
     }

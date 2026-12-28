@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ppu/gpu_registers.hpp"
+#include "ppu/memory_uses.hpp"
 #include "ppu/raster/fragment_batch.hpp"
 #include "ppu/raster/texture_cache.hpp"
 
@@ -29,6 +30,9 @@ public:
     // d'un pixel au suivant, en fraction de la texture.
     void sample(TextureCache& cache, const FragmentBatch& batch, const PerFragment<float>& footprint, FragmentMask mask,
                 ColorBatch& output) const;
+
+    // Zones de mémoire que l'unité peut lire.
+    void list_uses(MemoryUses& uses) const;
 
     [[nodiscard]] float width() const noexcept { return static_cast<float>(width_); }
     [[nodiscard]] float height() const noexcept { return static_cast<float>(height_); }

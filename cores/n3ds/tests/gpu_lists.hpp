@@ -64,6 +64,10 @@ public:
         if (words_.size() % 2U != 0) words_.push_back(0);
         return *this;
     }
+    CommandList& append(const CommandList& other) {
+        words_.insert(words_.end(), other.words_.begin(), other.words_.end());
+        return *this;
+    }
     CommandList& finish() { return write(reg::finish, 0x1234'5678); }
     [[nodiscard]] std::span<const std::uint32_t> words() const noexcept { return words_; }
 
@@ -88,7 +92,8 @@ public:
     static constexpr std::uint32_t color_address = vram_begin;
     static constexpr std::uint32_t depth_address = vram_begin + 0x1'0000;
 
-    Drawing() {
+    // `helpers` : fils qui peignent avec celui du test.
+    explicit Drawing(unsigned helpers = DrawingThreads::suitable_helpers()) : processor(memory, helpers) {
         CommandList list;
         list.write(reg::viewport_width, to_float24(size / 2.0F)).write(reg::viewport_height, to_float24(size / 2.0F));
         list.write(reg::depth_scale, to_float24(-1.0F)).write(reg::depth_per_pixel, 1);
@@ -165,7 +170,7 @@ public:
     }
 
     PhysicalMemory memory;
-    GraphicsProcessor processor{memory};
+    GraphicsProcessor processor;
 };
 
 } // namespace ravenemu::n3ds::testing

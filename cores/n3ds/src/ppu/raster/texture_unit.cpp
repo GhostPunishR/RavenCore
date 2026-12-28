@@ -67,6 +67,14 @@ TextureUnit::Image TextureUnit::level(std::uint32_t base, std::uint32_t number) 
     return image;
 }
 
+void TextureUnit::list_uses(MemoryUses& uses) const {
+    const auto smallest = level(0, std::max(first_level_, last_level_));
+    // Les niveaux se suivent ; un pavé incomplet compte en entier.
+    const auto size = smallest.address + ((smallest.width + 7U) / 8U) * ((smallest.height + 7U) / 8U) * tile_bytes(format_);
+    const std::size_t faces = type_ == Type::cube ? addresses_.size() : 1U;
+    for (std::size_t face = 0; face < faces; ++face) uses.add({addresses_[face], std::uint64_t{addresses_[face]} + size});
+}
+
 std::int32_t TextureUnit::wrapped(std::int32_t position, std::uint32_t size, Wrap wrap) noexcept {
     const auto whole = static_cast<std::int32_t>(size);
     const auto modulo = [position](std::int32_t period) {

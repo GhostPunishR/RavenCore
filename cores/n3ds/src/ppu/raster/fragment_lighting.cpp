@@ -63,12 +63,12 @@ void store(const PerFragment<float>& values, std::uint8_t* output) noexcept {
 
 // --- Tables et réglages ---
 
-void FragmentLighting::write_table(std::uint32_t position, std::uint32_t value) noexcept {
+void FragmentLighting::write_table(std::uint32_t position, std::uint32_t value) {
     const auto table = position >> 8U & 31U;
-    if (table >= tables_.size()) return;
+    if (table >= tables_->size()) return;
     // Écart avec l'entrée suivante : onze bits de fraction et un signe.
     const auto size = static_cast<float>(value >> 12U & 0x7ffU) / 2048.0F;
-    tables_[table][position & 0xffU] = {static_cast<float>(value & 0xfffU) / 4096.0F, (value >> 23U & 1U) != 0 ? -size : size};
+    tables_.edit()[table][position & 0xffU] = {static_cast<float>(value & 0xfffU) / 4096.0F, (value >> 23U & 1U) != 0 ? -size : size};
 }
 
 void FragmentLighting::configure(const GpuRegisters& registers) noexcept {
@@ -308,7 +308,7 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
         Incidence incidence{vectors, light, batch};
         const auto factor = [&](Factor name, std::size_t table, Lane& output) {
             const auto& reading = readings_[name];
-            read(tables_[table], reading, incidence.cosine(reading.angle), output);
+            read((*tables_)[table], reading, incidence.cosine(reading.angle), output);
         };
         Lane strength, value;
         strength.fill(1.0F);
@@ -319,7 +319,7 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
         if (light.attenuated) {
             each([&](std::size_t i) { value[i] = light.distance_bias + light.distance_scale * incidence.distance()[i]; });
             Lane faded;
-            read(tables_[distance_tables + light.number], value, faded);
+            read((*tables_)[distance_tables + light.number], value, faded);
             multiply(strength, faded);
         }
 

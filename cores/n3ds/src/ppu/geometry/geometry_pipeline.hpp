@@ -76,6 +76,7 @@ private:
     std::array<Mapping, 28> mappings_{};
     std::uint32_t mapping_count_{};
     std::array<Cached, 64> cache_{};
+    MemoryUses reads_;  // zones que lit le tracé en cours
 };
 
 } // namespace ravenemu::n3ds

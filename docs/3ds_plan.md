@@ -53,7 +53,7 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`), images de vidéo mises en couleurs (`yuv_converter`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
 | `dma/` | Transferts ligne par ligne, avec un saut entre deux (`gapped_transfer`) |
 | `ppu/geometry/` | Des sommets aux triangles : lecture (`vertex_loader`), programmes de sommets et de géométrie (`shader_unit`, `shader_instruction`, `shader_port`), assemblage (`primitive_assembler`), découpe (`clipper`), enchaînement (`geometry_pipeline`) |
-| `ppu/raster/` | Des triangles aux pixels : tracé (`rasterizer`, `triangle`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
+| `ppu/raster/` | Des triangles aux pixels : ordre et mise à l'écran (`rasterizer`, `triangle`), réglages relevés dans les registres (`drawing_settings`), partage entre les fils (`drawing_batch`, `drawing_threads`), peinture (`painter`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
 | `apu/` | Processeur sonore (`sound_processor`) et sa mémoire partagée (`sound_memory`), voix (`voice`), tampons joués (`sample_queue`), son compressé (`adpcm_decoder`), filtres (`voice_filter`) ; canaux que le matériel joue seul (`direct_channel`, `direct_mixer`) et leurs captures (`capture_unit`) |
 | `applets/` | Petits programmes du système qu'un jeu lance par-dessus lui (`system_applet`) : clavier (`software_keyboard`, `keyboard_layout`), message d'erreur (`error_message`) et choix de Mii (`mii_selector`, `mii_data`) ; leur dessin (`canvas`, `message_box`, `button_bar`), leurs commandes (`applet_input`) et leurs mots (`applet_words`) |
 | `font/` | Police dessinée pour RavenCore : traits de chaque caractère (`glyph_paths`), rendu à toute taille (`stroke_font`), et mise au format que le système prête aux programmes (`system_font`) |
@@ -66,6 +66,7 @@ Quelques choix :
 - **Temps en cycles du processeur** (268 111 856 Hz). Une instruction dure un cycle et un appel système 200 : ce sont des ordres de grandeur, pas des mesures. Une image dure 24 × 451 × 414 cycles, soit 59,83 images par seconde.
 - **Deux processeurs en tranches alternées de 20 000 cycles** (75 µs), sur un seul fil de l'hôte : le premier est à l'application, le second au système et aux programmes qui le demandent. Le déroulement est le même à chaque exécution.
 - **Programme recompilé sur les appareils ARM 64 bits.** Le cœur le traduit par blocs, au fur et à mesure, en code de l'appareil. Une instruction rare, un accès mal aligné ou une page absente reviennent à l'interpréteur, qui reste la référence : les deux passent par les mêmes états, à l'instruction près, et la même image sort des deux. Seul un code que le programme ne peut pas modifier est traduit. Les autres appareils interprètent.
+- **Tracé partagé entre plusieurs fils de l'hôte.** Les triangles sont préparés dans l'ordre, par lots ; chaque fil prend ensuite une bande de huit lignes et y peint tout le lot. Quand un tracé relit ce qu'un autre vient de dessiner (image reprise comme texture, zones qui se recouvrent, sommets ou commandes écrasés), un nouveau lot commence, ou les triangles se peignent un à un. Ces règles ne dépendent pas du nombre de fils : l'image est la même avec un seul ou quatre.
 - **Le code produit n'est jamais modifiable et exécutable à la fois.** Si le système refuse de l'exécuter, le cœur interprète.
 - **Personne n'est prêt : l'horloge avance d'un coup** jusqu'à la prochaine échéance. Un programme qui attend la prochaine image ne coûte presque rien.
 - **Réservations de `LDREX` perdues à chaque tranche** et à chaque changement de fil : l'autre processeur a pu écrire entre-temps.
@@ -91,9 +92,9 @@ Quelques choix :
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; ancien service « csnd » ; puis effets | Fait, sauf les effets |
 | 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil ; puis états instantanés | Cœur d'essai fait ; les états à faire |
-| 6. Vitesse | Recompilation dynamique pour ARM64 ; puis tracé sur plusieurs fils ou par le processeur graphique du téléphone | Recompilation faite ; le tracé à faire |
+| 6. Vitesse | Recompilation dynamique pour ARM64 ; tracé sur plusieurs fils ; puis, s'il le faut, tracé par le processeur graphique du téléphone | Recompilation et tracé sur plusieurs fils faits |
 
-**La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes. Pour les processeurs, la recompilation y répond ; pour l'image, tout reste à faire.
+**La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes. Pour les processeurs, la recompilation y répond. Pour l'image, le tracé sur plusieurs fils y répond en partie ; un essai sur de vrais jeux et de vrais téléphones dira s'il suffit.
 
 Mesures sur la machine de développement (x86-64, GCC), une image devant tenir en 16,7 ms :
 
@@ -102,19 +103,21 @@ Mesures sur la machine de développement (x86-64, GCC), une image devant tenir e
 | Texte à l'écran, qui attend l'image suivante | 0,02 ms |
 | Calcul sans pause sur un seul des deux processeurs (entiers, copies, flottants), interprété | 34 ms |
 
-La recompilation ne tourne pas sur cette machine, qui n'est pas ARM. Sous l'émulation ARM64 de `qemu`, le même calcul passe de 3 à 77 images par seconde. Ce rapport ne vaut pas pour un téléphone : aucun n'a servi de mesure. Le test `n3ds_raven_recompiler` donne la durée d'une instruction sur l'appareil où il tourne.
+La recompilation ne tourne pas sur cette machine, qui n'est pas ARM. Le test `n3ds_raven_recompiler` donne la durée d'une instruction sur l'appareil où il tourne. Sur le serveur ARM64 de la CI, elle passe de 7,31 ns interprétée à 0,23 ns recompilée, soit trente-deux fois moins, sur un calcul en boucle. Un téléphone est plus lent que ce serveur, et aucun n'a servi de mesure.
 
-Pour la 3D, sur les exemples publics de devkitPro, un seul fil de l'hôte :
+Pour la 3D, sur les exemples publics de devkitPro, en images par seconde :
 
-| Exemple | Images par seconde |
-| --- | ---: |
-| Un triangle | 709 |
-| Cube texturé | 474 |
-| Théière éclairée, à contours | 120 |
-| Relief par pixel | 88 |
-| Formes 2D | 67 |
-| Particules | 56 |
-| 384 images 2D qui se recouvrent, plein écran | 10 |
+| Exemple | Un fil | Quatre fils |
+| --- | ---: | ---: |
+| Un triangle | 1 050 | 1 430 |
+| Cube texturé | 477 | 981 |
+| Théière éclairée, à contours | 118 | 311 |
+| Relief par pixel | 93 | 298 |
+| Formes 2D | 126 | 337 |
+| Particules | 39 | 124 |
+| 384 images 2D qui se recouvrent, plein écran | 12 | 38 |
+
+Le nombre de fils suit l'hôte : la moitié de ses processeurs en plus de celui de la machine, trois au plus.
 
 Le dernier exemple est le pire cas mesuré : chaque pixel y est redessiné de nombreuses fois. Son temps se répartit entre tous les maillons du tracé, sans point chaud à corriger seul.
 
@@ -162,7 +165,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Vérifications
 
-**Dans le dépôt**, vingt-six exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, vingt-sept exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -188,6 +191,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | `n3ds_raven_transfer` | Copies et conversions d'image, réductions, pavés |
 | `n3ds_raven_shader` | Instructions des programmes de sommets, sauts, boucles, constantes |
 | `n3ds_raven_geometry` | Lecture des sommets, assemblage, découpe, programmes de géométrie |
+| `n3ds_raven_drawing` | Tracé partagé : scènes au hasard où images, textures et sommets se recouvrent, peintes par un à quatre fils comme tracé par tracé ; longues listes ; travail compté de même |
 | `n3ds_raven_raster` | Couverture, profondeur, pochoir, mélange, combineurs, brouillard |
 | `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
 | `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
@@ -201,6 +205,7 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 
 - **Processeur** comparé à `qemu-arm` sur des programmes tirés au hasard : 180 000 instructions entières et 245 000 flottantes, sans différence.
 - **Recompilation**, sous `qemu-aarch64` : 400 000 programmes au hasard, sans différence avec l'interpréteur. Quarante-sept programmes amateurs, texte, 3D, son et services, donnent les mêmes images et le même son, au bit près, sur dix images chacun.
+- **Tracé partagé** : les quarante-sept mêmes programmes donnent la même image et le même son, au bit près, avec un, deux et quatre fils, et qu'avant le partage. Mille deux cents listes graphiques au hasard laissent la même mémoire. ThreadSanitizer ne signale rien sur les scènes du test ni sur des listes au hasard.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
 - **Services au hasard** : plus de 2,4 millions de messages aux petits services, avec des tampons et des poignées quelconques, sous ASan et UBSan. Aucun ne fait tomber l'hôte.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.

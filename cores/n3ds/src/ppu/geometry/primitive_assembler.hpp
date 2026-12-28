@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ppu/geometry/vertex.hpp"
+#include "ppu/memory_uses.hpp"
 
 #include <array>
 #include <cstdint>
@@ -11,6 +12,8 @@ namespace ravenemu::n3ds {
 class TriangleTarget {
 public:
     virtual ~TriangleTarget() = default;
+    // Un tracé commence, dont les sommets viennent de ces zones de mémoire.
+    virtual void begin(const MemoryUses& vertices) = 0;
     virtual void triangle(const Vertex& a, const Vertex& b, const Vertex& c) = 0;
 };
 

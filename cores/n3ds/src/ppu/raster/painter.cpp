@@ -48,7 +48,6 @@ void Painter::paint_columns(std::int64_t row, std::int64_t first, std::int64_t l
 void Painter::paint_batch(std::int64_t row, std::int64_t first, std::uint32_t count) {
     const auto& settings = *settings_;
     const auto& frame = settings.frame;
-    budget_.spend(count);
     batch_.count = count;
     for (std::uint32_t index = 0; index < count; ++index)
         batch_.place[index] = frame.place(static_cast<std::uint32_t>(first) + index, static_cast<std::uint32_t>(row));

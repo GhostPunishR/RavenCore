@@ -36,6 +36,12 @@ void DrawingSettings::configure(const GpuRegisters& registers, const Log& log) {
     if (drawable) configure_view(registers);
 }
 
+void DrawingSettings::list_uses(MemoryUses& uses) const {
+    for (std::size_t number = 0; number < texture_count; ++number)
+        if (textures[number].enabled() && reads_texture(number)) textures[number].list_uses(uses);
+    frame.list_uses(uses);
+}
+
 void DrawingSettings::find_used_components(const GpuRegisters& registers) {
     std::array<bool, semantic::count> needed{};
     const auto need = [&](std::size_t first, std::size_t count) { std::fill_n(needed.begin() + static_cast<std::ptrdiff_t>(first), count, true); };

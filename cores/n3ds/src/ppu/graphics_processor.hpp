@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string_view>
 
 // Processeur graphique PICA200 : il exécute des listes de commandes, qui écrivent dans
@@ -17,22 +18,24 @@ namespace ravenemu::n3ds {
 
 class GraphicsProcessor {
 public:
-    explicit GraphicsProcessor(PhysicalMemory& memory);
+    explicit GraphicsProcessor(PhysicalMemory& memory, unsigned drawing_helpers = DrawingThreads::suitable_helpers());
     GraphicsProcessor(const GraphicsProcessor&) = delete;
     GraphicsProcessor& operator=(const GraphicsProcessor&) = delete;
 
     // Exécute la liste posée à cette adresse physique ; faux si elle sort de la mémoire.
     bool run(std::uint32_t address, std::uint32_t size);
-    // Écrit les octets du masque dans un registre, et en applique l'effet.
-    void write(std::uint32_t number, std::uint32_t value, std::uint32_t byte_mask = 15);
-
     void set_log(std::function<void(std::string_view)> log) { rasterizer_.log = std::move(log); }
 
 private:
+    [[nodiscard]] std::span<const std::uint8_t> open_list(std::uint32_t address, std::uint32_t size);
+    bool execute(std::span<const std::uint8_t> list);
+    // Écrit les octets du masque dans un registre, et en applique l'effet.
+    void write(std::uint32_t number, std::uint32_t value, std::uint32_t byte_mask);
+
     PhysicalMemory& memory_;
     GpuRegisters registers_{};
     WorkBudget budget_;
-    Rasterizer rasterizer_{memory_, registers_, budget_};
+    Rasterizer rasterizer_;
     GeometryPipeline geometry_{memory_, registers_, budget_, rasterizer_};
     std::uint32_t jump_{};  // 1 ou 2 : la liste continue ailleurs
 };

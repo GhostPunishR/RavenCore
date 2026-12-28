@@ -3,7 +3,6 @@
 #include "ppu/raster/drawing_settings.hpp"
 #include "ppu/raster/texture_cache.hpp"
 #include "ppu/raster/triangle.hpp"
-#include "ppu/work_budget.hpp"
 
 #include <array>
 #include <cstdint>
@@ -15,10 +14,13 @@ namespace ravenemu::n3ds {
 
 class Painter {
 public:
-    Painter(PhysicalMemory& memory, WorkBudget& budget) : budget_(budget), cache_(memory) {}
+    explicit Painter(PhysicalMemory& memory) : cache_(memory) {}
 
-    // Le contenu de la mémoire a pu changer.
-    void forget_textures() noexcept { cache_.invalidate(); }
+    // Les textures lues pour un autre âge ne servent plus : la mémoire a pu changer.
+    void use_textures(std::uint32_t age) noexcept {
+        if (age != texture_age_) cache_.invalidate();
+        texture_age_ = age;
+    }
     // Peint les lignes `begin` à `end`, exclue, du triangle.
     void paint(const DrawingSettings& settings, const PreparedTriangle& triangle, std::int64_t begin, std::int64_t end);
 
@@ -34,8 +36,8 @@ private:
     void measure_footprint(std::size_t coordinates, float width, float height, PerFragment<float>& footprint) const noexcept;
     [[nodiscard]] FragmentMask test_alpha() const noexcept;
 
-    WorkBudget& budget_;
     TextureCache cache_;
+    std::uint32_t texture_age_{};
     const DrawingSettings* settings_{};
     const PreparedTriangle* triangle_{};
     FragmentBatch batch_;

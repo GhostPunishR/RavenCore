@@ -2,6 +2,7 @@
 
 #include "ppu/gpu_registers.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/shared_table.hpp"
 
 #include <array>
 #include <cstdint>
@@ -16,7 +17,7 @@ public:
     static constexpr std::size_t texture_count = 3;
 
     // `position` : registre de rang, table et entrée.
-    void write_table(std::uint32_t position, std::uint32_t value) noexcept;
+    void write_table(std::uint32_t position, std::uint32_t value);
     void configure(const GpuRegisters& registers) noexcept;
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
     // L'éclairage lit la texture de cette unité : relief ou ombre.
@@ -66,7 +67,7 @@ private:
     void read(const Table& table, const Reading& reading, const Lane& input, Lane& output) const noexcept;
     void read(const Table& table, const Lane& input, Lane& output) const noexcept;  // entrée de 0 à 1
 
-    std::array<Table, 24> tables_{};
+    SharedTable<std::array<Table, 24>> tables_;
     bool enabled_{};
     std::array<Reading, factor_count> readings_{};
     std::array<Light, 8> lights_{};

@@ -3,6 +3,7 @@
 #include "ppu/geometry/clipper.hpp"
 #include "ppu/geometry/vertex.hpp"
 #include "ppu/gpu_registers.hpp"
+#include "ppu/memory_uses.hpp"
 #include "ppu/raster/color_combiner.hpp"
 #include "ppu/raster/fog.hpp"
 #include "ppu/raster/fragment_batch.hpp"
@@ -33,6 +34,8 @@ struct DrawingSettings {
 
     void configure(const GpuRegisters& registers, const Log& log);
 
+    // Zones de mémoire que le tracé lit et écrit.
+    void list_uses(MemoryUses& uses) const;
     // Un combineur ou l'éclairage lit cette texture.
     [[nodiscard]] bool reads_texture(std::size_t unit) const noexcept {
         return combiner.uses(static_cast<std::uint8_t>(ColorCombiner::texture_0 + unit)) || (lights && lighting.uses_texture(unit));

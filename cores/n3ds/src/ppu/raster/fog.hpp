@@ -2,6 +2,7 @@
 
 #include "ppu/gpu_registers.hpp"
 #include "ppu/raster/fragment_batch.hpp"
+#include "ppu/raster/shared_table.hpp"
 
 #include <array>
 #include <cstdint>
@@ -14,7 +15,7 @@ class Fog {
 public:
     static constexpr std::uint32_t table_size = 128;
 
-    void write_table(std::uint32_t index, std::uint32_t value) noexcept;
+    void write_table(std::uint32_t index, std::uint32_t value);
     void configure(const GpuRegisters& registers) noexcept;
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
     void apply(const FragmentBatch& batch, ColorBatch& colors) const noexcept;
@@ -24,7 +25,7 @@ private:
         float value{};
         float difference{};
     };
-    std::array<Entry, table_size> table_{};
+    SharedTable<std::array<Entry, table_size>> table_;
     Color color_{};
     bool enabled_{};
     bool flipped_{};
