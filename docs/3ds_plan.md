@@ -1,6 +1,6 @@
 # Cœur Nintendo 3DS : plan
 
-Ce document décrit le cœur Nintendo 3DS de RavenCore (`cores/n3ds/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. **Le cœur en est à sa première étape : de petits programmes amateurs en mode texte y tournent, aucun jeu.** Il n'a ni 3D, ni son, ni sauvegardes, ni cœur Libretro, ni API C.
+Ce document décrit le cœur Nintendo 3DS de RavenCore (`cores/n3ds/`) : ses règles de travail, son organisation, ce qui fonctionne, ce qui manque et comment il est vérifié. **De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé.** Il n'a ni son, ni sauvegardes, ni cœur Libretro, ni API C.
 
 ## Règles de travail
 
@@ -16,6 +16,7 @@ Le code est écrit pour RavenCore, comme les autres cœurs ([CONTRIBUTING.md](..
 | [GBATEK](https://problemkaputt.de/gbatek.htm), partie 3DS | Processeur et flottants, carte mémoire, écrans, registres de l'image, formats de fichiers (3DSX, NCSD, NCCH, ExeFS, RomFS), réglages de la console |
 | Architecture ARMv6K et VFPv2, telles que publiées | Instructions, accès exclusifs, arrondis |
 | [libctru](https://github.com/devkitPro/libctru), la bibliothèque des programmes amateurs | Ce que les programmes attendent du noyau et des services : numéros, messages, mémoires partagées. Rien n'en est recopié |
+| [citro3d](https://github.com/devkitPro/citro3d), la bibliothèque 3D des programmes amateurs | L'usage des registres du processeur graphique. Rien n'en est recopié |
 
 ## Fichiers acceptés
 
@@ -48,7 +49,9 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | `services/` | Messages (`request`), gestionnaire « srv: » (`service_manager`) et services : « APT » (`applet_service`), « gsp::Gpu » (`graphics_service`), « hid:USER » (`input_service`), « fs:USER » (`file_service`, `file_session`), « cfg:u » (`config_service`), « ptm:u » (`power_service`), « ndm:u » (`network_daemon_service`), « err:f » (`error_service`) |
 | `memory/` | Mémoires physiques (`physical_memory`), pages et droits vus par le programme (`address_space`), pages libres (`page_allocator`) |
 | `cartridge/` | Lecture des fichiers : `threedsx`, `ncsd`, `ncch`, `exefs`, `romfs`, code compressé (`code_compression`), accès borné au fichier (`file_view`), programme prêt à charger (`program`) |
-| `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`) |
+| `ppu/` | Écrans (`display`), registres de l'image (`registers`), remplissage de mémoire (`memory_fill`), copies et conversions d'image (`image_transfer`, `pixel_format`, `tiling`) ; processeur graphique PICA200 : listes de commandes (`graphics_processor`, `gpu_registers`) et travail accordé à chacune (`work_budget`) |
+| `ppu/geometry/` | Des sommets aux triangles : lecture (`vertex_loader`), programmes de sommets et de géométrie (`shader_unit`, `shader_instruction`, `shader_port`), assemblage (`primitive_assembler`), découpe (`clipper`), enchaînement (`geometry_pipeline`) |
+| `ppu/raster/` | Des triangles aux pixels : tracé (`rasterizer`, `triangle`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
 | `input/` | Boutons, stick et stylet |
 | `machine/` | Assemblage de la console, une image à la fois |
 
@@ -61,6 +64,8 @@ Quelques choix :
 - **Priorité héritée** : un fil qui tient un mutex prend l'urgence du plus pressé de ceux qui l'attendent.
 - **Rien n'est cru sur parole.** Une adresse, une taille ou une poignée vient du programme, donc peut-être d'un fichier abîmé : chaque accès vérifie la page et ses droits. Une faute arrête le programme avec son motif, son fil et son instruction ; elle n'atteint pas l'hôte.
 - **Ce que le cœur ne sait pas faire se voit** : service absent, commande inconnue ou réglage inconnu sont notés au journal, et le programme reçoit une erreur.
+- **Le processeur graphique finit aussitôt.** Une liste de commandes est dessinée au moment où elle est envoyée, et son interruption suit. Un jeu ne voit donc pas le temps que son image aurait pris sur la console.
+- **Travail borné par liste** : une liste abîmée peut demander des milliards de pixels. Au-delà de ce que la console traiterait largement en une image, le reste n'est pas dessiné.
 - **Flottants exacts sans toucher au mode d'arrondi de l'hôte**, par le même calcul que le cœur Nintendo 64 (`ravenemu/float_arithmetic.hpp`).
 
 ## Étapes
@@ -69,7 +74,7 @@ Quelques choix :
 | --- | --- | --- |
 | 1. Fondations | Processeur, flottants, mémoire, lecture des fichiers, noyau, premiers services, écrans par tampon d'image, commandes | Fait ; codes de retour à vérifier |
 | 2. Services | Sauvegardes, carte SD, archives et réglages manquants, clavier et autres petits programmes du système | À faire |
-| 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets, triangles, textures, combineurs, transferts d'image | À faire |
+| 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son et mélange des voix | À faire |
 | 5. Libretro | Cœur d'essai, états instantanés, sauvegardes | À faire |
 | 6. Vitesse | Recompilation dynamique pour ARM64, rendu par le processeur graphique du téléphone | À faire |
@@ -83,12 +88,28 @@ Mesures sur la machine de développement (x86-64, GCC), une image devant tenir e
 | Texte à l'écran, qui attend l'image suivante | 0,02 ms |
 | Calcul sans pause sur un seul des deux processeurs (entiers, copies, flottants) | 34 ms |
 
-Soit environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur, l'image et le son, et un téléphone est plus lent que cette machine.
+Pour la 3D, sur les exemples publics de devkitPro, un seul fil de l'hôte :
+
+| Exemple | Images par seconde |
+| --- | ---: |
+| Un triangle | 709 |
+| Cube texturé | 474 |
+| Théière éclairée, à contours | 120 |
+| Relief par pixel | 88 |
+| Formes 2D | 67 |
+| Particules | 56 |
+| 384 images 2D qui se recouvrent, plein écran | 10 |
+
+Le dernier exemple est le pire cas mesuré : chaque pixel y est redessiné de nombreuses fois. Son temps se répartit entre tous les maillons du tracé, sans point chaud à corriger seul.
+
+Pour le processeur, cela fait environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur, l'image et le son, et un téléphone est plus lent que cette machine.
 
 ## Limites connues
 
-- **Aucun jeu du commerce n'a été essayé**, faute d'image 3D, de sauvegardes et de son : la plupart s'arrêteraient au démarrage.
-- **3D** : les listes de commandes et les transferts d'image sont notés au journal et signalés comme finis, sans rien dessiner. Seuls s'affichent les programmes qui écrivent eux-mêmes leur image.
+- **Aucun jeu du commerce n'a été essayé**, faute de sauvegardes et de son : la plupart s'arrêteraient au démarrage.
+- **3D** : les ombres portées et le gaz manquent ; ils sont notés au journal et rien n'est dessiné à leur place.
+- **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
+- **Police du système** : elle appartient à Nintendo et n'est pas fournie. Un programme qui la demande reçoit une erreur, et peut s'arrêter.
 - **Relief** : l'écran du haut montre l'image de l'œil gauche.
 - **Codes de retour** : plusieurs sont déduits de la façon dont ils sont construits, sans source qui donne leur valeur exacte (trop de fils, fichier absent, service absent). Un programme qui les compare un à un pourrait s'y tromper.
 - **Appels système** : ceux des programmes ordinaires. Les ports créés par le programme, le débogage et les processus manquent.
@@ -99,7 +120,7 @@ Soit environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mai
 
 ## Vérifications
 
-**Dans le dépôt**, six exécutables de test, sur des programmes et des fichiers écrits dans les tests :
+**Dans le dépôt**, treize exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -109,6 +130,13 @@ Soit environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mai
 | `n3ds_raven_kernel` | Fils, priorités, synchronisation, attente, mémoire, poignées, limites |
 | `n3ds_raven_services` | Chaque service, interrogé comme par un programme |
 | `n3ds_raven_display` | Formats des tampons, sens de l'image, remplissages |
+| `n3ds_raven_transfer` | Copies et conversions d'image, réductions, pavés |
+| `n3ds_raven_shader` | Instructions des programmes de sommets, sauts, boucles, constantes |
+| `n3ds_raven_geometry` | Lecture des sommets, assemblage, découpe, programmes de géométrie |
+| `n3ds_raven_raster` | Couverture, profondeur, pochoir, mélange, combineurs, brouillard |
+| `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
+| `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
+| `n3ds_raven_procedural` | Répétitions, formes, couleurs, niveaux et bruit de la texture procédurale |
 
 Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`).
 
@@ -117,3 +145,5 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 - **Processeur** comparé à `qemu-arm` sur des programmes tirés au hasard : 180 000 instructions entières et 245 000 flottantes, sans différence.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.
+- **Vingt exemples 3D publics de devkitPro**, compilés sur place avec citro3d et citro2d : cubes texturés, relief, théière à contours, cube d'environnement, brouillard, particules, programmes de géométrie, écran de 800 colonnes. Dix-neuf donnent une image cohérente, jugée à l'œil : aucune console n'a servi de comparaison. Le vingtième s'arrête, car il demande la police du système.
+- **Listes graphiques au hasard** : plus de 2 000 listes de commandes, dont plus de 1 000 sous ASan et UBSan, avec des adresses, des tailles et des programmes quelconques. Aucun accès hors limites ; la plus longue prend 1,7 s hors ASan.

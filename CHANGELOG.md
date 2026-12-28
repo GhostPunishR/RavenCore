@@ -6,12 +6,13 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ### Ajouté
 
-- **Cœur Nintendo 3DS, première étape** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs en mode texte y tournent ; aucun jeu, car la 3D, le son et les sauvegardes manquent. Il n'a ni API C ni cœur Libretro.
+- **Cœur Nintendo 3DS, premières étapes** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs y tournent, en texte et en 3D ; aucun jeu n'a été essayé, car le son et les sauvegardes manquent. Il n'a ni API C ni cœur Libretro.
   - **Processeur** : ARMv6K dans le CPU ARM commun, et l'unité flottante VFP11. Comparés à `qemu-arm` sur 425 000 instructions au hasard, sans différence.
   - **Fichiers** : `.3dsx`, et `.3ds`, `.cci` ou `.cxi` déjà déchiffrés. Un fichier chiffré est refusé avec un message clair.
   - **Système réécrit** : fils et priorités, synchronisation, mémoire, une quarantaine d'appels système et neuf services.
   - **Écrans** par tampon d'image, boutons, stick et stylet.
-  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services` et `n3ds_raven_display`.
+  - **Image 3D** (PICA200) : listes de commandes, programmes de sommets et de géométrie, textures, lumière par pixel, texture procédurale, combineurs, brouillard, profondeur, mélange et transferts d'image. Les ombres portées et le gaz manquent.
+  - Tests : `ravenemu_arm_v6`, `n3ds_raven_float`, `n3ds_raven_memory`, `n3ds_raven_cartridge`, `n3ds_raven_kernel`, `n3ds_raven_services`, `n3ds_raven_display`, `n3ds_raven_transfer`, `n3ds_raven_shader`, `n3ds_raven_geometry`, `n3ds_raven_raster`, `n3ds_raven_texture`, `n3ds_raven_lighting` et `n3ds_raven_procedural`.
 
 ### Corrigé
 
