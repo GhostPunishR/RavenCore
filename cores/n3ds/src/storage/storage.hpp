@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -35,17 +36,45 @@ public:
     static constexpr std::size_t maximum_secure_values = 64;
     static constexpr std::size_t maximum_icon = 0x36c0;
 
+    using SecureSlot = std::pair<std::uint32_t, std::uint32_t>;  // emplacement, jeu
+
     [[nodiscard]] static SaveArea make_area(const SaveArea::Format& format, std::uint64_t bytes);
 
-    std::unique_ptr<SaveArea> save;                  // nulle tant que le programme ne l'a pas préparée
-    std::map<std::uint64_t, SaveArea> extra;         // par identifiant
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> secure_values;  // contre le retour en arrière
-    std::shared_ptr<FileTree> card = std::make_shared<FileTree>(card_limits);
+    // Nulle tant que le programme ne l'a pas préparée.
+    [[nodiscard]] const SaveArea* save() const noexcept { return save_.get(); }
+    void set_save(SaveArea area);
+
+    // Données supplémentaires, par identifiant.
+    [[nodiscard]] const std::map<std::uint64_t, SaveArea>& extra_areas() const noexcept { return extra_; }
+    [[nodiscard]] const SaveArea* extra(std::uint64_t id) const noexcept;
+    // Faux si elles existent déjà, ou s'il y en a trop.
+    bool add_extra(std::uint64_t id, SaveArea area);
+    bool remove_extra(std::uint64_t id);
+
+    // Valeurs que le programme compare à sa sauvegarde, contre le retour en arrière.
+    [[nodiscard]] std::optional<std::uint64_t> secure_value(const SecureSlot& slot) const;
+    // Faux s'il y en a trop.
+    bool set_secure_value(const SecureSlot& slot, std::uint64_t value);
+
+    [[nodiscard]] FileTree& card() noexcept { return *card_; }
+    [[nodiscard]] const std::shared_ptr<FileTree>& shared_card() const noexcept { return card_; }
 
     // La sauvegarde et les données supplémentaires, sans la carte SD.
     [[nodiscard]] std::vector<std::uint8_t> save_bytes() const;
     // Faux, sans rien changer, si les octets sont abîmés.
     [[nodiscard]] bool load_save(std::span<const std::uint8_t> bytes);
+    // Augmente à chaque changement de ce que save_bytes() rend.
+    [[nodiscard]] std::uint64_t save_revision() const noexcept;
+
+private:
+    // Compte un changement, et ceux d'un contenu qui disparaît.
+    void count_change(const SaveArea* replaced) noexcept;
+
+    std::unique_ptr<SaveArea> save_;
+    std::map<std::uint64_t, SaveArea> extra_;
+    std::map<SecureSlot, std::uint64_t> secure_values_;
+    std::shared_ptr<FileTree> card_ = std::make_shared<FileTree>(card_limits);
+    std::uint64_t changes_{};
 };
 
 } // namespace ravenemu::n3ds

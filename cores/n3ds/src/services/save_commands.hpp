@@ -26,7 +26,7 @@ private:
     void list_extra(Request& request);
     void set_secure_value(Request& request);
     void get_secure_value(Request& request);
-    [[nodiscard]] SaveArea* find_extra(const Request& request);
+    [[nodiscard]] const SaveArea* find_extra(const Request& request) const;
 
     std::shared_ptr<Storage> storage_;
 };

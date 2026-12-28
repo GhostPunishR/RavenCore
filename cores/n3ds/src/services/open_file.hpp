@@ -3,8 +3,10 @@
 #include "cartridge/file_view.hpp"
 #include "storage/file_tree.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 

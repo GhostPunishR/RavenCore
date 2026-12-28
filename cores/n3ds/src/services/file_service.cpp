@@ -90,8 +90,8 @@ bool FileService::handle_archives(Request& request) {
         request.reply(result::success, 5);
         request.set(2, FileTree::block_size);
         request.set(3, cluster);
-        request.set(4, static_cast<std::uint32_t>(storage_->card->limits().bytes / cluster));
-        request.set(5, static_cast<std::uint32_t>(storage_->card->free_bytes() / cluster));
+        request.set(4, static_cast<std::uint32_t>(storage_->card().limits().bytes / cluster));
+        request.set(5, static_cast<std::uint32_t>(storage_->card().free_bytes() / cluster));
         return true;
     }
     case 0x80d: case 0x812: case 0x85a: case 0x85b: break;
@@ -125,16 +125,16 @@ std::optional<Archive> FileService::find_archive(Request& request, std::uint32_t
     const auto archive = static_cast<ArchiveId>(id);
     switch (archive) {
     case ArchiveId::program: return Archive{archive, nullptr, 0};
-    case ArchiveId::card: return Archive{archive, storage_->card, 0};
+    case ArchiveId::card: return Archive{archive, storage_->shared_card(), 0};
     case ArchiveId::save:
-        if (storage_->save) return Archive{archive, storage_->save->tree, 0};
+        if (const auto* save = storage_->save()) return Archive{archive, save->tree, 0};
         error = file_result::not_formatted;
         return std::nullopt;
     case ArchiveId::extra: {  // support, puis identifiant
         const auto low = path.word(1);
-        const auto found = low ? storage_->extra.find(std::uint64_t{*path.word(2)} << 32U | *low) : storage_->extra.end();
-        if (found == storage_->extra.end()) return std::nullopt;
-        return Archive{archive, found->second.tree, 0};
+        const auto* area = low ? storage_->extra(std::uint64_t{*path.word(2)} << 32U | *low) : nullptr;
+        if (!area) return std::nullopt;
+        return Archive{archive, area->tree, 0};
     }
     }
     request.kernel().log("fs:USER : archive absente, n° " + std::to_string(id));

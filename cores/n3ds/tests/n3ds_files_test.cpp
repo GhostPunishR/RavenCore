@@ -96,7 +96,7 @@ void card_test() {
     }
     check(refused && files.read(*file, 0, 100) == "bon", "source hors du programme, fichier intact");
     check(client.send(*files.fs, 0x814) == 0 && client.word(2) == 0x200 && client.word(4) == 4096 && client.word(5) == 4095, "place de la carte");
-    check(files.storage->card->find({u"notes.txt"})->bytes.size() == 3, "vu par l'hôte");
+    check(files.storage->card().find({u"notes.txt"})->bytes.size() == 3, "vu par l'hôte");
     // Le même nom en UTF-16.
     for (std::uint32_t index = 0; const char character : std::string_view{"/notes.txt"})
         client.kernel().memory.space().write(path_a + 2U * index++, static_cast<std::uint16_t>(character));

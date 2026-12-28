@@ -71,13 +71,14 @@ void space_test() {
 
 Storage filled_storage() {
     Storage storage;
-    storage.save = std::make_unique<SaveArea>(Storage::make_area({3, 5, true}, 0x10000));
-    check(storage.save->tree->create_folder({u"é"}) == Status::done, "dossier");
-    check(storage.save->tree->create_file({u"é", u"partie"}, 3) == Status::done, "fichier");
-    storage.save->tree->find({u"é", u"partie"})->bytes = {1, 2, 3};
-    storage.extra.emplace(0x123, Storage::make_area({1, 1, false}, 0x400));
-    storage.extra.at(0x123).icon = {9, 8, 7};
-    storage.secure_values[{0x1000, 5}] = 0x1122'3344'5566'7788ULL;
+    storage.set_save(Storage::make_area({3, 5, true}, 0x10000));
+    check(storage.save()->tree->create_folder({u"é"}) == Status::done, "dossier");
+    check(storage.save()->tree->create_file({u"é", u"partie"}, 3) == Status::done, "fichier");
+    storage.save()->tree->find({u"é", u"partie"})->bytes = {1, 2, 3};
+    auto extra = Storage::make_area({1, 1, false}, 0x400);
+    extra.icon = {9, 8, 7};
+    check(storage.add_extra(0x123, std::move(extra)), "données supplémentaires");
+    check(storage.set_secure_value({0x1000, 5}, 0x1122'3344'5566'7788ULL), "valeur de contrôle");
     return storage;
 }
 
@@ -85,10 +86,10 @@ void bytes_test() {
     const auto bytes = filled_storage().save_bytes();
     Storage storage;
     check(storage.load_save(bytes) && storage.save_bytes() == bytes, "aller et retour");
-    const auto file = storage.save->tree->find({u"é", u"partie"});
-    check(file && file->bytes == std::vector<std::uint8_t>{1, 2, 3} && storage.save->tree->free_bytes() == 0x10000 - 0x200, "fichier");
-    check(storage.save->format.folders == 3 && storage.save->format.files == 5 && storage.save->format.duplicated, "description");
-    check(storage.extra.at(0x123).icon.size() == 3 && storage.secure_values.size() == 1, "le reste");
+    const auto file = storage.save()->tree->find({u"é", u"partie"});
+    check(file && file->bytes == std::vector<std::uint8_t>{1, 2, 3} && storage.save()->tree->free_bytes() == 0x10000 - 0x200, "fichier");
+    check(storage.save()->format.folders == 3 && storage.save()->format.files == 5 && storage.save()->format.duplicated, "description");
+    check(storage.extra(0x123)->icon.size() == 3 && storage.secure_value({0x1000, 5}) == 0x1122'3344'5566'7788ULL, "le reste");
 
     // Rien ne change quand les octets sont tronqués ; abîmés, ils ne font rien tomber.
     for (std::size_t size = 0; size < bytes.size(); ++size)
@@ -101,7 +102,37 @@ void bytes_test() {
         if (other.load_save(damaged)) check(!other.save_bytes().empty(), "octets abîmés mais lisibles");
     }
     Storage empty;
-    check(!empty.load_save({}) && empty.load_save(Storage{}.save_bytes()) && !empty.save, "stockage vide");
+    check(!empty.load_save({}) && empty.load_save(Storage{}.save_bytes()) && !empty.save(), "stockage vide");
+}
+
+// L'hôte garde la sauvegarde quand ce compte change : il ne doit jamais retomber sur une valeur déjà vue.
+void revision_test() {
+    Storage storage;
+    auto last = storage.save_revision();
+    const auto grows = [&](const char* what) {
+        const auto now = storage.save_revision();
+        check(now > last, what);
+        last = now;
+    };
+    for (int turn = 0; turn < 2; ++turn) {
+        storage.set_save(Storage::make_area({1, 1, false}, 0x400));
+        grows("sauvegarde préparée");
+        check(storage.save()->tree->create_file({u"partie"}, 4) == Status::done, "fichier");
+        grows("fichier créé");
+        check(storage.save()->tree->writable(*storage.save()->tree->find({u"partie"}), 0, 4).has_value(), "écriture");
+        grows("fichier écrit");
+    }
+    check(storage.add_extra(1, Storage::make_area({1, 1, false}, 0x400)) && !storage.add_extra(1, Storage::make_area({}, 0)), "une seule fois");
+    grows("données créées");
+    check(storage.extra(1)->tree->create_file({u"a"}, 4) == Status::done, "fichier");
+    grows("données écrites");
+    check(storage.remove_extra(1) && !storage.remove_extra(1), "effacées une fois");
+    grows("données effacées");
+    check(storage.set_secure_value({1, 2}, 3), "valeur de contrôle");
+    grows("valeur gardée");
+    check(storage.load_save(filled_storage().save_bytes()), "relue");
+    grows("sauvegarde relue");
+    check(storage.card().create_file({u"photo"}, 4) == Status::done && storage.save_revision() == last, "la carte SD ne compte pas");
 }
 
 } // namespace
@@ -111,4 +142,5 @@ int main() {
     move_test();
     space_test();
     bytes_test();
+    revision_test();
 }
