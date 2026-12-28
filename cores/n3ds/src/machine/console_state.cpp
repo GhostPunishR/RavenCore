@@ -1,6 +1,7 @@
 #include "machine/console.hpp"
 
 #include "machine/object_archive.hpp"
+#include "services/accessory_service.hpp"
 #include "services/applet_service.hpp"
 #include "services/backlight_service.hpp"
 #include "services/camera_service.hpp"
@@ -53,7 +54,7 @@ private:
 using StatefulServices =
     ServiceList<AppletService, GraphicsService, InputService, FileService, SoundService, DirectSoundService, MicrophoneService,
                 VideoConversionService, InfraredService, HttpService, SecureConnectionService, SocketService, LocalWirelessService,
-                NfcService, SecurityService, BacklightService, CameraService, ModuleService, StreetPassService>;
+                NfcService, SecurityService, BacklightService, CameraService, ModuleService, StreetPassService, AccessoryService>;
 
 } // namespace
 

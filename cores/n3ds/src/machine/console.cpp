@@ -1,6 +1,7 @@
 #include "machine/console.hpp"
 
 #include "kernel/system_pages.hpp"
+#include "services/accessory_service.hpp"
 #include "services/account_service.hpp"
 #include "services/applet_service.hpp"
 #include "services/background_download_service.hpp"
@@ -71,6 +72,7 @@ Console::Console(const Program& program, const Settings& settings)
     sound_service_ = std::make_shared<SoundService>(kernel_, sound_processor_);
     microphone_ = std::make_shared<MicrophoneService>(kernel_);
     camera_ = std::make_shared<CameraService>(kernel_);
+    accessories_ = std::make_shared<AccessoryService>(kernel_, settings.circle_pad_pro);
     if (program.homebrew) place_sound_program(storage_->card());
     const auto add = [this](std::initializer_list<const char*> names, std::shared_ptr<Service> service) {
         for (const auto* name : names) services_->add(name, service);
@@ -87,6 +89,7 @@ Console::Console(const Program& program, const Settings& settings)
     add({"cfg:u", "cfg:s", "cfg:i"}, std::make_shared<ConfigService>(settings.language, settings.region));
     add({"ptm:u", "ptm:sysm"}, std::make_shared<PowerService>());
     add({"ir:u"}, std::make_shared<InfraredService>());
+    add({"ir:USER"}, accessories_);
     add({"ndm:u"}, std::make_shared<NetworkDaemonService>());
     add({"ac:u", "ac:i"}, std::make_shared<ConnectionService>());
     add({"act:u"}, std::make_shared<AccountService>());
@@ -127,7 +130,9 @@ void Console::set_local_time(std::int64_t local_time) { set_time(kernel_.memory,
 void Console::run_frame(const Controls& controls) {
     sound_.clear();
     if (kernel_.finished()) return;
-    input_->update(applets_->update(controls));
+    const auto left = applets_->update(controls);
+    input_->update(left);
+    accessories_->update(left);
     while (next_sound_frame_ <= next_frame_) run_sound_frame();
     kernel_.run_until(next_frame_);
     const auto count = static_cast<std::ptrdiff_t>(next_frame_ / SoundProcessor::cycles_per_sample -
@@ -147,6 +152,7 @@ void Console::run_sound_frame() {
     waiting_sound_.insert(waiting_sound_.end(), frame.begin(), frame.end());
     sound_service_->frame_done();
     microphone_->record();
+    accessories_->receive();
 }
 
 const std::vector<std::uint32_t>& Console::picture(Screen screen) {

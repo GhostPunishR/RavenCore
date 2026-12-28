@@ -24,6 +24,7 @@
 // sonore, écrans.
 namespace ravenemu::n3ds {
 
+class AccessoryService;
 class AppletService;
 class CameraService;
 class GraphicsService;
@@ -40,6 +41,7 @@ struct Settings {
     std::shared_ptr<Storage> storage;  // sauvegarde et carte SD, que l'hôte garde ; vides s'il n'en donne pas
     bool recompile{true};       // faux pour tout interpréter, même si l'hôte sait recompiler
     unsigned drawing_helpers{DrawingThreads::suitable_helpers()};  // fils qui peignent avec celui de la machine
+    bool circle_pad_pro{false};  // l'accessoire est branché
     std::optional<ApplicationJump> arrival;  // le programme est lancé par un autre, ou par lui-même
     Kernel::Log log;            // ce que le programme demande et que le cœur ne sait pas faire
 };
@@ -107,6 +109,7 @@ private:
     std::shared_ptr<SoundService> sound_service_;
     std::shared_ptr<MicrophoneService> microphone_;
     std::shared_ptr<CameraService> camera_;
+    std::shared_ptr<AccessoryService> accessories_;
     std::vector<std::shared_ptr<Service>> all_services_;  // dans leur ordre de création, que suivent les états
     std::vector<std::uint32_t> top_, bottom_;
     // Le son avance par trames de 160 échantillons, l'image en demande 547 : une

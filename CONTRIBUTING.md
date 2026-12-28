@@ -63,7 +63,7 @@ Avant de créer un dossier, reprenez son nom dans cette table. Un composant qui 
 | `input/` | boutons | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `machine/` | assemblage de la console, boucle d'image | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `serial/` | port série, câble link ; manettes du N64 et leurs accessoires | ✓ | ✓ | | ✓ | |
-| `infrared/` | infrarouge : port du GBC, cartouches HuC1, HuC3 et cartouches DS à infrarouge | ✓ | | ✓ | | |
+| `infrared/` | infrarouge : port du GBC, cartouches HuC1, HuC3 et cartouches DS à infrarouge, Circle Pad Pro de la 3DS | ✓ | | ✓ | | ✓ |
 | `bios/` | BIOS émulé (HLE) | | ✓ | ✓ | | |
 | `cheats/` | codes de triche : Action Replay DS et 3DS, GameShark du N64 | | | ✓ | ✓ | ✓ |
 | `support/` | petits outils (bits, ordre des octets) | ✓ | ✓ | | ✓ | |

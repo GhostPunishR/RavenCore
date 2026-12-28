@@ -82,6 +82,7 @@ std::unique_ptr<n3ds::Console> new_console(const Game& target, std::shared_ptr<n
     settings.local_time = host_time();
     settings.storage = std::move(storage);
     settings.recompile = n3ds_options::recompile();
+    settings.circle_pad_pro = n3ds_options::circle_pad_pro();
     settings.arrival = std::move(arrival);
     settings.log = [](std::string_view text) { log_line(RETRO_LOG_INFO, std::string{text}); };
     return std::make_unique<n3ds::Console>(target.program, settings);
