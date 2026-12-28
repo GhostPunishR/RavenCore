@@ -105,10 +105,12 @@ add_library(n3ds_raven_core STATIC
     src/services/service_manager.cpp
     src/services/socket_service.cpp
     src/services/sound_service.cpp
+    src/services/street_pass_service.cpp
     src/services/title_service.cpp
     src/services/video_conversion_service.cpp
     src/storage/file_tree.cpp
     src/storage/storage.cpp
+    src/storage/street_pass_boxes.cpp
 )
 target_include_directories(n3ds_raven_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(n3ds_raven_core PUBLIC ravenemu_common ravenemu_arm)
@@ -127,7 +129,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats modules shadows)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture lighting procedural storage files sound network microphone font applets video direct_sound offline camera assembler recompiler drawing state cheats modules shadows street_pass)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)

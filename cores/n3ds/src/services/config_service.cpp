@@ -64,7 +64,7 @@ std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
     case 0x000c'0000: return std::vector<std::uint8_t>(0xc0);  // aucune restriction parentale
     case 0x000c'0001: return std::vector<std::uint8_t>(0x14);
     case 0x000c'0002: return std::vector<std::uint8_t>(0x200);
-    case 0x000d'0000: return {0xff, 0xff, 0, 0};               // contrat accepté
+    case 0x000d'0000: return {accepted_agreement[0], accepted_agreement[1], 0, 0};
     case 0x000e'0000: return {0};                              // aucun envoi automatique
     case 0x0013'0000: return std::vector<std::uint8_t>(4);     // console du commerce
     default: return {};

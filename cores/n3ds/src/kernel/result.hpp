@@ -45,6 +45,7 @@ enum class Module : std::uint32_t {
     applet = 51,
     boss = 62,
     config = 64,
+    cec = 66,
     ir = 67,
     uds = 68,
     news = 74,

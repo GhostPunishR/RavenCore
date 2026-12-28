@@ -18,6 +18,7 @@
 #include "services/security_service.hpp"
 #include "services/socket_service.hpp"
 #include "services/sound_service.hpp"
+#include "services/street_pass_service.hpp"
 #include "services/video_conversion_service.hpp"
 
 #include <algorithm>
@@ -52,7 +53,7 @@ private:
 using StatefulServices =
     ServiceList<AppletService, GraphicsService, InputService, FileService, SoundService, DirectSoundService, MicrophoneService,
                 VideoConversionService, InfraredService, HttpService, SecureConnectionService, SocketService, LocalWirelessService,
-                NfcService, SecurityService, BacklightService, CameraService, ModuleService>;
+                NfcService, SecurityService, BacklightService, CameraService, ModuleService, StreetPassService>;
 
 } // namespace
 

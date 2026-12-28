@@ -27,6 +27,7 @@
 #include "services/service_manager.hpp"
 #include "services/socket_service.hpp"
 #include "services/sound_service.hpp"
+#include "services/street_pass_service.hpp"
 #include "services/title_service.hpp"
 #include "services/video_conversion_service.hpp"
 
@@ -102,6 +103,7 @@ Console::Console(const Program& program, const Settings& settings)
     add({"gsp::Lcd"}, std::make_shared<BacklightService>());
     add({"cam:u"}, camera_);
     add({"ldr:ro"}, std::make_shared<ModuleService>(kernel_, program));
+    add({"cecd:u"}, std::make_shared<StreetPassService>(kernel_, storage_));
     const auto errors = std::make_shared<ErrorService>();
     all_services_.insert(all_services_.end(), {services_, errors});
     kernel_.ports = [services = services_, errors](std::string_view name) -> std::shared_ptr<Service> {

@@ -17,7 +17,7 @@ void manager_test() {
     Client client;
     for (const auto* name : {"APT:U", "APT:A", "APT:S", "gsp::Gpu", "hid:USER", "fs:USER", "cfg:u", "ptm:u", "ndm:u", "dsp::DSP", "csnd:SND", "mic:u", "y2r:u"})
         check(client.open(name) != nullptr, std::string{"service "} + name);
-    check(client.open("cecd:u") == nullptr && client.log.find("cecd:u") != std::string::npos, "service absent, noté au journal");
+    check(client.open("cecd:s") == nullptr && client.log.find("cecd:s") != std::string::npos, "service absent, noté au journal");
     check(client.kernel().ports("autre") == nullptr, "port inconnu");
     check(client.send(client.manager(), 0x2) == 0 && client.object<Semaphore>(3) != nullptr, "annonces");
     check(client.send(client.manager(), 0xe, {0x3a67'6663, 0x75, 5}) == 0 && client.word(2) == 1, "service connu");
