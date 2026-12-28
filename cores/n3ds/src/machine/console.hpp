@@ -5,6 +5,7 @@
 #include "kernel/kernel.hpp"
 #include "memory/physical_memory.hpp"
 #include "ppu/display.hpp"
+#include "ppu/graphics_processor.hpp"
 #include "ppu/registers.hpp"
 #include "services/config_service.hpp"
 
@@ -12,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-// Assemblage d'une Nintendo 3DS : mémoires, noyau, services et écrans.
+// Assemblage d'une Nintendo 3DS : mémoires, noyau, services, processeur graphique et écrans.
 namespace ravenemu::n3ds {
 
 class GraphicsService;
@@ -49,6 +50,7 @@ public:
 private:
     PhysicalMemory memory_;
     VideoRegisters video_;
+    GraphicsProcessor graphics_processor_{memory_};
     Kernel kernel_{memory_};
     std::shared_ptr<ServiceManager> services_;
     std::shared_ptr<GraphicsService> graphics_;

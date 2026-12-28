@@ -16,11 +16,12 @@ Console::Console(const Program& program, const Settings& settings)
     : top_(std::size_t{screen_width(Screen::top)} * screen_height),
       bottom_(std::size_t{screen_width(Screen::bottom)} * screen_height) {
     kernel_.logger = settings.log;
+    graphics_processor_.set_log(settings.log);
     kernel_.start(program);
     map_system_pages(kernel_.memory, settings.local_time);
 
     services_ = std::make_shared<ServiceManager>();
-    graphics_ = std::make_shared<GraphicsService>(kernel_, video_);
+    graphics_ = std::make_shared<GraphicsService>(kernel_, video_, graphics_processor_);
     input_ = std::make_shared<InputService>(kernel_);
     const auto applets = std::make_shared<AppletService>();
     for (const auto* name : {"APT:U", "APT:A", "APT:S"}) services_->add(name, applets);

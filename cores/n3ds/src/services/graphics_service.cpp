@@ -1,5 +1,6 @@
 #include "services/graphics_service.hpp"
 
+#include "ppu/image_transfer.hpp"
 #include "ppu/memory_fill.hpp"
 #include "services/request.hpp"
 
@@ -25,7 +26,8 @@ constexpr std::uint32_t largest_register_access = 0x80;
 
 } // namespace
 
-GraphicsService::GraphicsService(Kernel& kernel, VideoRegisters& registers) : kernel_(kernel), registers_(registers) {
+GraphicsService::GraphicsService(Kernel& kernel, VideoRegisters& registers, GraphicsProcessor& processor)
+    : kernel_(kernel), registers_(registers), processor_(processor) {
     shared_->pages = {kernel.memory.allocate_system(page_size)};
 }
 
@@ -184,16 +186,12 @@ void GraphicsService::run_commands() {
 void GraphicsService::run_command(std::span<const std::uint32_t, command_size> command) {
     switch (command[0] & 0xffU) {
     case 0: return copy(command[1], command[2], command[3]);
-    case 1:
-        kernel_.log("gsp::Gpu : liste de commandes 3D non prise en charge");
-        return interrupt(Interrupt::drawing);
+    case 1: return draw(command[1], command[2]);
     case 2:
         fill(command[1], command[2], command[3], command[7] & 0xffffU, Interrupt::fill_0);
         return fill(command[4], command[5], command[6], command[7] >> 16U, Interrupt::fill_1);
-    case 3:
-    case 4:
-        kernel_.log("gsp::Gpu : transfert d'image non pris en charge");
-        return interrupt(Interrupt::transfer);
+    case 3: return transfer(command);
+    case 4: return copy_lines(command);
     default: return;  // 5 : vidage de cache, sans effet ici
     }
 }
@@ -208,6 +206,31 @@ void GraphicsService::copy(std::uint32_t source, std::uint32_t destination, std:
         space.write_bytes(destination, bytes);
     }
     interrupt(Interrupt::dma);
+}
+
+void GraphicsService::draw(std::uint32_t address, std::uint32_t size) {
+    if (!processor_.run(kernel_.memory.physical_address(address), size)) kernel_.log("gsp::Gpu : liste de commandes hors de la mémoire");
+    interrupt(Interrupt::drawing);
+}
+
+void GraphicsService::transfer(std::span<const std::uint32_t, command_size> command) {
+    const ImageTransfer request{.source = kernel_.memory.physical_address(command[1]),
+                                .destination = kernel_.memory.physical_address(command[2]),
+                                .size = command[4],
+                                .source_size = command[3],
+                                .flags = command[5]};
+    if (!transfer_image(kernel_.memory.physical(), request)) kernel_.log("gsp::Gpu : transfert d'image impossible");
+    interrupt(Interrupt::transfer);
+}
+
+void GraphicsService::copy_lines(std::span<const std::uint32_t, command_size> command) {
+    const TextureCopy request{.source = kernel_.memory.physical_address(command[1]),
+                              .destination = kernel_.memory.physical_address(command[2]),
+                              .size = command[3],
+                              .source_line = command[4],
+                              .destination_line = command[5]};
+    if (!copy_texture(kernel_.memory.physical(), request)) kernel_.log("gsp::Gpu : copie de texture impossible");
+    interrupt(Interrupt::transfer);
 }
 
 void GraphicsService::fill(std::uint32_t begin, std::uint32_t value, std::uint32_t end, std::uint32_t control, Interrupt done) {

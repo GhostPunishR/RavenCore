@@ -1,0 +1,87 @@
+#pragma once
+
+#include "memory/physical_memory.hpp"
+#include "ppu/gpu_registers.hpp"
+#include "ppu/raster/fragment_batch.hpp"
+#include "ppu/tiling.hpp"
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+// Fin du tracé : tests de stencil et de profondeur, mélange avec l'image et écriture
+// dans les tampons (GBATEK, « Framebuffer registers »).
+namespace ravenemu::n3ds {
+
+class FrameBuffer {
+public:
+    explicit FrameBuffer(PhysicalMemory& memory) : memory_(memory) {}
+
+    // Relève les réglages ; faux si les tampons sortent de la mémoire.
+    [[nodiscard]] bool configure(const GpuRegisters& registers) noexcept;
+
+    [[nodiscard]] std::uint32_t width() const noexcept { return layout_.width; }
+    [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
+    // Rang en mémoire du pixel (x, y), y comptant depuis le bas de l'image.
+    [[nodiscard]] std::uint32_t place(std::uint32_t x, std::uint32_t y) const noexcept {
+        return layout_.index(x, upside_down_ ? height_ - 1U - y : y);
+    }
+    [[nodiscard]] bool writes_color() const noexcept { return color_mask_ != 0; }
+
+    // Résultats des tests pour chaque pixel du lot.
+    struct Tests {
+        FragmentMask stencil{};
+        FragmentMask depth{};
+        PerFragment<std::uint32_t> depths{};    // profondeur du lot, au format du tampon
+        PerFragment<std::uint8_t> stencils{};   // stencil lu
+        [[nodiscard]] FragmentMask passed() const noexcept { return stencil & depth; }
+    };
+    void test(const FragmentBatch& batch, Tests& tests) const noexcept;
+    // Un pixel qui échoue peut encore changer le stencil.
+    [[nodiscard]] bool failures_count() const noexcept { return stencil_writes_; }
+
+    // Écrit les pixels de `alive` : le stencil de tous, la profondeur et la couleur de
+    // ceux qui ont passé les tests.
+    void write(const FragmentBatch& batch, const Tests& tests, FragmentMask alive, const ColorBatch& colors) noexcept;
+
+private:
+    enum class DepthFormat : std::uint8_t { bits16, unknown, bits24, bits24_stencil8 };
+    enum class ColorFormat : std::uint8_t { rgba8, rgb8, rgb5a1, rgb565, rgba4 };
+    enum class Equation : std::uint8_t { add, subtract, reverse_subtract, minimum, maximum };
+
+    template <class Function>
+    decltype(auto) with_color_format(Function&& function) const;
+    template <class Function>
+    decltype(auto) with_depth_format(Function&& function) const;
+
+    void write_stencil(const FragmentBatch& batch, const Tests& tests, FragmentMask alive) noexcept;
+    void write_depth(const FragmentBatch& batch, const Tests& tests, FragmentMask passed) noexcept;
+    void write_color(const FragmentBatch& batch, FragmentMask passed, const ColorBatch& colors) noexcept;
+    void blend(const ColorBatch& source, const ColorBatch& target, ColorBatch& output) const noexcept;
+    void combine_bits(const ColorBatch& source, const ColorBatch& target, ColorBatch& output) const noexcept;
+
+    PhysicalMemory& memory_;
+    TiledLayout layout_;
+    std::uint32_t height_{};
+    bool upside_down_{};
+
+    std::span<std::uint8_t> color_, depth_;
+    ColorFormat color_format_{};
+    DepthFormat depth_format_{};
+
+    std::uint32_t color_mask_{};  // bit n : composante n écrite
+    bool blends_{}, plain_{};     // `plain_` : la couleur remplace l'ancienne sans la lire
+    std::uint8_t logic_{};
+    Equation rgb_equation_{}, alpha_equation_{};
+    std::array<std::uint8_t, 4> factors_{};  // source et image pour les couleurs, puis pour l'alpha
+    ColorBatch blend_color_;
+
+    bool depth_tests_{}, depth_writes_{};
+    Comparison depth_comparison_{};
+    bool stencil_tests_{}, stencil_writes_{};
+    Comparison stencil_comparison_{};
+    std::uint8_t stencil_write_mask_{}, stencil_reference_{}, stencil_mask_{};
+    std::array<std::uint8_t, 3> stencil_operations_{};  // stencil raté, profondeur ratée, réussite
+};
+
+} // namespace ravenemu::n3ds

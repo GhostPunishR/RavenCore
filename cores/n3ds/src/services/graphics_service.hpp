@@ -2,6 +2,7 @@
 
 #include "kernel/kernel.hpp"
 #include "ppu/display.hpp"
+#include "ppu/graphics_processor.hpp"
 #include "ppu/registers.hpp"
 #include "services/service.hpp"
 
@@ -15,7 +16,7 @@ namespace ravenemu::n3ds {
 
 class GraphicsService final : public Service {
 public:
-    GraphicsService(Kernel& kernel, VideoRegisters& registers);
+    GraphicsService(Kernel& kernel, VideoRegisters& registers, GraphicsProcessor& processor);
     void handle(Request& request) override;
     // Retour du balayage : nouveaux tampons d'image, puis interruptions des écrans.
     void vertical_blank();
@@ -41,6 +42,9 @@ private:
     void run_commands();
     void run_command(std::span<const std::uint32_t, command_size> command);
     void copy(std::uint32_t source, std::uint32_t destination, std::uint32_t size);
+    void draw(std::uint32_t address, std::uint32_t size);
+    void transfer(std::span<const std::uint32_t, command_size> command);
+    void copy_lines(std::span<const std::uint32_t, command_size> command);
     void fill(std::uint32_t begin, std::uint32_t value, std::uint32_t end, std::uint32_t control, Interrupt done);
     void interrupt(Interrupt source);
 
@@ -50,6 +54,7 @@ private:
 
     Kernel& kernel_;
     VideoRegisters& registers_;
+    GraphicsProcessor& processor_;
     std::shared_ptr<MemoryBlock> shared_ = std::make_shared<MemoryBlock>();
     std::shared_ptr<Event> relay_;  // signalé à chaque interruption, une fois le programme inscrit
     bool initialized_{};

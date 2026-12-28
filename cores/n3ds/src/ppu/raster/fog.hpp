@@ -1,0 +1,33 @@
+#pragma once
+
+#include "ppu/gpu_registers.hpp"
+#include "ppu/raster/fragment_batch.hpp"
+
+#include <array>
+#include <cstdint>
+
+// Brouillard : une table donne, selon la profondeur, la part de la couleur qui reste
+// visible (GBATEK, « GPUREG_FOG_LUT_DATA »).
+namespace ravenemu::n3ds {
+
+class Fog {
+public:
+    static constexpr std::uint32_t table_size = 128;
+
+    void write_table(std::uint32_t index, std::uint32_t value) noexcept;
+    void configure(const GpuRegisters& registers) noexcept;
+    [[nodiscard]] bool enabled() const noexcept { return enabled_; }
+    void apply(const FragmentBatch& batch, ColorBatch& colors) const noexcept;
+
+private:
+    struct Entry {
+        float value{};
+        float difference{};
+    };
+    std::array<Entry, table_size> table_{};
+    Color color_{};
+    bool enabled_{};
+    bool flipped_{};
+};
+
+} // namespace ravenemu::n3ds

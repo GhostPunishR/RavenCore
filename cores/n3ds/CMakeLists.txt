@@ -19,8 +19,23 @@ add_library(n3ds_raven_core STATIC
     src/memory/address_space.cpp
     src/memory/page_allocator.cpp
     src/ppu/display.cpp
+    src/ppu/geometry/clipper.cpp
+    src/ppu/geometry/geometry_pipeline.cpp
+    src/ppu/geometry/shader_instruction.cpp
+    src/ppu/geometry/shader_port.cpp
+    src/ppu/geometry/shader_unit.cpp
+    src/ppu/geometry/vertex_loader.cpp
+    src/ppu/graphics_processor.cpp
     src/ppu/image_transfer.cpp
     src/ppu/memory_fill.cpp
+    src/ppu/raster/color_combiner.cpp
+    src/ppu/raster/fog.cpp
+    src/ppu/raster/frame_buffer.cpp
+    src/ppu/raster/rasterizer.cpp
+    src/ppu/raster/texture_cache.cpp
+    src/ppu/raster/texture_decoder.cpp
+    src/ppu/raster/texture_unit.cpp
+    src/ppu/raster/triangle.cpp
     src/services/applet_service.cpp
     src/services/config_service.cpp
     src/services/error_service.cpp
@@ -45,7 +60,7 @@ endif()
 if(BUILD_TESTING)
     # Un exécutable par composant, sur des données et des programmes écrits dans
     # les tests.
-    foreach(component float memory cartridge kernel services display transfer)
+    foreach(component float memory cartridge kernel services display transfer shader geometry raster texture)
         add_executable(n3ds_raven_${component}_tests tests/n3ds_${component}_test.cpp)
         target_include_directories(n3ds_raven_${component}_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common/tests/support)
         target_link_libraries(n3ds_raven_${component}_tests PRIVATE n3ds_raven_core)
