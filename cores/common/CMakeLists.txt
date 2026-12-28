@@ -10,8 +10,8 @@ find_package(Threads REQUIRED)
 target_link_libraries(ravenemu_common PUBLIC ravenemu_options Threads::Threads)
 set_target_properties(ravenemu_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-# CPU ARM commun (ARMv4T, ARMv5TE), en en-têtes : `#include "arm/cpu.hpp"`.
-# Le cœur NDS l'emploie pour ses deux processeurs.
+# CPU ARM commun (ARMv4T, ARMv5TE, ARMv6K), en en-têtes : `#include "arm/cpu.hpp"`.
+# Le cœur NDS l'emploie pour ses deux processeurs, le cœur 3DS pour le sien.
 add_library(ravenemu_arm INTERFACE)
 target_include_directories(ravenemu_arm INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 target_link_libraries(ravenemu_arm INTERFACE ravenemu_options)
@@ -37,4 +37,9 @@ if(BUILD_TESTING)
     target_include_directories(ravenemu_arm_cpu_tests PRIVATE tests/support)
     target_link_libraries(ravenemu_arm_cpu_tests PRIVATE ravenemu_arm)
     add_test(NAME ravenemu_arm_cpu COMMAND ravenemu_arm_cpu_tests)
+
+    add_executable(ravenemu_arm_v6_tests tests/arm_v6_test.cpp)
+    target_include_directories(ravenemu_arm_v6_tests PRIVATE tests/support)
+    target_link_libraries(ravenemu_arm_v6_tests PRIVATE ravenemu_arm ravenemu_common)
+    add_test(NAME ravenemu_arm_v6 COMMAND ravenemu_arm_v6_tests)
 endif()

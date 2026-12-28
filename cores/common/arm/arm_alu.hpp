@@ -144,7 +144,8 @@ void Cpu<Arch, BusType>::arm_status_read(std::uint32_t opcode) {
 }
 
 // MSR : seuls les champs choisis s'écrivent ; en mode utilisateur, seuls les
-// drapeaux. Le bit T ne change pas par MSR. Q n'existe qu'en ARMv5TE.
+// drapeaux. Le bit T ne change pas par MSR. Q n'existe qu'en ARMv5TE, GE qu'en
+// ARMv6.
 template <Architecture Arch, Bus BusType>
 void Cpu<Arch, BusType>::arm_status_write(std::uint32_t opcode, std::uint32_t value) {
     std::uint32_t fields{};
@@ -152,7 +153,7 @@ void Cpu<Arch, BusType>::arm_status_write(std::uint32_t opcode, std::uint32_t va
     if ((opcode & (1U << 18U)) != 0) fields |= 0x00ff'0000U;
     if ((opcode & (1U << 17U)) != 0) fields |= 0x0000'ff00U;
     if ((opcode & (1U << 16U)) != 0) fields |= 0x0000'00ffU;
-    constexpr auto flags = armv5 ? 0xf800'0000U : 0xf000'0000U;
+    constexpr auto flags = armv6 ? 0xf80f'0000U : armv5 ? 0xf800'0000U : 0xf000'0000U;
     if (((opcode >> 22U) & 1U) != 0) {
         regs.set_spsr(value, fields & (flags | 0xffU));
         return;

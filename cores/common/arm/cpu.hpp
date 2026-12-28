@@ -8,10 +8,11 @@
 #include <cstdint>
 #include <optional>
 
-// Interpréteur ARM commun aux cœurs RavenCore : ARMv4T (ARM7TDMI) et ARMv5TE
-// (ARM946E-S), en ARM comme en Thumb. Écrit pour RavenCore d'après GBATEK
-// (« ARM CPU Reference », « THUMB Instruction Set ») ; aucun code d'un autre
-// émulateur.
+// Interpréteur ARM commun aux cœurs RavenCore : ARMv4T (ARM7TDMI), ARMv5TE
+// (ARM946E-S) et ARMv6K (ARM11 MPCore), en ARM comme en Thumb. Écrit pour
+// RavenCore d'après GBATEK (« ARM CPU Reference », « THUMB Instruction Set ») et,
+// pour l'ARMv6K, le manuel de référence de l'architecture ARM (DDI 0100I) ; aucun
+// code d'un autre émulateur.
 //
 // Le CPU ne connaît que son bus : lectures du code et des données, cycles
 // internes, coprocesseurs et appels au BIOS. Le bus compte lui-même le coût
@@ -65,7 +66,9 @@ inline constexpr auto condition_table = [] {
 
 } // namespace detail
 
-enum class Architecture { armv4t, armv5te };
+// L'ARMv6K ne sert ici qu'à des programmes en mode utilisateur : le système de la
+// 3DS est pris par l'hôte. Ni RFE, ni SRS, ni données gros-boutistes (SETEND BE).
+enum class Architecture { armv4t, armv5te, armv6k };
 enum class ArmOp : std::uint8_t;  // arm_decoder.hpp
 
 // Accès MRC ou MCR à un coprocesseur : MCR/MRC Pn,opcode1,Rd,Cn,Cm,opcode2.
@@ -78,7 +81,9 @@ struct CoprocessorAccess {
 };
 
 // Contrat du bus. Les adresses des lectures et écritures de 16 et 32 bits
-// arrivent déjà alignées ; le CPU fait lui-même les rotations de GBATEK.
+// arrivent déjà alignées ; le CPU fait lui-même les rotations de GBATEK. Seul
+// l'ARMv6K, qui sait lire et écrire partout, les donne telles quelles pour LDR,
+// STR, LDRH, LDRSH et STRH.
 // `coprocessor_read` rend std::nullopt et `coprocessor_write` false pour un
 // coprocesseur absent : le CPU lève alors l'exception d'instruction indéfinie.
 // `software_interrupt` rend true quand l'hôte a exécuté lui-même la fonction
@@ -87,6 +92,10 @@ struct CoprocessorAccess {
 // les deux lectures de code (N puis S) à la cible, que GBATEK ajoute à la
 // lecture de l'instruction elle-même (B : 2S + 1N).
 // `end_slice` arrête `Cpu::run` après l'instruction en cours.
+// Facultatifs, pour l'ARMv6K : `float_instruction(regs, opcode)` exécute une
+// instruction de la VFP et rend false si elle n'existe pas ; et
+// `undefined_instruction(address)` rend true si l'hôte traite lui-même
+// l'instruction indéfinie ou le point d'arrêt rencontré à cette adresse.
 template <typename B>
 concept Bus = requires(B& bus, std::uint32_t address, std::uint32_t value, int cycles, CoprocessorAccess access,
                        bool thumb) {
@@ -113,8 +122,10 @@ public:
     template <class Archive>
     void serialize(Archive& archive) {
         archive(regs, vector_base, load_interworking, current_, branch_target_, branched_, irq_line_);
+        if constexpr (armv6) archive(regs.ge, exclusive_, exclusive_address_);
     }
-    static constexpr bool armv5 = Arch == Architecture::armv5te;
+    static constexpr bool armv5 = Arch != Architecture::armv4t;  // et au-delà
+    static constexpr bool armv6 = Arch == Architecture::armv6k;
 
     explicit Cpu(BusType& bus) noexcept : bus_(bus) {}
 
@@ -165,6 +176,9 @@ public:
     // Pendant un appel de `software_interrupt` : refaire la même instruction
     // ensuite. Un BIOS pris par l'hôte s'en sert pour attendre (IntrWait).
     void repeat_instruction() noexcept { branch(current_); }
+
+    // ARMv6K : oublie la réservation de LDREX (CLREX, changement de fil).
+    void clear_exclusive() noexcept { exclusive_ = false; }
 
     Registers regs;
     // ARMv5 : 0xFFFF0000 quand CP15 place les vecteurs en haut (bit 13).
@@ -264,10 +278,19 @@ private:
         if (disable_fiq) regs.fiq_disabled = true;
         branch(vector_base + offset);
     }
-    void undefined_instruction() noexcept {
+    [[nodiscard]] bool host_takes_undefined() {
+        if constexpr (armv6 && requires { { bus_.undefined_instruction(current_) } -> std::same_as<bool>; })
+            return bus_.undefined_instruction(current_);
+        else return false;
+    }
+    void undefined_instruction() {
+        if (host_takes_undefined()) return;
         enter_exception(mode::undefined, 0x04, current_ + (regs.thumb ? 2U : 4U), false);
     }
-    void breakpoint() noexcept { enter_exception(mode::abort, 0x0c, current_ + 4, false); }
+    void breakpoint() {
+        if (host_takes_undefined()) return;
+        enter_exception(mode::abort, 0x0c, current_ + 4, false);
+    }
     void software_interrupt(std::uint32_t comment) {
         if (bus_.software_interrupt(comment, regs.thumb)) return;
         enter_exception(mode::supervisor, 0x08, current_ + (regs.thumb ? 2U : 4U), false);
@@ -297,6 +320,7 @@ private:
     void arm_status_write(std::uint32_t opcode, std::uint32_t value);
     void arm_multiply(std::uint32_t opcode);
     void arm_multiply_long(std::uint32_t opcode);
+    void arm_multiply_double_accumulate(std::uint32_t opcode);
     void arm_signed_multiply(std::uint32_t opcode);
     void arm_saturating(std::uint32_t opcode);
     template <std::uint32_t Bits>
@@ -315,6 +339,26 @@ private:
     template <std::uint32_t Bits>
     void arm_branch(std::uint32_t opcode);
     void arm_coprocessor_register(std::uint32_t opcode);
+    bool arm_float(std::uint32_t opcode);
+
+    // ARMv6K (media.hpp, exclusive.hpp)
+    template <std::uint32_t Bits>
+    void arm_parallel(std::uint32_t opcode);
+    template <std::uint32_t Bits>
+    void arm_extend(std::uint32_t opcode);
+    void arm_pack(std::uint32_t opcode);
+    void arm_select(std::uint32_t opcode);
+    void arm_saturate(std::uint32_t opcode);
+    void arm_reverse(std::uint32_t opcode);
+    void arm_dual_multiply(std::uint32_t opcode);
+    void arm_high_multiply(std::uint32_t opcode);
+    void arm_sum_of_differences(std::uint32_t opcode);
+    template <std::uint32_t Bits>
+    void arm_exclusive(std::uint32_t opcode);
+    [[nodiscard]] bool changes_nothing(std::uint32_t opcode) const noexcept;
+    [[nodiscard]] bool changes_nothing_in_thumb(std::uint32_t opcode) const noexcept;
+    template <std::uint32_t Bits>
+    void thumb_media(std::uint32_t opcode);
 
     // Suite de mots de LDM, STM, PUSH et POP : un par registre de `list`, du
     // plus petit au plus grand, aux adresses croissantes. `set` reçoit chaque
@@ -327,6 +371,9 @@ private:
 
     // Chargements communs à l'ARM et au Thumb, avec les règles d'alignement
     // propres à chaque architecture (GBATEK, « ARM CPU Memory Alignments »).
+    [[nodiscard]] static constexpr std::uint32_t transfer_address(std::uint32_t address, std::uint32_t size) noexcept {
+        return armv6 ? address : address & ~(size - 1U);
+    }
     std::uint32_t load_word(std::uint32_t address);
     std::uint32_t load_halfword(std::uint32_t address);
     std::uint32_t load_signed_halfword(std::uint32_t address);
@@ -363,6 +410,8 @@ private:
     std::uint32_t branch_target_{};  // adresse de la suivante
     bool branched_{};
     bool irq_line_{};
+    bool exclusive_{};                 // ARMv6K : réservation de LDREX
+    std::uint32_t exclusive_address_{};
 };
 
 } // namespace ravenemu::arm
@@ -371,6 +420,8 @@ private:
 #include "arm/arm_multiply.hpp"
 #include "arm/arm_memory.hpp"
 #include "arm/arm_control.hpp"
+#include "arm/media.hpp"
+#include "arm/exclusive.hpp"
 #include "arm/arm_decoder.hpp"
 #include "arm/thumb.hpp"
 #include "arm/thumb_decoder.hpp"

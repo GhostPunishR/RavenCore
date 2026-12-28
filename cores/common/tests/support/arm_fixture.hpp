@@ -37,6 +37,7 @@ public:
     long cycles = 0;
     bool has_cp15 = false;
     bool hle_swi = false;
+    bool unaligned = false;  // l'ARMv6 donne ses adresses telles quelles
     int ended_slices = 0;
     std::vector<CoprocessorWrite> cp_writes;
     std::vector<SoftwareInterrupt> swis;
@@ -56,20 +57,20 @@ public:
     std::uint32_t code32(std::uint32_t address) { return access(address, 4); }
     std::uint32_t read8(std::uint32_t address) { return access(address, 1); }
     std::uint32_t read16(std::uint32_t address) {
-        check((address & 1U) == 0, "lecture de 16 bits non alignée par le CPU");
+        check(unaligned || (address & 1U) == 0, "lecture de 16 bits non alignée par le CPU");
         return access(address, 2);
     }
     std::uint32_t read32(std::uint32_t address) {
-        check((address & 3U) == 0, "lecture de 32 bits non alignée par le CPU");
+        check(unaligned || (address & 3U) == 0, "lecture de 32 bits non alignée par le CPU");
         return access(address, 4);
     }
     void write8(std::uint32_t address, std::uint32_t value) { store(address, value, 1); }
     void write16(std::uint32_t address, std::uint32_t value) {
-        check((address & 1U) == 0, "écriture de 16 bits non alignée par le CPU");
+        check(unaligned || (address & 1U) == 0, "écriture de 16 bits non alignée par le CPU");
         store(address, value, 2);
     }
     void write32(std::uint32_t address, std::uint32_t value) {
-        check((address & 3U) == 0, "écriture de 32 bits non alignée par le CPU");
+        check(unaligned || (address & 3U) == 0, "écriture de 32 bits non alignée par le CPU");
         store(address, value, 4);
     }
     void internal(int count) { cycles += count; }
@@ -104,9 +105,10 @@ private:
 template <Architecture Arch>
 class Fixture {
 public:
-    static constexpr bool armv5 = Arch == Architecture::armv5te;
+    static constexpr bool armv5 = Arch != Architecture::armv4t;
 
     Fixture() {
+        bus.unaligned = Arch == Architecture::armv6k;
         bus.poke(data, 0xa493'8211U, 4);
         bus.poke(data + 4, 0x0bad'f00dU, 4);
         cpu.reset();
