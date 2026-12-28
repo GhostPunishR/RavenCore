@@ -1,4 +1,5 @@
 add_library(ravenemu_common STATIC
+    src/action_replay.cpp
     src/cheats.cpp
     src/core.cpp
     src/remote_link.cpp
@@ -36,6 +37,11 @@ if(BUILD_TESTING)
     target_include_directories(ravenemu_cheat_tests PRIVATE tests/support)
     target_link_libraries(ravenemu_cheat_tests PRIVATE ravenemu_common)
     add_test(NAME ravenemu_cheats COMMAND ravenemu_cheat_tests)
+
+    add_executable(ravenemu_action_replay_tests tests/action_replay_test.cpp)
+    target_include_directories(ravenemu_action_replay_tests PRIVATE tests/support)
+    target_link_libraries(ravenemu_action_replay_tests PRIVATE ravenemu_common)
+    add_test(NAME ravenemu_action_replay COMMAND ravenemu_action_replay_tests)
 
     # Programmes ARM et Thumb assemblés par llvm-mc, exécutés sur une mémoire factice.
     add_executable(ravenemu_arm_cpu_tests tests/arm_cpu_test.cpp)
