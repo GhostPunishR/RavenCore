@@ -68,6 +68,10 @@ Conséquences :
 - Coût : rien par image ; une copie de 4 Mio par redémarrage ou état relu, de 0,2 à 0,6 ms sur un PC.
 - Une écriture du frontend dans cette mémoire atteint le jeu.
 
+## Nintendo 3DS (Raven3DS)
+
+RetroAchievements n'a pas ouvert la 3DS : aucun succès n'existe et aucune carte mémoire n'est définie. Raven3DS déclare quand même la mémoire des applications, à son adresse physique (0x20000000), et la donne comme `RETRO_MEMORY_SYSTEM_RAM`. Comme pour la DS, c'est la mémoire même de la console, à adresse stable (`Console::take_memory_of`). Détails dans le [plan du cœur 3DS](3ds_plan.md#retroachievements).
+
 ## Vérification
 
 - `gbc_raven_core` :

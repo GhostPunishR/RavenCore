@@ -17,6 +17,7 @@ Le code est écrit pour RavenCore, comme les autres cœurs ([CONTRIBUTING.md](..
 | Architecture ARMv6K et VFPv2, telles que publiées | Instructions, accès exclusifs, arrondis |
 | [libctru](https://github.com/devkitPro/libctru), la bibliothèque des programmes amateurs | Ce que les programmes attendent du noyau, des services et du processeur sonore : numéros, messages, mémoires partagées. Rien n'en est recopié |
 | [citro3d](https://github.com/devkitPro/citro3d), la bibliothèque 3D des programmes amateurs | L'usage des registres du processeur graphique. Rien n'en est recopié |
+| [Liste des types de codes](https://gist.github.com/Nanquitas/d6c920a59c757cf7917c2bffa76de860) de CTRPluginFramework, un outil de triche pour vraie console | Le format des codes Action Replay 3DS |
 
 ## Fichiers acceptés
 
@@ -56,6 +57,7 @@ L'espace de noms est `ravenemu::n3ds`, la cible CMake `n3ds_raven_core`. Les dos
 | `ppu/raster/` | Des triangles aux pixels : ordre et mise à l'écran (`rasterizer`, `triangle`), réglages relevés dans les registres (`drawing_settings`), partage entre les fils (`drawing_batch`, `drawing_threads`), peinture (`painter`), textures (`texture_unit`, `texture_decoder`, `texture_cache`, `procedural_texture`), lumière (`fragment_lighting`), combineurs (`color_combiner`), brouillard (`fog`), profondeur, pochoir et mélange (`frame_buffer`) |
 | `apu/` | Processeur sonore (`sound_processor`) et sa mémoire partagée (`sound_memory`), voix (`voice`), tampons joués (`sample_queue`), son compressé (`adpcm_decoder`), filtres (`voice_filter`) ; canaux que le matériel joue seul (`direct_channel`, `direct_mixer`) et leurs captures (`capture_unit`) |
 | `applets/` | Petits programmes du système qu'un jeu lance par-dessus lui (`system_applet`) : clavier (`software_keyboard`, `keyboard_layout`), message d'erreur (`error_message`) et choix de Mii (`mii_selector`, `mii_data`) ; leur dessin (`canvas`, `message_box`, `button_bar`), leurs commandes (`applet_input`) et leurs mots (`applet_words`) |
+| `cheats/` | Codes Action Replay 3DS sur la mémoire du programme (`action_replay`) ; leur lecture et leur exécution sont communes avec la DS (`ravenemu/action_replay.hpp`) |
 | `font/` | Police dessinée pour RavenCore : traits de chaque caractère (`glyph_paths`), rendu à toute taille (`stroke_font`), et mise au format que le système prête aux programmes (`system_font`) |
 | `storage/` | Fichiers modifiables : arborescence en mémoire (`file_tree`), sauvegarde, données supplémentaires et carte SD (`storage`) |
 | `input/` | Boutons, stick et stylet |
@@ -92,7 +94,7 @@ Quelques choix :
 | 2. Services | Sauvegardes, données supplémentaires et carte SD ; réglages ; réseau, amis, micro et caméras, absents mais répondants ; clavier, message d'erreur et choix de Mii | Fait, sauf quelques services (voir les limites) |
 | 3. Image | Processeur graphique PICA200 : listes de commandes, programmes de sommets et de géométrie, triangles, textures, lumière, combineurs, brouillard, transferts d'image | Fait, sauf les ombres portées et le gaz |
 | 4. Son | Service du son, vingt-quatre voix, tampons, filtres et mélange ; ancien service « csnd » ; puis effets | Fait, sauf les effets |
-| 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil, états instantanés | Fait |
+| 5. Libretro | Cœur d'essai, sauvegarde gardée sur l'appareil, états instantanés, codes de triche, mémoire du jeu pour RetroAchievements | Fait ; RetroAchievements n'a pas ouvert la 3DS |
 | 6. Vitesse | Recompilation dynamique pour ARM64 ; tracé sur plusieurs fils ; puis, s'il le faut, tracé par le processeur graphique du téléphone | Recompilation et tracé sur plusieurs fils faits |
 
 **La vitesse est le principal risque, et de loin.** Une 3DS a deux processeurs à 268 MHz et un processeur graphique programmable. L'interpréteur sert à écrire et à vérifier le cœur ; il ne suffira pas aux jeux sur un téléphone. L'étape 6 n'est donc pas un réglage final mais une partie du travail, comme les deux précédentes. Pour les processeurs, la recompilation y répond. Pour l'image, le tracé sur plusieurs fils y répond en partie ; un essai sur de vrais jeux et de vrais téléphones dira s'il suffit.
@@ -140,7 +142,44 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | États instantanés | La console entière, sauvegarde et carte SD comprises. Un état n'est accepté que par le programme qui l'a créé, et par la même version du format. Le cœur annonce la taille du pire cas, 104 Mio pour un programme amateur, comme Libretro le demande ; ce qui sert vraiment pèse de 0,3 à 2,6 Mio sur les exemples publics, et le reste, à zéro, disparaît si le frontend compresse ses états |
 | Arrêt du programme | S'il se termine ou commet une faute, un message le dit et la dernière image reste ; « Redémarrer » le relance |
 | Options | Disposition des écrans, langue et région de la console, processeurs recompilés ou interprétés |
-| Pas encore | Codes de triche, RetroAchievements |
+| Codes de triche | Action Replay 3DS (Gateway, GateShark, Rosalina), depuis le menu de RetroArch ([détails](#codes-de-triche)) |
+| RetroAchievements | **Pas encore possible** : le site n'a pas ouvert la 3DS. La mémoire du jeu est prête ([détails](#retroachievements)) |
+
+### Codes de triche
+
+Une entrée du menu compte une ou plusieurs lignes `XXXXXXXX YYYYYYYY`, séparées par des « + », des espaces ou des retours à la ligne. Les codes s'exécutent une fois par image, avant elle, sur les adresses que voit le programme.
+
+| Type | Effet |
+| --- | --- |
+| `0`, `1`, `2` | Écrire 32, 16 ou 8 bits à l'adresse plus l'offset |
+| `3` à `6` | Si Y est plus grand, plus petit, égal ou différent du mot de 32 bits |
+| `7` à `A` | Les mêmes sur 16 bits, avec un masque |
+| `B` | Lire un pointeur dans l'offset |
+| `C0`, `D1` | Répéter Y fois ce qui les sépare |
+| `D0`, `D2` | Fin d'une condition ; fin de tout, offset et donnée remis à zéro |
+| `D3`, `DC` | Fixer l'offset, l'avancer |
+| `D4` à `DB` | Calculer, écrire ou lire la donnée |
+| `DD` | Si tous les boutons de Y sont tenus |
+| `E` | Copier les octets qui suivent |
+
+La liste des types est celle que publie CTRPluginFramework, un outil pour vraie console. Aucun code d'émulateur n'a servi. Ce qu'elle laisse dans l'ombre vient de 11 649 codes publics de la base Sharkive, lus et comptés hors du dépôt :
+- `D2` remet l'offset à zéro, `D0` non : l'adresse qui suit un `D2` est entière 305 fois sur 306, celle qui suit un `D0` compte encore sur l'offset 84 fois sur 103 ;
+- `C0` compte exactement Y passages, alors que la DS en fait un de plus : là où deux tableaux se suivent, c'est le plus souvent ce compte qui s'arrête à leur frontière ;
+- une écriture n'a pas à être alignée : 2 311 écritures de 32 bits ne le sont pas ;
+- les pages que le programme ne peut que lire s'écrivent aussi, car beaucoup de codes retouchent ses instructions. Le code recompilé suit.
+
+Choix de RavenCore, faute de source :
+- là où le programme n'a pas de mémoire, une lecture rend 0 et une écriture ne fait rien ;
+- un code s'arrête après 2²⁰ étapes par image ;
+- un état instantané garde ce que les codes ont écrit, pas les codes. Retirer un code ne défait pas ses écritures : pour un code qui retouche le programme, il faut redémarrer.
+
+Les ajouts de CTRPluginFramework (seconds registres, calculs, tirages au hasard, programmes ARM) sont refusés avec un message : 23 des 11 649 codes s'en servent, et deux autres sont mal écrits.
+
+### RetroAchievements
+
+**Aucun succès ne peut se débloquer aujourd'hui.** RetroAchievements a un numéro pour la 3DS et sait calculer l'empreinte de ses jeux, mais la console y est inactive : aucun succès n'existe, et aucune carte mémoire n'est définie. Le cœur ne peut rien y changer.
+
+De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée aux applications, 64 Mio pour un programme amateur, à son adresse physique (`0x20000000`) et comme `SYSTEM_RAM`. C'est la mémoire même du jeu, sans copie. Elle garde son adresse après un redémarrage ou un état relu, comme sur RavenNDS. La recherche de codes de RetroArch s'en sert aussi ; seule une écriture du frontend dans les instructions du programme échapperait au code recompilé. Quand RetroAchievements fixera sa carte mémoire, il faudra s'y conformer.
 
 ## Limites connues
 
@@ -167,7 +206,7 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 
 ## Vérifications
 
-**Dans le dépôt**, vingt-huit exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
+**Dans le dépôt**, vingt-neuf exécutables de test, sur des programmes, des images et des fichiers écrits dans les tests :
 
 | Test | Sujet |
 | --- | --- |
@@ -198,11 +237,12 @@ Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pa
 | `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
 | `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
 | `n3ds_raven_procedural` | Répétitions, formes, couleurs, niveaux et bruit de la texture procédurale |
-| `n3ds_raven_state` | États instantanés : fils en attente, fichiers ouverts, clavier affiché, services en plein travail, heure ; états tronqués, abîmés ou d'un autre programme |
+| `n3ds_raven_state` | États instantanés : fils en attente, fichiers ouverts, clavier affiché, services en plein travail, heure ; états tronqués, abîmés ou d'un autre programme ; mémoire qui garde son adresse d'une console à l'autre |
+| `n3ds_raven_cheats` | Codes de triche sur un programme qui tourne : pages dispersées ou en lecture seule, adresses sans mémoire, instruction remplacée en recompilé et en interprété, boutons, état instantané |
 
-Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, son du programme, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, états instantanés, arrêt et redémarrage), sur un programme écrit pour lui.
+Deux autres passent par l'interface Libretro seule : `libretro_n3ds_screens` (chaque disposition, point par point) et `libretro_smoke_n3ds` (image, son du programme, commandes, stylet, réglages, sauvegarde gardée, rendue ou abîmée, états instantanés, codes de triche, mémoire du jeu, arrêt et redémarrage), sur un programme écrit pour lui.
 
-Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`), et l'écriture des états avec `ravenemu_state_archive`.
+Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v6`), l'écriture des états avec `ravenemu_state_archive` et chaque type de code de triche avec `ravenemu_action_replay`.
 
 **En local**, hors du dépôt et de la CI :
 
@@ -210,6 +250,8 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 - **Recompilation**, sous `qemu-aarch64` : 400 000 programmes au hasard, sans différence avec l'interpréteur. Quarante-sept programmes amateurs, texte, 3D, son et services, donnent les mêmes images et le même son, au bit près, sur dix images chacun.
 - **Tracé partagé** : les quarante-sept mêmes programmes donnent la même image et le même son, au bit près, avec un, deux et quatre fils, et qu'avant le partage. Mille deux cents listes graphiques au hasard laissent la même mémoire. ThreadSanitizer ne signale rien sur les scènes du test ni sur des listes au hasard.
 - **États instantanés** : les quarante-sept mêmes programmes donnent la même image, le même son et la même mémoire avec ou sans passage par un état toutes les sept images ; changer le nombre de fils du tracé en route n'y change rien, ni, sous `qemu-aarch64`, passer du recompilateur à l'interpréteur. Plus de 9 600 états abîmés exprès, relus sous ASan et UBSan : la moitié sont refusés, les autres se jouent, et aucun ne fait tomber l'hôte.
+- **Codes de triche** : les 11 649 codes publics de la base Sharkive passent par le moteur, dont 11 624 acceptés, et le plus long prend moins de 0,2 ms. Ils ne sont pas comparés à une vraie console, et aucun n'a été essayé sur son jeu. 26 000 codes au hasard, dont 6 000 sous ASan et UBSan avec tous les codes publics, ne font rien tomber.
+- **Mémoire du jeu** : lue par `rc_libretro`, le code de rcheevos qui relie un cœur Libretro aux succès, avec le numéro de la 3DS. Une condition de succès d'essai s'y déclenche, et l'adresse reste bonne après un redémarrage ou un état relu. Les quarante-sept programmes amateurs donnent la même image et le même son avec ou sans changement de console en route.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
 - **Services au hasard** : plus de 2,4 millions de messages aux petits services, avec des tampons et des poignées quelconques, sous ASan et UBSan. Aucun ne fait tomber l'hôte.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.
