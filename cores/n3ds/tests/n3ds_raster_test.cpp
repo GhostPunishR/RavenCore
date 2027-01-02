@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "gpu_lists.hpp"
+#include "ppu/raster/color_combiner.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,33 @@ void window_test() {
     check(scissor(0) == std::pair{4096U, true}, "sans découpage");
     check(scissor(3) == std::pair{32U, true}, "découpage intérieur");
     check(scissor(1) == std::pair{4096U - 32U, false}, "découpage extérieur");
+}
+
+void block_test() {
+    // Un rectangle dont les bords coupent des blocs de 4 × 4, une image retournée ou non
+    // dont la hauteur n'en est pas un multiple, et une zone interdite plus étroite qu'un
+    // bloc : chaque pixel est peint une fois, à sa place en mémoire.
+    for (const std::uint32_t height : {64U, 62U, 61U})
+        for (const bool upside_down : {false, true})
+            for (const unsigned helpers : {0U, 3U}) {
+                Drawing drawing{helpers};
+                CommandList list;
+                list.write(reg::buffer_size, Drawing::size | (height - 1U) << 12U | (upside_down ? 1U << 24U : 0U));
+                list.write(reg::scissor_mode, 1).write(reg::scissor_begin, 9U | 7U << 16U).write(reg::scissor_end, 10U | 30U << 16U);
+                list.write(reg::blend_function, 0x1111'0000);  // source + image
+                const auto color = bytes(100, 0, 0, 100);
+                const std::array vertices{at(3, 5, color), at(50, 5, color), at(3, 41, color), at(50, 41, color)};
+                drawing.draw(vertices, std::move(list), 1);
+                bool placed = true;
+                for (std::uint32_t row = 0; row < Drawing::size; ++row)
+                    for (std::uint32_t x = 0; x < Drawing::size; ++x) {
+                        const auto y = upside_down ? height - 1U - row : row;
+                        const bool inside = x >= 3 && x < 50 && y >= 5 && y < 41 && !(x >= 9 && x <= 10 && y >= 7 && y <= 30);
+                        const auto* found = drawing.memory.range(Drawing::color_address + TiledLayout{Drawing::size}.index(x, row) * 4U, 4).data();
+                        placed = placed && pixel::Rgba8::read(found) == (inside ? Color{100, 0, 0, 100} : nothing);
+                    }
+                check(placed, "blocs coupés par un bord");
+            }
 }
 
 void interpolation_test() {
@@ -234,6 +262,43 @@ void combiner_chain_test() {
     check(read_at(1) == Color{0, 0, 255, 255} && read_at(2) == red && read_at(5) == red, "réserve des combineurs");
 }
 
+// Ce que lisent les combineurs quand l'étage 0 prend la couleur d'une texture et l'alpha
+// d'une autre, et les étages 1 et 2 ces sources-là.
+std::array<bool, 3> read_by(std::uint32_t first, std::uint32_t second, std::uint32_t operands = 0) {
+    GpuRegisters registers{};
+    const std::array<std::array<std::uint32_t, 2>, 3> stages{{{0x0004'0003, 0}, {first, operands}, {second, 0}}};
+    for (std::uint32_t number = 0; number < 6; ++number) {
+        const auto values = number < stages.size() ? stages[number] : std::array{0x000f'000fU, 0U};
+        std::ranges::copy(values, registers.begin() + static_cast<std::ptrdiff_t>(reg::combiner(number)));
+    }
+    registers[reg::combiner_buffer] = 0x1100;  // l'étage 0 passe dans la réserve
+    ColorCombiner combiner;
+    combiner.configure(registers);
+    return {combiner.uses(ColorCombiner::texture_0), combiner.uses(ColorCombiner::texture_0 + 1U), combiner.uses(ColorCombiner::primary)};
+}
+
+void unread_stage_test() {
+    constexpr std::uint32_t before = 0x000f'000f, constant = 0x000e'000e, reserve = 0x000d'000d;
+    check(read_by(before, before) == std::array{true, true, false}, "étage lu en entier");
+    check(read_by(constant, before) == std::array{false, false, false}, "étage que rien ne lit");
+    check(read_by(before, constant) == std::array{false, false, false}, "deux étages que rien ne lit");
+    check(read_by(0x000f'000e, before) == std::array{false, true, false}, "alpha seul");
+    check(read_by(0x000e'000f, before) == std::array{true, false, false}, "couleur seule");
+    check(read_by(0x000e'000f, before, 2) == std::array{false, true, false}, "alpha lu comme couleur");
+    check(read_by(constant, reserve) == std::array{true, true, false}, "étage lu dans la réserve");
+}
+
+void gray_stage_test() {
+    // Étage 0 : deux fois le rouge moins le vert, sur les trois couleurs. Étage 1 : ce gris
+    // multiplie une constante.
+    Drawing drawing;
+    CommandList list;
+    Drawing::combiner(list, 0, 0, 0x84, 5, 0, 1);
+    Drawing::combiner(list, 1, 0x000f'00ef, 0, 1, 0xff40'80ff);
+    drawing.fill(bytes(200, 120, 7), -0.5F, std::move(list));
+    check(drawing.pixel(20, 20) == Color{160, 80, 40, 255}, "gris étendu aux trois couleurs");
+}
+
 void fog_test() {
     Drawing drawing;
     CommandList list;
@@ -292,6 +357,7 @@ void image_format_test() {
 int main() {
     coverage_test();
     window_test();
+    block_test();
     interpolation_test();
     depth_test();
     stencil_test();
@@ -299,6 +365,8 @@ int main() {
     alpha_test();
     combiner_test();
     combiner_chain_test();
+    unread_stage_test();
+    gray_stage_test();
     fog_test();
     linear_fog_test();
     image_format_test();
