@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 
 namespace ravenemu::n3ds {
 
@@ -13,19 +14,33 @@ namespace {
 
 namespace reg = gpu_register;
 
-// Mélange de deux couleurs, `part` allant de 0 à 256.
-[[nodiscard]] Color mixed(Color a, Color b, std::uint32_t part) noexcept {
-    const auto channel = [part](std::uint8_t first, std::uint8_t second) {
-        return static_cast<std::uint8_t>((first * (256U - part) + second * part + 128U) >> 8U);
-    };
-    return {channel(a.red, b.red), channel(a.green, b.green), channel(a.blue, b.blue), channel(a.alpha, b.alpha)};
+constexpr std::int32_t unit = 256;  // huit bits de fraction
+
+// Mélange de deux couleurs, `parts` allant de 0 à 256.
+void mix(const PerFragment<Color>& first, const PerFragment<Color>& second, const PerFragment<std::int32_t>& parts, PerFragment<Color>& output) noexcept {
+    static_assert(sizeof(Color) == 4);
+    alignas(16) std::array<std::uint16_t, 4 * batch_size> weights;
+    for (std::size_t index = 0; index < batch_size; ++index)
+        for (std::size_t channel = 0; channel < 4; ++channel) weights[4 * index + channel] = static_cast<std::uint16_t>(parts[index]);
+    const auto* a = reinterpret_cast<const std::uint8_t*>(first.data());
+    const auto* b = reinterpret_cast<const std::uint8_t*>(second.data());
+    alignas(16) std::array<std::uint8_t, 4 * batch_size> result;
+    for (std::size_t index = 0; index < result.size(); ++index)
+        result[index] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(a[index] * (256U - weights[index]) + b[index] * weights[index] + 128U) >> 8U);
+    std::memcpy(output.data(), result.data(), result.size());
 }
 
-// Place dans la texture, avec huit bits de fraction. Un nombre démesuré ou invalide
+// Places dans la texture, avec huit bits de fraction. Un nombre démesuré ou invalide
 // n'a plus de sens : il revient au bord.
-[[nodiscard]] std::int32_t fixed_position(float position, std::uint32_t size) noexcept {
-    const auto scaled = position * static_cast<float>(size) * 256.0F;
-    return std::fabs(scaled) < 1.0e9F ? static_cast<std::int32_t>(std::floor(scaled)) : 0;
+[[nodiscard]] PerFragment<std::int32_t> fixed_positions(const PerFragment<float>& places, std::uint32_t size) noexcept {
+    PerFragment<std::int32_t> positions;
+    for (std::size_t index = 0; index < batch_size; ++index) {
+        const auto scaled = places[index] * static_cast<float>(size) * static_cast<float>(unit);
+        const auto sensible = std::fabs(scaled) < 1.0e9F ? scaled : 0.0F;
+        const auto truncated = static_cast<std::int32_t>(sensible);
+        positions[index] = truncated - (static_cast<float>(truncated) > sensible ? 1 : 0);  // arrondi vers le bas
+    }
+    return positions;
 }
 
 } // namespace
@@ -58,75 +73,156 @@ void TextureUnit::configure(const GpuRegisters& registers, std::uint32_t number)
     shadow_divides_ = (shadow & 1U) == 0;
     shadow_bias_ = static_cast<float>(shadow & 0xff'fffeU) / static_cast<float>(1U << 24U);
     enabled_ = (config >> number & 1U) != 0 && width_ != 0 && height_ != 0 && type_ != Type::off;
+    list_levels();
 }
 
-TextureUnit::Image TextureUnit::level(std::uint32_t base, std::uint32_t number) const noexcept {
-    Image image{base, width_, height_};
+void TextureUnit::list_levels() noexcept {
+    Image image{0, width_, height_};
+    level_count_ = 0;
+    levels_[level_count_++] = image;
     // Chaque niveau suit le précédent, deux fois plus petit dans chaque sens.
-    for (; number != 0 && image.width > 8 && image.height > 8; --number) {
+    while (image.width > 8 && image.height > 8) {
         image.address += image.width * image.height / 64U * tile_bytes(format_);
         image.width /= 2U;
         image.height /= 2U;
+        levels_[level_count_++] = image;
     }
-    return image;
 }
 
 void TextureUnit::list_uses(MemoryUses& uses) const {
-    const auto smallest = level(0, std::max(first_level_, last_level_));
+    const auto& smallest = level(std::max(first_level_, last_level_));
     // Les niveaux se suivent ; un pavé incomplet compte en entier.
     const auto size = smallest.address + ((smallest.width + 7U) / 8U) * ((smallest.height + 7U) / 8U) * tile_bytes(format_);
     const std::size_t faces = type_ == Type::cube || type_ == Type::shadow_cube ? addresses_.size() : 1U;
     for (std::size_t face = 0; face < faces; ++face) uses.add({addresses_[face], std::uint64_t{addresses_[face]} + size});
 }
 
-std::int32_t TextureUnit::wrapped(std::int32_t position, std::uint32_t size, Wrap wrap) noexcept {
+// --- Lecture ---
+
+void TextureUnit::wrap(Positions& positions, std::uint32_t size, Wrap mode) noexcept {
     const auto whole = static_cast<std::int32_t>(size);
-    const auto modulo = [position](std::int32_t period) {
-        const auto rest = position % period;
-        return rest < 0 ? rest + period : rest;
+    const auto each = [&](auto&& function) {
+        for (auto& position : positions) position = function(position);
     };
-    switch (wrap) {
-    case Wrap::edge: return std::clamp(position, 0, whole - 1);
-    case Wrap::border: return position >= 0 && position < whole ? position : -1;
-    case Wrap::repeat: return std::has_single_bit(size) ? position & (whole - 1) : modulo(whole);
-    default: {
-        const auto place = modulo(2 * whole);
-        return place < whole ? place : 2 * whole - 1 - place;
+    const auto modulo = [&](std::int32_t period) {
+        if (std::has_single_bit(size)) return each([mask = period - 1](std::int32_t position) { return position & mask; });
+        each([period](std::int32_t position) {
+            const auto rest = position % period;
+            return rest < 0 ? rest + period : rest;
+        });
+    };
+    switch (mode) {
+    case Wrap::edge: return each([whole](std::int32_t position) { return std::min(std::max(position, 0), whole - 1); });
+    case Wrap::border: return each([whole](std::int32_t position) { return position >= 0 && position < whole ? position : -1; });
+    case Wrap::repeat: return modulo(whole);
+    case Wrap::mirror:
+        modulo(2 * whole);
+        return each([whole](std::int32_t position) { return position < whole ? position : 2 * whole - 1 - position; });
     }
+}
+
+// Les texels d'une image : le pavé qui vient de servir sert souvent au suivant.
+class TextureUnit::TexelReader {
+public:
+    TexelReader(TextureCache& cache, const TextureUnit& texture, const Image& image, std::uint32_t base) noexcept
+        : cache_(cache), format_(texture.format_), address_(base + image.address), columns_(image.width / 8U),
+          last_row_(static_cast<std::int32_t>(image.height) - 1), border_(texture.border_) {}
+
+    [[nodiscard]] Color at(std::int32_t s, std::int32_t t) {
+        if (s < 0 || t < 0) return border_;
+        // La première ligne en mémoire est celle du haut.
+        const auto x = static_cast<std::uint32_t>(s), y = static_cast<std::uint32_t>(last_row_ - t);
+        find(x, y);
+        return (*tile_)[place(x, y)];
+    }
+    // Les quatre voisins, d'un seul coup s'ils sont dans le même pavé.
+    [[nodiscard]] std::array<Color, 4> around(std::int32_t s, std::int32_t next_s, std::int32_t t, std::int32_t next_t) {
+        const auto x = static_cast<std::uint32_t>(s), next_x = static_cast<std::uint32_t>(next_s);
+        const auto y = static_cast<std::uint32_t>(last_row_ - t), next_y = static_cast<std::uint32_t>(last_row_ - next_t);
+        if ((s | next_s | t | next_t) < 0 || ((x ^ next_x) | (y ^ next_y)) >= 8U) return {at(s, t), at(next_s, t), at(s, next_t), at(next_s, next_t)};
+        find(x, y);
+        const auto& tile = *tile_;
+        return {tile[place(x, y)], tile[place(next_x, y)], tile[place(x, next_y)], tile[place(next_x, next_y)]};
+    }
+
+private:
+    [[nodiscard]] static std::uint32_t place(std::uint32_t x, std::uint32_t y) noexcept { return (y % 8U) * 8U + x % 8U; }
+    void find(std::uint32_t x, std::uint32_t y) {
+        const auto number = (y / 8U) * columns_ + x / 8U;
+        if (tile_ != nullptr && number == number_) return;
+        number_ = number;
+        tile_ = &cache_.tile(address_ + number * tile_bytes(format_), format_);
+    }
+
+    TextureCache& cache_;
+    TextureFormat format_;
+    std::uint32_t address_, columns_;
+    std::int32_t last_row_;
+    Color border_;
+    std::uint32_t number_{};
+    const TexelTile* tile_{};
+};
+
+template <class Meaning>
+void TextureUnit::read(TextureCache& cache, const Choice& choice, const PerFragment<float>& u, const PerFragment<float>& v, FragmentMask mask,
+                       Colors& output, Meaning&& meaning) const {
+    const auto& image = level(choice.level);
+    TexelReader reader{cache, *this, image, addresses_[choice.face]};
+    auto s = fixed_positions(u, image.width), t = fixed_positions(v, image.height);
+    if (!choice.linear) {
+        for (auto* positions : {&s, &t})
+            for (auto& position : *positions) position >>= 8;
+        wrap(s, image.width, wrap_s_);
+        wrap(t, image.height, wrap_t_);
+        for (; mask != 0; mask &= mask - 1U) {
+            const auto index = static_cast<std::size_t>(std::countr_zero(mask));
+            output[index] = meaning(index, reader.at(s[index], t[index]));
+        }
+        return;
+    }
+    Positions next_s, next_t, part_s, part_t;
+    const auto split = [](Positions& positions, Positions& next, Positions& parts) {
+        for (std::size_t index = 0; index < batch_size; ++index) {
+            const auto position = positions[index] - unit / 2;
+            parts[index] = position & (unit - 1);
+            positions[index] = position >> 8;
+            next[index] = (position >> 8) + 1;
+        }
+    };
+    split(s, next_s, part_s);
+    split(t, next_t, part_t);
+    wrap(s, image.width, wrap_s_);
+    wrap(next_s, image.width, wrap_s_);
+    wrap(t, image.height, wrap_t_);
+    wrap(next_t, image.height, wrap_t_);
+    std::array<Colors, 4> corners{};
+    for (auto rest = mask; rest != 0; rest &= rest - 1U) {
+        const auto index = static_cast<std::size_t>(std::countr_zero(rest));
+        const auto texels = reader.around(s[index], next_s[index], t[index], next_t[index]);
+        for (std::size_t corner = 0; corner < corners.size(); ++corner) corners[corner][index] = meaning(index, texels[corner]);
+    }
+    mix(corners[0], corners[1], part_s, corners[0]);
+    mix(corners[2], corners[3], part_s, corners[2]);
+    mix(corners[0], corners[2], part_t, corners[0]);
+    for (; mask != 0; mask &= mask - 1U) {
+        const auto index = static_cast<std::size_t>(std::countr_zero(mask));
+        output[index] = corners[0][index];
     }
 }
 
-Color TextureUnit::texel(TextureCache& cache, const Image& image, std::int32_t s, std::int32_t t) const {
-    s = wrapped(s, image.width, wrap_s_);
-    t = wrapped(t, image.height, wrap_t_);
-    if (s < 0 || t < 0) return border_;
-    // La première ligne en mémoire est celle du haut.
-    const auto x = static_cast<std::uint32_t>(s);
-    const auto y = image.height - 1U - static_cast<std::uint32_t>(t);
-    const auto tile = (y / 8U) * (image.width / 8U) + x / 8U;
-    return cache.texel(image.address + tile * tile_bytes(format_), format_, (y % 8U) * 8U + x % 8U);
+template <class Meaning>
+void TextureUnit::read_each(TextureCache& cache, const PerFragment<Choice>& choices, const PerFragment<float>& u, const PerFragment<float>& v,
+                            FragmentMask mask, Colors& output, Meaning&& meaning) const {
+    while (mask != 0) {
+        const auto& choice = choices[static_cast<std::size_t>(std::countr_zero(mask))];
+        FragmentMask alike = 0;
+        for (std::size_t index = 0; index < batch_size; ++index) alike |= static_cast<FragmentMask>(choices[index] == choice) << index;
+        read(cache, choice, u, v, mask & alike, output, meaning);
+        mask &= ~alike;
+    }
 }
 
-template <class Texel>
-Color TextureUnit::filtered(const Image& image, float u, float v, bool linear, Texel&& texel) {
-    auto s = fixed_position(u, image.width);
-    auto t = fixed_position(v, image.height);
-    if (!linear) return texel(s >> 8, t >> 8);
-    s -= 128;
-    t -= 128;
-    const auto part_s = static_cast<std::uint32_t>(s & 255);
-    const auto part_t = static_cast<std::uint32_t>(t & 255);
-    s >>= 8;
-    t >>= 8;
-    return mixed(mixed(texel(s, t), texel(s + 1, t), part_s), mixed(texel(s, t + 1), texel(s + 1, t + 1), part_s), part_t);
-}
-
-Color TextureUnit::read(TextureCache& cache, std::uint32_t base, std::uint32_t number, float u, float v, bool linear) const {
-    const auto image = level(base, number);
-    return filtered(image, u, v, linear, [&](std::int32_t s, std::int32_t t) { return texel(cache, image, s, t); });
-}
-
-std::uint32_t TextureUnit::cube_face(float& u, float& v, float w) const noexcept {
+std::uint32_t TextureUnit::cube_face(float& u, float& v, float w) noexcept {
     const auto x = u, y = v, z = w;
     const auto width = std::fabs(x), height = std::fabs(y), depth = std::fabs(z);
     std::uint32_t face = 0;
@@ -154,61 +250,84 @@ std::uint32_t TextureUnit::cube_face(float& u, float& v, float w) const noexcept
 
 void TextureUnit::sample(TextureCache& cache, const FragmentBatch& batch, const PerFragment<float>& footprint, FragmentMask mask,
                          ColorBatch& output) const {
-    if (reads_shadows()) return sample_shadows(cache, batch, mask, output);
-    const auto& us = batch.values[coordinates_];
-    const auto& vs = batch.values[coordinates_ + 1U];
-    const auto& ws = batch.values[semantic::texture_0_depth];
-    const bool detailed = needs_footprint();
-    for (; mask != 0; mask &= mask - 1U) {
-        const auto index = static_cast<std::size_t>(std::countr_zero(mask));
-        auto u = us[index], v = vs[index];
-        auto base = addresses_[0];
-        if (type_ == Type::cube) base = addresses_[cube_face(u, v, ws[index])];
-        else if (type_ == Type::projection) {
-            u /= ws[index];
-            v /= ws[index];
+    Colors colors{};
+    if (reads_shadows()) sample_shadows(cache, batch, mask, colors);
+    else {
+        auto u = batch.values[coordinates_], v = batch.values[coordinates_ + 1U];
+        const auto& w = batch.values[semantic::texture_0_depth];
+        PerFragment<Choice> choices{};
+        if (type_ == Type::cube) {
+            for (auto rest = mask; rest != 0; rest &= rest - 1U) {
+                const auto index = static_cast<std::size_t>(std::countr_zero(rest));
+                choices[index].face = static_cast<std::uint8_t>(cube_face(u[index], v[index], w[index]));
+            }
+        } else if (type_ == Type::projection) {
+            for (std::size_t index = 0; index < batch_size; ++index) {
+                u[index] /= w[index];
+                v[index] /= w[index];
+            }
         }
-        if (!detailed) {
-            output.set(index, read(cache, base, first_level_ < last_level_ ? first_level_ : 0U, u, v, magnified_));
-            continue;
+        if (needs_footprint()) sample_levels(cache, choices, u, v, footprint, mask, colors);
+        else {
+            for (auto& choice : choices) {
+                choice.level = static_cast<std::uint8_t>(first_level_ < last_level_ ? first_level_ : 0U);
+                choice.linear = magnified_;
+            }
+            read_each(cache, choices, u, v, mask, colors, [](std::size_t, Color texel) { return texel; });
         }
-        const auto detail = std::log2(footprint[index]) + bias_;
-        const auto bounded = std::clamp(detail == detail ? detail : 0.0F, static_cast<float>(first_level_),
-                                        static_cast<float>(std::max(first_level_, last_level_)));
-        const bool linear = detail > 0.0F ? minified_ : magnified_;
-        if (!between_levels_) {
-            output.set(index, read(cache, base, static_cast<std::uint32_t>(bounded + 0.5F), u, v, linear));
-            continue;
-        }
-        const auto number = static_cast<std::uint32_t>(bounded);
-        const auto part = static_cast<std::uint32_t>((bounded - static_cast<float>(number)) * 256.0F);
-        const auto near = read(cache, base, number, u, v, linear);
-        output.set(index, part == 0 ? near : mixed(near, read(cache, base, number + 1U, u, v, linear), part));
     }
+    for (std::size_t index = 0; index < batch_size; ++index) output.set(index, colors[index]);
+}
+
+// Le niveau de détail suit l'étendue de chaque pixel, et deux niveaux se mêlent au besoin.
+void TextureUnit::sample_levels(TextureCache& cache, PerFragment<Choice>& choices, const PerFragment<float>& u, const PerFragment<float>& v,
+                                const PerFragment<float>& footprint, FragmentMask mask, Colors& output) const {
+    const auto lowest = static_cast<float>(first_level_), highest = static_cast<float>(std::max(first_level_, last_level_));
+    const auto same = [](std::size_t, Color texel) { return texel; };
+    PerFragment<std::int32_t> parts{};
+    FragmentMask between = 0;
+    for (auto rest = mask; rest != 0; rest &= rest - 1U) {
+        const auto index = static_cast<std::size_t>(std::countr_zero(rest));
+        const auto detail = std::log2(footprint[index]) + bias_;
+        const auto bounded = std::clamp(detail == detail ? detail : 0.0F, lowest, highest);
+        choices[index].linear = detail > 0.0F ? minified_ : magnified_;
+        choices[index].level = static_cast<std::uint8_t>(between_levels_ ? bounded : bounded + 0.5F);
+        if (!between_levels_) continue;
+        parts[index] = static_cast<std::int32_t>((bounded - static_cast<float>(choices[index].level)) * static_cast<float>(unit));
+        between |= static_cast<FragmentMask>(parts[index] != 0) << index;
+    }
+    read_each(cache, choices, u, v, mask, output, same);
+    if (between == 0) return;
+    for (auto& choice : choices) ++choice.level;
+    auto far = output;
+    read_each(cache, choices, u, v, between, far, same);
+    mix(output, far, parts, output);
 }
 
 // La troisième coordonnée est la profondeur du pixel vue de la lumière ; pour un cube,
 // c'est la plus grande des trois. Chaque voisin est comparé avant le mélange.
-void TextureUnit::sample_shadows(TextureCache& cache, const FragmentBatch& batch, FragmentMask mask, ColorBatch& output) const {
-    for (; mask != 0; mask &= mask - 1U) {
-        const auto index = static_cast<std::size_t>(std::countr_zero(mask));
-        auto u = batch.values[coordinates_][index], v = batch.values[coordinates_ + 1U][index];
+void TextureUnit::sample_shadows(TextureCache& cache, const FragmentBatch& batch, FragmentMask mask, Colors& output) const {
+    auto u = batch.values[coordinates_], v = batch.values[coordinates_ + 1U];
+    PerFragment<Choice> choices{};
+    PerFragment<std::uint32_t> places{};
+    for (auto rest = mask; rest != 0; rest &= rest - 1U) {
+        const auto index = static_cast<std::size_t>(std::countr_zero(rest));
         const auto w = batch.values[semantic::texture_0_depth][index];
-        auto image = Image{addresses_[0], width_, height_};
         auto depth = w;
+        choices[index].linear = magnified_;
         if (type_ == Type::shadow_cube) {
-            depth = std::max({std::fabs(u), std::fabs(v), std::fabs(w)});
-            image.address = addresses_[cube_face(u, v, w)];
+            depth = std::max({std::fabs(u[index]), std::fabs(v[index]), std::fabs(w)});
+            choices[index].face = static_cast<std::uint8_t>(cube_face(u[index], v[index], w));
         } else if (shadow_divides_) {
-            u /= w;
-            v /= w;
+            u[index] /= w;
+            v[index] /= w;
         }
-        const auto place = ShadowTexel::depth_of(depth - shadow_bias_);
-        output.set(index, filtered(image, u, v, magnified_, [&](std::int32_t s, std::int32_t t) {
-            const auto light = ShadowTexel::of(texel(cache, image, s, t)).light_at(place);
-            return Color{light, light, light, light};
-        }));
+        places[index] = ShadowTexel::depth_of(depth - shadow_bias_);
     }
+    read_each(cache, choices, u, v, mask, output, [&places](std::size_t index, Color texel) {
+        const auto light = ShadowTexel::of(texel).light_at(places[index]);
+        return Color{light, light, light, light};
+    });
 }
 
 } // namespace ravenemu::n3ds
