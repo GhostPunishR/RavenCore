@@ -45,6 +45,9 @@ struct ModuleFile {
     std::vector<std::pair<std::uint32_t, std::vector<Patch>>> based;
     // Le programme principal est déjà en place : son fichier ne fait que le situer.
     bool describes_program{};
+    // Ce qu'un vrai fichier de programme donne : l'adresse de chaque partie, et une partie
+    // de code vide à la fin.
+    std::vector<std::uint32_t> program_segments;
 
     [[nodiscard]] std::vector<std::uint8_t> bytes() const {
         using Field = ModuleImage::Field;
@@ -153,14 +156,15 @@ struct ModuleFile {
 
         const auto data_begin = words(data_words);
         align();
-        table(Field::segments, here(), 4);
+        table(Field::segments, here(), program_segments.empty() ? 4U : 5U);
         const auto segment = [&](std::uint32_t begin, std::uint32_t size, Segment type) {
-            append(describes_program ? 0U : begin), append(size), append(type);
+            append(!describes_program ? begin : type < program_segments.size() ? program_segments[type] : 0U), append(size), append(type);
         };
         segment(code_begin, code_size, code);
         segment(read_only_begin, read_only_size, read_only);
         segment(data_begin, data_size, data);
         segment(0, zeroed_size, zeroed);
+        if (!program_segments.empty()) append(0), append(0), append(code);
         put(Field::code, code_begin), put(Field::code + 4U, code_size);
         put(Field::data, data_begin), put(Field::data + 4U, data_size);
 

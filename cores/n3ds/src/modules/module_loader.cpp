@@ -106,10 +106,9 @@ void ModuleLoader::set_access(ModuleImage& image) {
 void ModuleLoader::place_program_segments(ModuleImage& image) const {
     const auto count = image.table(Field::segments).count;
     const auto code = program_segments_[0];
-    bool absolute = false;
+    // Une partie vide, elle, ne dit rien : elle commence à zéro.
     for (std::uint32_t index = 0; index < count; ++index)
-        if (const auto segment = image.segment(index); segment.type == SegmentType::code) absolute = segment.begin >= code;
-    if (absolute) return;
+        if (const auto segment = image.segment(index); segment.type == SegmentType::code && segment.begin >= code) return;
     for (std::uint32_t index = 0; index < count; ++index) {
         const auto segment = image.segment(index);
         const auto type = static_cast<std::uint32_t>(segment.type);

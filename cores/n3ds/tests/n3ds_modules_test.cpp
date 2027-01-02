@@ -140,6 +140,17 @@ void prepare(Machine& machine) {
     check(machine.start(main_program()) == result::success, "programme décrit");
 }
 
+// Le fichier du programme donne des adresses : elles restent ce qu'elles sont.
+void placed_program_test() {
+    Machine machine;
+    auto file = main_program();
+    file.program_segments = {call::code, call::code + 0x1000, call::lists, call::lists + 0x3000};
+    check(machine.start(file) == result::success, "programme décrit");
+    const auto segments = machine.field(files, ModuleImage::segments);
+    for (std::uint32_t index = 0; index < file.program_segments.size(); ++index)
+        check(machine.word(segments + index * 12U) == file.program_segments[index], "adresse inchangée");
+}
+
 // compute() : twice(donnée du module) + mot du programme + mot remis à zéro + constante.
 ModuleFile computing_module() {
     ModuleFile file;
@@ -403,6 +414,7 @@ void notice_test() {
 
 int main() {
     relocation_test();
+    placed_program_test();
     module_test(false);
     module_test(true);
     link_test();
