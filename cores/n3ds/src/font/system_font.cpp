@@ -152,6 +152,8 @@ SystemFont::SystemFont() {
     const auto& glyphs = font.glyphs();
     const auto rank = [&](char16_t code) { return static_cast<std::uint16_t>(&font.find(code) - glyphs.data()); };
     Writer file;
+    // Le premier mot dit où en est le chargement : un jeu attend 2, « prête ».
+    file.put<std::uint32_t>(2);
     file.bytes().resize(header_size);
 
     file.name("CFNU");
