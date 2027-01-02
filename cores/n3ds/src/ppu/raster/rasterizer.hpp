@@ -30,6 +30,7 @@ public:
     // La liste de commandes en cours se lit dans cette zone.
     void read_list(const MemoryUse& list);
     void begin(const MemoryUses& vertices) override;
+    [[nodiscard]] bool keeps_vertices() override;
     void triangle(const Vertex& a, const Vertex& b, const Vertex& c) override;
     // Attend que tout soit peint.
     void finish();
@@ -56,6 +57,7 @@ private:
     const GpuRegisters& registers_;
     WorkBudget& budget_;
     bool stale_{true};  // un registre a changé depuis le relevé des réglages
+    bool unpaid_{};     // ce relevé reste à compter dans le travail
     DrawingSettings settings_;
     Clipper clipper_;
     PreparedTriangle prepared_;

@@ -52,6 +52,8 @@ public:
     [[nodiscard]] std::size_t thread_count() const noexcept { return threads_.size(); }
     [[nodiscard]] Thread& current() noexcept { return *running_; }
     [[nodiscard]] std::shared_ptr<Thread> current_thread() const;
+    // Ce que désigne une poignée du programme, dont celles de son fil et de lui-même.
+    [[nodiscard]] std::shared_ptr<Object> object(Handle handle) const;
     void sleep(std::int64_t nanoseconds);
     void set_priority(Thread& thread, std::uint32_t priority);
 

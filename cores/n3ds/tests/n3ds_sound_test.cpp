@@ -137,7 +137,8 @@ public:
         check(client.send(*dsp_, 0x10, {2, 0, 2}) == 0 && client.word(2) == 2, "nombre de zones");
         const auto count = client.read(buffer) & 0xffffU;
         client.expect_reply(buffer, count * 2);
-        check(count > 6 && client.send(*dsp_, 0x10, {2, 0, count * 2}) == 0 && client.word(2) == count * 2, "adresses des zones");
+        check(count == 15, "pas plus d'adresses qu'un jeu n'a de place");
+        check(client.send(*dsp_, 0x10, {2, 0, count * 2}) == 0 && client.word(2) == count * 2, "adresses des zones");
         for (std::uint32_t index = 0; index < 7; ++index) {
             const auto address = client.read(buffer + (index & ~1U) * 2U) >> (index % 2 * 16U) & 0xffffU;
             for (const std::uint32_t half : {0U, 0x1'0000U}) {

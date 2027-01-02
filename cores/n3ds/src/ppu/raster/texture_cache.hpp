@@ -16,12 +16,17 @@ public:
     explicit TextureCache(PhysicalMemory& memory) : memory_(memory), entries_(entry_count) {}
 
     void invalidate() noexcept;
-    // Texel d'un pavé ; ce qui sort de la mémoire est transparent.
-    [[nodiscard]] Color texel(std::uint32_t address, TextureFormat format, std::uint32_t place) {
+    struct Tile {
+        TexelTile texels{};
+        bool uniform{true};  // tous les texels sont égaux
+    };
+    // Pavé lu à cette adresse, valable jusqu'à la lecture suivante ; ce qui sort de la
+    // mémoire est transparent.
+    [[nodiscard]] const Tile& tile(std::uint32_t address, TextureFormat format) {
         auto& entry = entries_[(address >> 5U) * 0x9e37'79b1U >> (32U - entry_bits)];
         if (entry.address != address || entry.format != format || entry.generation != generation_) [[unlikely]]
             load(entry, address, format);
-        return entry.texels[place];
+        return entry.tile;
     }
 
 private:
@@ -31,7 +36,7 @@ private:
         std::uint32_t address{};
         std::uint32_t generation{};
         TextureFormat format{};
-        TexelTile texels{};
+        Tile tile;
         std::array<std::uint8_t, largest_tile> bytes{};
     };
     void load(Entry& entry, std::uint32_t address, TextureFormat format);

@@ -5,6 +5,7 @@
 #include "ppu/raster/fragment_batch.hpp"
 #include "ppu/raster/texture_cache.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -42,21 +43,40 @@ public:
 
 private:
     enum class Wrap : std::uint8_t { edge, border, repeat, mirror };
+    using Positions = PerFragment<std::int32_t>;
+    using Colors = PerFragment<Color>;
+    // Un niveau de détail, à partir du début de la texture.
     struct Image {
         std::uint32_t address{};
         std::uint32_t width{}, height{};
     };
+    // Où lire un pixel.
+    struct Choice {
+        bool operator==(const Choice&) const = default;
+        std::uint8_t face{};
+        std::uint8_t level{};
+        bool linear{};
+    };
+    class TexelReader;
 
-    [[nodiscard]] Image level(std::uint32_t base, std::uint32_t number) const noexcept;
-    [[nodiscard]] static std::int32_t wrapped(std::int32_t position, std::uint32_t size, Wrap wrap) noexcept;
-    [[nodiscard]] Color texel(TextureCache& cache, const Image& image, std::int32_t s, std::int32_t t) const;
-    // `texel(s, t)` rend un point de l'image ; mêle les quatre voisins si `linear`.
-    template <class Texel>
-    [[nodiscard]] static Color filtered(const Image& image, float u, float v, bool linear, Texel&& texel);
-    [[nodiscard]] Color read(TextureCache& cache, std::uint32_t base, std::uint32_t number, float u, float v, bool linear) const;
-    void sample_shadows(TextureCache& cache, const FragmentBatch& batch, FragmentMask mask, ColorBatch& output) const;
+    void list_levels() noexcept;
+    // Au-delà du dernier niveau, c'est encore lui.
+    [[nodiscard]] const Image& level(std::uint32_t number) const noexcept { return levels_[std::min(number, level_count_ - 1U)]; }
+    static void wrap(Positions& positions, std::uint32_t size, Wrap mode) noexcept;
+    // Lit les pixels du masque à la place `u`, `v`. `meaning(pixel, texel)` rend la couleur
+    // que vaut chaque texel, avant le mélange des quatre voisins si `choice` le demande.
+    template <class Meaning>
+    void read(TextureCache& cache, const Choice& choice, const PerFragment<float>& u, const PerFragment<float>& v, FragmentMask mask,
+              Colors& output, Meaning&& meaning) const;
+    // De même, chaque pixel ayant son propre choix.
+    template <class Meaning>
+    void read_each(TextureCache& cache, const PerFragment<Choice>& choices, const PerFragment<float>& u, const PerFragment<float>& v,
+                   FragmentMask mask, Colors& output, Meaning&& meaning) const;
+    void sample_levels(TextureCache& cache, PerFragment<Choice>& choices, const PerFragment<float>& u, const PerFragment<float>& v,
+                       const PerFragment<float>& footprint, FragmentMask mask, Colors& output) const;
+    void sample_shadows(TextureCache& cache, const FragmentBatch& batch, FragmentMask mask, Colors& output) const;
     // Face du cube visée par une direction, et place dans cette face.
-    [[nodiscard]] std::uint32_t cube_face(float& u, float& v, float w) const noexcept;
+    [[nodiscard]] static std::uint32_t cube_face(float& u, float& v, float w) noexcept;
 
     bool enabled_{};
     Type type_{Type::flat};
@@ -64,6 +84,8 @@ private:
     TextureFormat format_{};
     std::array<std::uint32_t, 6> addresses_{};
     std::uint32_t width_{}, height_{};
+    std::array<Image, 9> levels_{};  // assez pour 2 047 points de côté
+    std::uint32_t level_count_{1};
     Wrap wrap_s_{}, wrap_t_{};
     Color border_{};
     bool magnified_{}, minified_{}, between_levels_{};  // filtrages linéaires

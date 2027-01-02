@@ -73,6 +73,7 @@ void shared_font_test() {
     check(memory.map_block(*block, 0, Access::read) == result::success, "à sa place, sans en choisir une");
     check(memory.map_block(*block, 0, Access::read) == result::invalid_address_state, "déjà là");
     check(!memory.space().writable(address, 4), "en lecture seule");
+    check(client.read(address) == 2, "annoncée prête");
     check(client.send(*apt, 0x44) == 0 && client.word(2) == address, "la même à chaque demande");
 
     const FontReader font(client, address + 0x80);

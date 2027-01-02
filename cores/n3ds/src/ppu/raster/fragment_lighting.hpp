@@ -23,9 +23,12 @@ public:
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
     // L'éclairage lit la texture de cette unité : relief ou ombre.
     [[nodiscard]] bool uses_texture(std::size_t unit) const noexcept { return enabled_ && (bump_unit_ == unit || shadow_unit_ == unit); }
+    // Un calcul dépend de la place du pixel devant l'œil.
+    [[nodiscard]] bool uses_view() const noexcept { return uses_view_; }
 
-    // `primary` reçoit la lumière diffuse et ambiante, `secondary` les reflets.
-    void shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch& primary, ColorBatch& secondary) const noexcept;
+    // `primary` reçoit la lumière diffuse et ambiante, `secondary` les reflets ; l'un des
+    // deux peut manquer si rien ne le lit.
+    void shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch* primary, ColorBatch* secondary) const noexcept;
 
     // Le reste se relit dans les registres.
     template <class Archive>
@@ -69,13 +72,14 @@ private:
         bool spotted{}, attenuated{}, shadowed{};
         float distance_bias{}, distance_scale{};
     };
-    // Vecteurs d'un lot, dans le repère de l'œil.
-    struct Surface {
-        Directions normal, tangent, view;
-    };
-    class Incidence;  // une lumière sur le lot
+    class Surface;    // l'orientation des pixels du lot
+    class Incidence;  // une lumière sur eux
+    using Sum = std::array<Lane, 4>;
 
-    [[nodiscard]] Surface surface(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures) const noexcept;
+    void read(Factor factor, std::size_t table, Incidence& incidence, Lane& output) const noexcept;
+    // Part d'une lumière qui atteint chaque pixel : projecteur et distance.
+    [[nodiscard]] Lane strength(const Light& light, Incidence& incidence) const noexcept;
+    void add_reflections(const Light& light, Incidence& incidence, const Lane& strength, const Sum* shadow, Sum& sum) const noexcept;
     void read(const Table& table, const Reading& reading, const Lane& input, Lane& output) const noexcept;
     void read(const Table& table, const Lane& input, Lane& output) const noexcept;  // entrée de 0 à 1
 
@@ -87,6 +91,7 @@ private:
     Light3 ambient_{};
     std::size_t bump_unit_{texture_count}, shadow_unit_{texture_count};  // `texture_count` : aucune
     bool bump_is_tangent_{}, bump_keeps_z_{};
+    bool uses_view_{};
     bool clamps_highlights_{};
     bool fresnel_primary_{}, fresnel_secondary_{};
     bool shadows_primary_{}, shadows_secondary_{}, shadows_alpha_{}, inverts_shadow_{};

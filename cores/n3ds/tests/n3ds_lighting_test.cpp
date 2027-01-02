@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -93,6 +94,11 @@ void diffuse_test() {
     Scene pair;
     pair.list.write(reg::light_count, 1).write(reg::light_order, 0x20).write(light_0 + 3U, color(100, 0, 0)).write(light_0 + 0x23U, color(0, 80, 0));
     expect(pair.lit(1), {100 / 255.0F, 80 / 255.0F, 0, 1}, "deux lumières");
+    // Une lumière sans position ignore celle du pixel, même infinie.
+    Scene far_away;
+    far_away.view = {0, 0, std::numeric_limits<float>::infinity()};
+    far_away.list.write(light_0 + 2U, color(255, 255, 255));
+    expect(far_away.lit(1), {1, 1, 1, 1}, "lumière sans position");
     Scene off;
     off.list.write(reg::lighting_disable, 1).write(light_0 + 3U, color(100, 0, 0));
     check(off.lit(1) == Color{0, 0, 0, 0}, "éclairage coupé");

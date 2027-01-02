@@ -5,6 +5,7 @@
 #include "services/request.hpp"
 
 #include <array>
+#include <bit>
 #include <cstdio>
 #include <string_view>
 
@@ -45,6 +46,17 @@ std::vector<std::uint8_t> country_names(std::string_view name) {
     return names;
 }
 
+// Mesures qui servent au relief, en millimètres : écart des yeux, leur distance à l'écran,
+// largeur et hauteur de celui-ci, puis quatre de sens inconnu. Toutes les consoles ont les
+// mêmes (3dbrew, « Config Savegame ») ; un jeu divise par elles pour placer sa caméra.
+std::vector<std::uint8_t> stereo_display() {
+    constexpr std::array measures{62.0F, 289.0F, 76.8F, 46.08F, 10.0F, 5.0F, 55.58F, 21.57F};
+    std::vector<std::uint8_t> bytes;
+    for (const auto measure : measures)
+        for (unsigned shift = 0; shift < 32; shift += 8) bytes.push_back(static_cast<std::uint8_t>(std::bit_cast<std::uint32_t>(measure) >> shift));
+    return bytes;
+}
+
 // Cinq régions du Royaume-Uni ont changé de numéro : 3 à 7 dans la première version,
 // et le suivant dans la seconde, qui tourne en rond.
 std::uint32_t translate_country(std::uint32_t info, bool to_second) noexcept {
@@ -60,8 +72,11 @@ std::uint32_t translate_country(std::uint32_t info, bool to_second) noexcept {
 // Numéros et tailles d'après GBATEK, « 3DS Files - Configuration ».
 std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
     switch (id) {
-    case 0x0005'0005: return std::vector<std::uint8_t>(0x20);  // réglage du relief
+    case 0x0003'0001: return std::vector<std::uint8_t>(8);     // écart entre l'heure affichée et l'horloge : aucun
+    case 0x0005'0005: return stereo_display();                 // réglage du relief
+    case 0x0007'0000: return std::vector<std::uint8_t>(0x214); // filtres du son en relief
     case 0x0007'0001: return {1};                              // stéréo
+    case 0x0007'0002: return std::vector<std::uint8_t>(8);     // annulation de l'écho du microphone
     case 0x0009'0000:  // identifiant de la console, dont les deux derniers octets sont tirés au hasard
     case 0x0009'0001: return {'R', 'a', 'v', 'e', 'n', 'E', 'm', 'u'};
     case 0x0009'0002: return {'m', 'u', 0, 0};
@@ -80,6 +95,7 @@ std::vector<std::uint8_t> ConfigService::block(std::uint32_t id) const {
     case 0x000c'0002: return std::vector<std::uint8_t>(0x200);
     case 0x000d'0000: return {accepted_agreement[0], accepted_agreement[1], 0, 0};
     case 0x000e'0000: return {0};                              // aucun envoi automatique
+    case 0x0016'0000: return std::vector<std::uint8_t>(4);     // sens inconnu
     case 0x0013'0000: return std::vector<std::uint8_t>(4);     // console du commerce
     default: return {};
     }

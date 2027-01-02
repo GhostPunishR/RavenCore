@@ -19,7 +19,7 @@ public:
     using Inputs = std::array<ColorBatch, 7>;  // jusqu'à texture_3
 
     void configure(const GpuRegisters& registers) noexcept;
-    // Un étage lit cette source.
+    // Un étage dont le résultat sert lit cette source.
     [[nodiscard]] bool uses(std::uint8_t source) const noexcept { return (used_ >> source & 1U) != 0; }
     void combine(const Inputs& inputs, ColorBatch& output) const noexcept;
 
@@ -42,8 +42,17 @@ private:
         ColorBatch constant;
         bool keeps_rgb{}, keeps_alpha{};  // l'étage passe dans la réserve
         bool passes{};                    // l'étage ne change rien
+        bool whole{};                     // l'alpha suit la règle des trois autres composantes
+        bool gray{};                      // ces trois-là sont égales : une seule se calcule
     };
     static constexpr std::size_t stage_count = 6;
+    [[nodiscard]] static bool alike(const Half& rgb, const Half& alpha) noexcept;
+    void drop_unread() noexcept;
+    void find_grays() noexcept;
+    // Composantes, un bit pour chacune, que la moitié d'un étage lit dans cette source.
+    [[nodiscard]] static std::uint32_t reads(const Half& half, std::uint8_t source, std::uint32_t own) noexcept;
+    template <std::size_t Size, class Colors>
+    static void calculate(const Half& half, Colors&& source, std::uint8_t* result) noexcept;
 
     static constexpr std::uint32_t operand_count(Mode mode) noexcept {
         if (mode == Mode::replace) return 1;

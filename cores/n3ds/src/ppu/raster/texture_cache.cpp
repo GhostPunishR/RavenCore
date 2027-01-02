@@ -1,5 +1,6 @@
 #include "ppu/raster/texture_cache.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace ravenemu::n3ds {
@@ -18,12 +19,14 @@ void TextureCache::load(Entry& entry, std::uint32_t address, TextureFormat forma
     // Hors de la mémoire, rien n'est retenu : l'entrée se vérifie à chaque lecture.
     entry.generation = bytes.empty() ? 0 : generation_;
     if (bytes.empty()) {
-        entry.texels = {};
+        entry.tile = {};
         return;
     }
     if (known && std::memcmp(entry.bytes.data(), bytes.data(), bytes.size()) == 0) return;
     std::memcpy(entry.bytes.data(), bytes.data(), bytes.size());
-    decode_tile(format, bytes.data(), entry.texels);
+    auto& [texels, uniform] = entry.tile;
+    decode_tile(format, bytes.data(), texels);
+    uniform = std::ranges::all_of(texels, [&](const Color& texel) { return texel == texels[0]; });
 }
 
 } // namespace ravenemu::n3ds

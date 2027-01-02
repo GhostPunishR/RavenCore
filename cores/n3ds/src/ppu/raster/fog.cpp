@@ -37,8 +37,8 @@ float Fog::on_table(float depth) const noexcept {
 }
 
 void Fog::apply(const FragmentBatch& batch, ColorBatch& colors) const noexcept {
-    PerFragment<std::uint32_t> shares{};
-    for (std::uint32_t index = 0; index < batch.count; ++index) {
+    PerFragment<std::uint32_t> shares;
+    for (std::size_t index = 0; index < batch_size; ++index) {
         const auto depth = flipped_ ? 1.0F - batch.depth[index] : batch.depth[index];
         const auto share = mode_ == Mode::table ? on_table(depth) : on_line(depth);
         shares[index] = static_cast<std::uint32_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.5F);

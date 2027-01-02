@@ -184,7 +184,14 @@ std::shared_ptr<Thread> Kernel::create_thread(std::uint32_t entry, std::uint32_t
 }
 
 std::shared_ptr<Thread> Kernel::current_thread() const {
-    return *std::ranges::find(threads_, running_, &std::shared_ptr<Thread>::get);
+    const auto found = std::ranges::find(threads_, running_, &std::shared_ptr<Thread>::get);
+    return found == threads_.end() ? nullptr : *found;
+}
+
+std::shared_ptr<Object> Kernel::object(Handle handle) const {
+    if (handle == current_thread_handle) return current_thread();
+    if (handle == current_process_handle) return std::make_shared<Process>();
+    return handles.find(handle);
 }
 
 void Kernel::exit_thread() {

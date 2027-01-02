@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 namespace ravenemu::n3ds {
 
@@ -73,8 +74,13 @@ void Rasterizer::check_reads() {
     if (alone_) stale_ = true;
 }
 
+bool Rasterizer::keeps_vertices() {
+    if (stale_) configure();
+    return !alone_;
+}
+
 void Rasterizer::configure() {
-    budget_.spend(settings_work);
+    unpaid_ = true;
     settings_.configure(registers_, log);
     uses_.clear();
     if (settings_.drawable) {
@@ -101,6 +107,8 @@ void Rasterizer::order_drawing() {
 
 void Rasterizer::triangle(const Vertex& a, const Vertex& b, const Vertex& c) {
     if (stale_) configure();
+    // Compté au premier triangle, que les réglages aient été relevés d'avance ou non.
+    if (std::exchange(unpaid_, false)) budget_.spend(settings_work);
     if (!settings_.drawable || budget_.spent()) return;
     budget_.spend(triangle_work);
     if (!settings_.flat && !settings_.lights) return draw_polygon(clipper_.clip(a, b, c, settings_.clip_plane));
@@ -178,7 +186,7 @@ void Rasterizer::paint(std::uint64_t work) {
     if (!listed_) batch.add(settings_);
     listed_ = true;
     batch.add(prepared_, triangle_work + work);
-    if (batch.full()) next_batch();
+    if (batch.full() || threads_.ready()) next_batch();
 }
 
 } // namespace ravenemu::n3ds

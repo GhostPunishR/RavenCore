@@ -10,6 +10,8 @@ namespace {
 
 // En dessous, réveiller les fils coûte plus que peindre seul.
 constexpr std::uint64_t shared_work = 4096;
+// À partir de là, mieux vaut leur donner un petit lot que de les laisser attendre.
+constexpr std::uint64_t early_work = 2 * shared_work;
 
 } // namespace
 
@@ -58,8 +60,14 @@ void DrawingThreads::help(Painter& painter) {
 void DrawingThreads::paint(const DrawingBatch& batch, Painter& painter) {
     painter.use_textures(batch.texture_age);
     const auto last = batch.last_band();
-    for (auto band = next_band_.fetch_add(1, std::memory_order_relaxed); band < last; band = next_band_.fetch_add(1, std::memory_order_relaxed))
+    for (auto band = next_band_.fetch_add(1, std::memory_order_relaxed); band < last; band = next_band_.fetch_add(1, std::memory_order_relaxed)) {
         batch.paint_band(band, painter);
+        unpainted_.fetch_sub(1, std::memory_order_relaxed);
+    }
+}
+
+bool DrawingThreads::ready() const noexcept {
+    return (wanted_ != 0 || !threads_.empty()) && batches_[filled_].work() >= early_work && unpainted_.load(std::memory_order_relaxed) == 0;
 }
 
 void DrawingThreads::submit() {
@@ -67,6 +75,7 @@ void DrawingThreads::submit() {
     complete();
     if (!batch.empty()) {
         next_band_.store(batch.first_band(), std::memory_order_relaxed);
+        unpainted_.store(batch.last_band() - batch.first_band(), std::memory_order_relaxed);
         shared_ = &batch;
         filled_ ^= 1U;
         if (batch.work() < shared_work) return complete();

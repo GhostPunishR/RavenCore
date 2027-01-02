@@ -98,9 +98,16 @@ void GeometryPipeline::draw(bool indexed) {
     const bool geometry = has_geometry_program();
     if (geometry && (registers_[reg::geometry_mode] & 3U) == 1) return draw_variable_primitives(loader, count);
 
-    const auto primitive = static_cast<Primitive>(registers_[reg::primitive_config] >> 8U & 3U);
+    // Sous trois sommets, aucun triangle : préparer le tracé serait inutile.
+    if (!geometry && count >= 3 && target_.keeps_vertices()) return draw_ahead(loader, count);
+    draw_each(loader, 0, count);
+}
+
+void GeometryPipeline::draw_each(const VertexLoader& loader, std::uint32_t position, std::uint32_t count) {
+    const bool geometry = has_geometry_program();
+    const auto kind = primitive();
     VertexLoader::Attributes attributes{};
-    for (std::uint32_t position = 0; position < count && !budget_.spent(); ++position) {
+    for (; position < count && !budget_.spent(); ++position) {
         budget_.spend(vertex_work);
         const auto index = loader.index(position);
         if (geometry) {
@@ -117,7 +124,80 @@ void GeometryPipeline::draw(bool indexed) {
             shade(attributes, loader.attribute_count());
             cached = {index, true, to_vertex(shaded_)};
         }
-        assembler_.push(cached.vertex, primitive);
+        assembler_.push(cached.vertex, kind);
+    }
+}
+
+// Chaque lot réunit les sommets qui manquent aux positions suivantes. Une fois calculés,
+// ces positions se reprennent dans l'ordre, comme si chacun venait de l'être.
+void GeometryPipeline::draw_ahead(const VertexLoader& loader, std::uint32_t count) {
+    constexpr std::uint8_t known = ShaderBatch::lanes;  // le sommet vient de servir
+    struct Position {
+        std::uint32_t index{};
+        std::uint8_t lane{};
+    };
+    std::array<Position, 64> window;
+    std::array<std::uint32_t, std::tuple_size_v<decltype(cache_)>> expected;  // sommets qu'aura la réserve
+    std::array<bool, std::tuple_size_v<decltype(cache_)>> filled{};
+
+    std::array<Vertex, ShaderBatch::lanes> vertices;
+
+    const auto kind = primitive();
+    const auto entry = registers_[reg::vertex_program + ShaderPort::entry] & 0xfffU;
+    const auto attribute_count = loader.attribute_count();
+    std::array<std::uint32_t, VertexLoader::attribute_limit> inputs{};
+    for (std::uint32_t input = 0; input < attribute_count; ++input) inputs[input] = input_register(registers_, reg::vertex_program, input);
+    VertexLoader::Attributes attributes{};
+    batch_.begin();
+    for (std::uint32_t position = 0; position < count && !budget_.spent();) {
+        std::uint32_t size = 0;
+        std::uint8_t lanes = 0;
+        for (; size < window.size() && position + size < count; ++size) {
+            const auto index = loader.index(position + size);
+            const auto place = index % expected.size();
+            if (filled[place] && expected[place] == index) {
+                window[size] = {index, known};
+                continue;
+            }
+            if (lanes == ShaderBatch::lanes) break;
+            expected[place] = index;
+            filled[place] = true;
+            loader.load(index, attributes);
+            for (std::uint32_t input = 0; input < attribute_count; ++input) batch_.load(inputs[input], lanes, attributes[input]);
+            window[size] = {index, lanes++};
+        }
+        if (lanes != 0) {
+            if (!batch_.run(entry, lanes)) return draw_each(loader, position, count);
+            collect({vertices.data(), lanes});
+        }
+        for (std::uint32_t done = 0; done < size && !budget_.spent(); ++done) {
+            const auto [index, lane] = window[done];
+            auto& cached = cache_[index % cache_.size()];
+            std::uint32_t work = vertex_work;
+            if (lane != known) {
+                work += batch_.instructions(lane);
+                // Ce programme épuise le travail permis avant de finir.
+                if (budget_.left <= work) return draw_each(loader, position + done, count);
+                cached = {index, true, vertices[lane]};
+            }
+            budget_.spend(work);
+            assembler_.push(cached.vertex, kind);
+        }
+        position += size;
+    }
+}
+
+void GeometryPipeline::collect(std::span<Vertex> vertices) noexcept {
+    std::array<std::uint8_t, std::tuple_size_v<Outputs>> numbers{};  // sortie que `pack` met à cette place
+    std::uint32_t count = 0;
+    for (std::uint8_t output = 0; output < numbers.size(); ++output)
+        if ((registers_[reg::vertex_program + ShaderPort::output_mask] >> output & 1U) != 0) numbers[count++] = output;
+    for (auto& vertex : vertices) vertex = to_vertex({});
+    for (std::uint32_t index = 0; index < mapping_count_; ++index) {
+        const auto& mapping = mappings_[index];
+        if (mapping.output >= count) continue;
+        const auto& values = batch_.output(numbers[mapping.output], mapping.component);
+        for (std::size_t lane = 0; lane < vertices.size(); ++lane) vertices[lane][mapping.semantic] = values[lane];
     }
 }
 
@@ -160,6 +240,10 @@ std::uint32_t GeometryPipeline::pack(const ShaderOutputs& outputs, std::uint32_t
 }
 
 void GeometryPipeline::shade(const VertexLoader::Attributes& attributes, std::uint32_t count) {
+    // La console répartit les sommets entre quatre processeurs : aucun programme ne peut
+    // compter sur ce que le précédent a laissé. Ici, il part toujours de zéro.
+    vertex_port_.unit.clear_registers();
+    shaded_ = {};
     for (std::uint32_t input = 0; input < count; ++input)
         vertex_port_.unit.input(input_register(registers_, reg::vertex_program, input)) = attributes[input];
     run(vertex_port_, reg::vertex_program, nullptr);
@@ -169,7 +253,7 @@ void GeometryPipeline::shade(const VertexLoader::Attributes& attributes, std::ui
 // Envoie le sommet calculé à l'assemblage ou au programme de primitives.
 void GeometryPipeline::submit() {
     if (!has_geometry_program())
-        return assembler_.push(to_vertex(shaded_), static_cast<Primitive>(registers_[reg::primitive_config] >> 8U & 3U));
+        return assembler_.push(to_vertex(shaded_), primitive());
     const auto mode = registers_[reg::geometry_mode];
     if ((mode & 3U) == 2) {
         // Nombre fixe de sommets, posés dans les constantes du programme.

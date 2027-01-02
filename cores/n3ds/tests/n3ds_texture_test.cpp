@@ -105,6 +105,25 @@ void orientation_test() {
     check(scene.drawing.count({77, 77, 77, 255}) == 4096, "texture modifiée");
 }
 
+void uniform_tile_test() {
+    // Un pavé d'une seule couleur à côté d'un pavé varié, à un texel par pixel puis agrandis :
+    // le raccourci des pavés unis ne déborde pas sur son voisin.
+    const auto value = [](std::uint32_t x, std::uint32_t y) { return x < 8 ? 90U : 100U + x + y; };
+    Textured scene{64, 64, 0};
+    scene.texture(Drawing::texture_address, 64, 64, value);
+    scene.square(0, 1);
+    bool exact = true;
+    for (std::uint32_t y = 0; y < 64; ++y)
+        for (std::uint32_t x = 0; x < 64; ++x) exact = exact && scene.light(x, y) == static_cast<int>(value(x, y));
+    check(exact, "pavé uni à côté d'un pavé varié");
+    // Filtrage entre deux pavés unis : seule leur limite se mélange.
+    Textured smooth{16, 16, 2};
+    smooth.texture(Drawing::texture_address, 16, 16, [](auto x, auto) { return x < 8 ? 0 : 200; });
+    smooth.square(0, 1);
+    check(smooth.light(29, 30) == 0 && smooth.light(34, 30) == 200 && smooth.light(31, 30) > 0 && smooth.light(32, 30) < 200,
+          "filtrage entre deux pavés unis");
+}
+
 void wrap_test() {
     // Texture de 8 texels sur les coordonnées -1 à 3 : seize pixels par texture.
     const auto row = [](std::uint32_t wrap) {
@@ -199,6 +218,7 @@ int main() {
     format_test();
     etc1_test();
     orientation_test();
+    uniform_tile_test();
     wrap_test();
     filter_test();
     level_test();

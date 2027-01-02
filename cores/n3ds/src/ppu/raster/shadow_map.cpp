@@ -27,7 +27,7 @@ std::uint8_t ShadowDrawing::penumbra(std::uint8_t light, std::uint32_t place, co
 void ShadowDrawing::write(const FragmentBatch& batch, FragmentMask alive, const ColorBatch& colors, std::span<std::uint8_t> map) const noexcept {
     for (; alive != 0; alive &= alive - 1U) {
         const auto index = static_cast<std::size_t>(std::countr_zero(alive));
-        auto* bytes = map.data() + std::size_t{batch.place[index]} * pixel::Rgba8::size;
+        auto* bytes = map.data() + (batch.place + index) * pixel::Rgba8::size;
         auto texel = ShadowTexel::of(pixel::Rgba8::read(bytes));
         const auto place = ShadowTexel::depth_of(batch.depth[index]);
         if (place >= texel.depth) continue;

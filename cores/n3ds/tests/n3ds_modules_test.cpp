@@ -140,6 +140,17 @@ void prepare(Machine& machine) {
     check(machine.start(main_program()) == result::success, "programme décrit");
 }
 
+// Le fichier du programme donne des adresses : elles restent ce qu'elles sont.
+void placed_program_test() {
+    Machine machine;
+    auto file = main_program();
+    file.program_segments = {call::code, call::code + 0x1000, call::lists, call::lists + 0x3000};
+    check(machine.start(file) == result::success, "programme décrit");
+    const auto segments = machine.field(files, ModuleImage::segments);
+    for (std::uint32_t index = 0; index < file.program_segments.size(); ++index)
+        check(machine.word(segments + index * 12U) == file.program_segments[index], "adresse inchangée");
+}
+
 // compute() : twice(donnée du module) + mot du programme + mot remis à zéro + constante.
 ModuleFile computing_module() {
     ModuleFile file;
@@ -301,6 +312,9 @@ void refusal_test() {
         return machine.client.send(*machine.ro, 0x0001'00c2, {source, length, address, 0, process});
     };
     check(start(files, size, home(files), 0x7777) == 0xe161'2ff7, "poignée qui n'est pas un programme");
+    constexpr std::uint32_t myself = 0xffff'8001, my_thread = 0xffff'8000;  // poignées qu'un programme n'a pas à demander
+    check(start(files, size, home(files), my_thread) == 0xe161'2ff7, "son fil n'est pas un programme");
+    check(start(files, size, home(files) + 4, myself) == 0xd901'2ff1, "le programme se désigne lui-même");
     check(start(files, size, home(files) + 4, machine.process) == 0xd901'2ff1, "adresse hors page");
     check(start(files, size - 4, home(files), machine.process) == 0xd901'2ff1, "taille hors page");
     check(result::failed(start(files + 0x20'0000, size, home(files), machine.process)), "fichier sans mémoire");
@@ -400,6 +414,7 @@ void notice_test() {
 
 int main() {
     relocation_test();
+    placed_program_test();
     module_test(false);
     module_test(true);
     link_test();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ppu/geometry/shader_flow.hpp"
 #include "ppu/geometry/shader_instruction.hpp"
 
 #include <algorithm>
@@ -37,6 +38,8 @@ public:
 
     ShaderUnit();
 
+    // Remet à zéro tout ce qu'un programme peut lire, sauf les constantes.
+    void clear_registers() noexcept;
     void write_code(std::uint32_t index, std::uint32_t word) noexcept;
     void write_descriptor(std::uint32_t index, std::uint32_t word) noexcept;
     [[nodiscard]] Vector4& input(std::uint32_t index) noexcept { return registers_[index & 15U]; }
@@ -55,36 +58,12 @@ public:
         if constexpr (Archive::loading) forget_code();
     }
 
-    std::array<std::array<std::uint8_t, 3>, 4> integers{};
+    LoopSettings integers{};
     std::uint32_t booleans{};
 
 private:
-    static constexpr std::uint32_t none = UINT32_MAX;
+    friend class ShaderBatch;  // le même programme, pour plusieurs sommets à la fois
 
-    // Pile du matériel : au-delà de sa profondeur, elle oublie le plus ancien.
-    template <std::uint32_t Depth>
-    struct Stack {
-        struct Entry {
-            std::uint32_t end{none};      // l'instruction qui suit le bloc
-            std::uint32_t resume{};
-            std::uint32_t remaining{};
-            std::int32_t step{};
-        };
-        std::array<Entry, Depth> entries{};
-        std::uint32_t position{}, count{};
-
-        [[nodiscard]] Entry& top() noexcept { return entries[position]; }
-        [[nodiscard]] std::uint32_t end() const noexcept { return count != 0 ? entries[position].end : none; }
-        void push(const Entry& entry) noexcept {
-            position = (position + 1U) % Depth;
-            entries[position] = entry;
-            if (count < Depth) ++count;
-        }
-        void pop() noexcept {
-            position = (position + Depth - 1U) % Depth;
-            --count;
-        }
-    };
     struct Decoded {
         ShaderInstruction instruction;
         std::uint32_t generation{};
@@ -96,20 +75,21 @@ private:
     [[nodiscard]] bool condition(const ShaderInstruction& instruction) const noexcept;
     void calculate(const ShaderInstruction& instruction) noexcept;
     void move_address(const ShaderInstruction& instruction) noexcept;
+    // Décalage que donne une composante : les constantes tiennent sur sept bits, et
+    // au-delà l'accès sort de toute façon.
+    [[nodiscard]] static std::int32_t offset_of(float value) noexcept {
+        return value == value ? static_cast<std::int32_t>(std::clamp(value, -512.0F, 512.0F)) : 0;
+    }
     void compare(const ShaderInstruction& instruction) noexcept;
-    // Adresse suivante d'une instruction de déroulement.
-    [[nodiscard]] std::uint32_t branch(const ShaderInstruction& instruction, std::uint32_t next) noexcept;
-    // Adresse suivante une fois fermés les blocs qui se terminent ici.
-    [[nodiscard]] std::uint32_t close_blocks(std::uint32_t next, std::uint32_t target) noexcept;
+    // Condition d'une instruction de déroulement ; vraie pour celles qui n'en ont pas.
+    [[nodiscard]] bool taken(const ShaderInstruction& instruction) const noexcept;
 
     // Entrées, temporaires et constantes, sous les numéros des opérandes.
     alignas(16) std::array<Vector4, first_constant + constant_count> registers_{};
     alignas(16) ShaderOutputs outputs_{};
     std::array<std::int32_t, 4> offsets_{};  // aucun, a0.x, a0.y, compteur de boucle
     std::array<bool, 2> flags_{};
-    Stack<4> calls_;
-    Stack<8> conditions_;
-    Stack<4> loops_;
+    ShaderFlow flow_;
 
     std::array<std::uint32_t, code_size> code_{};
     std::array<std::uint32_t, 128> descriptors_{};

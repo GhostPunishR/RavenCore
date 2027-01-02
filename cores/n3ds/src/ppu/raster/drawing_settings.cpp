@@ -57,7 +57,7 @@ void DrawingSettings::find_used_components(const GpuRegisters& registers) {
     if (procedural.enabled() && combiner.uses(ColorCombiner::texture_3)) need(procedural.coordinates(), 2);
     if (lights) {
         need(semantic::normal_frame, 4);
-        need(semantic::view, 3);
+        if (lighting.uses_view()) need(semantic::view, 3);
     }
     used_count = 0;
     for (std::size_t number = 0; number < needed.size(); ++number)
