@@ -47,17 +47,21 @@ bool SaveCommands::handle(Request& request) {
     }
 }
 
+// Sa taille est celle que le programme annonce. Le mot 4 est celle d'un bloc, que les
+// jeux laissent à 0x200 (3dbrew, « FS:FormatSaveData »), et non leur nombre.
+void SaveCommands::prepare_save(const SaveArea::Format& format) {
+    storage_->set_save(Storage::make_area(format, save_size_ != 0 ? save_size_ : Storage::area_limits.bytes));
+}
+
 void SaveCommands::format_save(Request& request) {
     if (static_cast<ArchiveId>(request.word(1)) != ArchiveId::save) return request.reply(file_result::not_found);
-    const SaveArea::Format format{request.word(5), request.word(6), (request.word(9) & 0xffU) != 0};
-    storage_->set_save(Storage::make_area(format, std::uint64_t{request.word(4)} * FileTree::block_size));
+    prepare_save({request.word(5), request.word(6), (request.word(9) & 0xffU) != 0});
     request.reply(result::success);
 }
 
-// La première façon de la préparer : sa taille est celle que le programme annonce.
+// La première façon de la préparer.
 void SaveCommands::format_own_save(Request& request) {
-    const SaveArea::Format format{request.word(2), request.word(3), (request.word(6) & 0xffU) != 0};
-    storage_->set_save(Storage::make_area(format, save_size_ != 0 ? save_size_ : Storage::area_limits.bytes));
+    prepare_save({request.word(2), request.word(3), (request.word(6) & 0xffU) != 0});
     request.reply(result::success);
 }
 

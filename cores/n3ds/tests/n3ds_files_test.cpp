@@ -24,6 +24,10 @@ struct Files {
         Settings settings;
         settings.storage = storage;
         return settings;
+    }(), [] {
+        auto program = idle_program();
+        program.save_size = 0x4000;
+        return program;
     }()};
     std::shared_ptr<Service> fs = client.open("fs:USER");
     std::uint32_t archive{};
@@ -140,8 +144,8 @@ void save_test() {
     Files files;
     auto& client = files.client;
     check(files.open_archive(4) == 0xc8a0'4554, "sauvegarde à préparer");
-    // 32 blocs, deux dossiers, trois fichiers.
-    check(client.send(*files.fs, 0x84c, {4, 1, 1, 32, 2, 3, 0, 0, 1, 0, path_a}) == 0 && files.open_archive(4) == 0, "sauvegarde préparée");
+    // Blocs de 512 octets, deux dossiers, trois fichiers ; la taille vient du programme.
+    check(client.send(*files.fs, 0x84c, {4, 1, 1, 0x200, 2, 3, 0, 0, 1, 0, path_a}) == 0 && files.open_archive(4) == 0, "sauvegarde préparée");
     check(client.send(*files.fs, 0x845, {4, 1, 1, 0, path_a}) == 0 && client.word(2) == 0x4000 && client.word(3) == 2 && client.word(4) == 3 &&
               client.word(5) == 1, "description");
     check(files.create_file("/partie", 0x100) == 0, "fichier créé");
@@ -150,7 +154,7 @@ void save_test() {
     check(client.send(*files.fs, 0x80d, {files.archive, 0, 0, 0, 0}) == 0, "validation");
     check(client.send(*files.fs, 0x812, {files.archive, 0}) == 0 && client.word(2) == 0x4000 - 0x200, "place libre");
     check(files.create_file("/trop", 0x4000) == 0x0860'44d2, "sauvegarde pleine");
-    check(result::failed(client.send(*files.fs, 0x84c, {9, 1, 1, 32, 2, 3, 0, 0, 1, 0, path_a})), "la carte ne se prépare pas");
+    check(result::failed(client.send(*files.fs, 0x84c, {9, 1, 1, 0x200, 2, 3, 0, 0, 1, 0, path_a})), "la carte ne se prépare pas");
 
     check(client.send(*files.fs, 0x865, {7, 8, 0x1000, 0x123, 0}) == 0, "valeur de contrôle gardée");
     check(client.send(*files.fs, 0x866, {0x1000, 0x123, 0}) == 0 && client.word(2) == 1 && client.word(3) == 7 && client.word(4) == 8, "et rendue");

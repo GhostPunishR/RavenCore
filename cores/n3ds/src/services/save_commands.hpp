@@ -23,6 +23,7 @@ public:
     void get_own_value(Request& request, std::uint32_t slot) const;
 
 private:
+    void prepare_save(const SaveArea::Format& format);
     void format_save(Request& request);
     void format_own_save(Request& request);
     void describe(Request& request);
