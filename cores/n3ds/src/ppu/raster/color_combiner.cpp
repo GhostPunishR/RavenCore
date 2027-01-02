@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <span>
 
 namespace ravenemu::n3ds {
 
@@ -31,6 +32,12 @@ void apply(std::uint8_t* output, std::uint8_t shift, Function&& function) noexce
         const auto positive = static_cast<std::int16_t>(value > 0 ? value : 0);
         output[index] = static_cast<std::uint8_t>(positive < 255 ? positive : 255);
     }
+}
+// `function` rend de 0 à 255 : sans échelle, rien ne dépasse.
+template <std::size_t Count, class Function>
+void apply_fraction(std::uint8_t* output, std::uint8_t shift, Function&& function) noexcept {
+    if (shift != 0) return apply<Count>(output, shift, function);
+    for (std::size_t index = 0; index < Count; ++index) output[index] = static_cast<std::uint8_t>(function(index));
 }
 
 } // namespace
@@ -88,6 +95,29 @@ void ColorCombiner::configure(const GpuRegisters& registers) noexcept {
     // traverse aussi des étages sans effet.
     if (used_ == 0 || uses(previous)) used_ |= 1U << primary;
     reserve_.fill(color_of(registers[reg::combiner_buffer_color]));
+    find_grays();
+}
+
+// Contours, ombres et masques se calculent en gris, sur une seule composante étendue aux
+// trois couleurs : les réglages suffisent à le savoir.
+void ColorCombiner::find_grays() noexcept {
+    bool follows_gray = false;  // l'étage précédent rend un gris
+    for (auto& stage : stages_) {
+        if (stage.passes) continue;
+        const auto operands = std::span{stage.rgb.operands}.first(operand_count(stage.rgb.mode));
+        const auto color = stage.constant.get(0);
+        const bool gray = std::ranges::all_of(operands, [&](const Operand& operand) {
+            if (operand.channel < 4) return true;
+            return operand.source == previous ? follows_gray : operand.source == constant && color.red == color.green && color.red == color.blue;
+        });
+        const bool scalar_product = stage.rgb.mode == Mode::dot3_rgb || stage.rgb.mode == Mode::dot3_rgba;
+        follows_gray = gray || scalar_product;
+        stage.gray = gray && !scalar_product;
+        if (!stage.gray) continue;
+        stage.whole = false;
+        for (auto& operand : operands)
+            if (operand.channel == 4) operand.channel = 0;
+    }
 }
 
 // Calcule trois composantes, l'alpha seul ou les quatre, selon `Size`.
@@ -113,19 +143,19 @@ void ColorCombiner::calculate(const Half& half, Colors&& source, std::uint8_t* r
     }
     const auto [a, b, c] = values;
     switch (half.mode) {
-    case Mode::replace: return apply<Size>(result, half.shift, [a](std::size_t i) { return a[i]; });
-    case Mode::modulate: return apply<Size>(result, half.shift, [a, b](std::size_t i) { return scaled(std::uint32_t{a[i]} * b[i]); });
+    case Mode::replace: return apply_fraction<Size>(result, half.shift, [a](std::size_t i) { return a[i]; });
+    case Mode::modulate: return apply_fraction<Size>(result, half.shift, [a, b](std::size_t i) { return scaled(std::uint32_t{a[i]} * b[i]); });
     case Mode::add: return apply<Size>(result, half.shift, [a, b](std::size_t i) { return a[i] + b[i]; });
     case Mode::add_signed: return apply<Size>(result, half.shift, [a, b](std::size_t i) { return a[i] + b[i] - 128; });
     case Mode::interpolate:
-        return apply<Size>(result, half.shift, [a, b, c](std::size_t i) {
+        return apply_fraction<Size>(result, half.shift, [a, b, c](std::size_t i) {
             return scaled(std::uint32_t{a[i]} * c[i] + std::uint32_t{b[i]} * (255U - c[i]));
         });
     case Mode::subtract: return apply<Size>(result, half.shift, [a, b](std::size_t i) { return a[i] - b[i]; });
     case Mode::multiply_add:
-        return apply<Size>(result, half.shift, [a, b, c](std::size_t i) { return limited(std::uint32_t{scaled(std::uint32_t{a[i]} * b[i])} + c[i]); });
+        return apply_fraction<Size>(result, half.shift, [a, b, c](std::size_t i) { return limited(std::uint32_t{scaled(std::uint32_t{a[i]} * b[i])} + c[i]); });
     case Mode::add_multiply:
-        return apply<Size>(result, half.shift, [a, b, c](std::size_t i) { return scaled(std::uint32_t{limited(std::uint32_t{a[i]} + b[i])} * c[i]); });
+        return apply_fraction<Size>(result, half.shift, [a, b, c](std::size_t i) { return scaled(std::uint32_t{limited(std::uint32_t{a[i]} + b[i])} * c[i]); });
     case Mode::dot3_rgb:
     case Mode::dot3_rgba:
         // Produit scalaire de deux vecteurs rangés de -1 à 1 dans des couleurs.
@@ -159,7 +189,10 @@ void ColorCombiner::combine(const Inputs& inputs, ColorBatch& output) const noex
             auto& after = results[turn];
             if (stage.whole) calculate<4 * batch_size>(stage.rgb, source, after.values.data());
             else {
-                calculate<rgb_size>(stage.rgb, source, after.values.data());
+                if (stage.gray) {
+                    calculate<batch_size>(stage.rgb, source, after.channel(0));
+                    for (std::size_t channel = 1; channel < 3; ++channel) std::memcpy(after.channel(channel), after.channel(0), batch_size);
+                } else calculate<rgb_size>(stage.rgb, source, after.values.data());
                 if (stage.rgb.mode == Mode::dot3_rgba) std::memcpy(after.channel(3), after.channel(0), batch_size);
                 else calculate<batch_size>(stage.alpha, source, after.channel(3));
             }

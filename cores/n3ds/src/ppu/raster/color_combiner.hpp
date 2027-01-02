@@ -43,8 +43,10 @@ private:
         bool keeps_rgb{}, keeps_alpha{};  // l'étage passe dans la réserve
         bool passes{};                    // l'étage ne change rien
         bool whole{};                     // l'alpha suit la règle des trois autres composantes
+        bool gray{};                      // ces trois-là sont égales : une seule se calcule
     };
     static constexpr std::size_t stage_count = 6;
+    void find_grays() noexcept;
     template <std::size_t Size, class Colors>
     static void calculate(const Half& half, Colors&& source, std::uint8_t* result) noexcept;
 
