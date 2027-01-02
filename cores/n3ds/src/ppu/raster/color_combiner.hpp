@@ -42,8 +42,11 @@ private:
         ColorBatch constant;
         bool keeps_rgb{}, keeps_alpha{};  // l'étage passe dans la réserve
         bool passes{};                    // l'étage ne change rien
+        bool whole{};                     // l'alpha suit la règle des trois autres composantes
     };
     static constexpr std::size_t stage_count = 6;
+    template <std::size_t Size, class Colors>
+    static void calculate(const Half& half, Colors&& source, std::uint8_t* result) noexcept;
 
     static constexpr std::uint32_t operand_count(Mode mode) noexcept {
         if (mode == Mode::replace) return 1;
