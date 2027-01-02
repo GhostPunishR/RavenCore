@@ -11,6 +11,7 @@ namespace {
 namespace reg = gpu_register;
 
 constexpr std::size_t rgb_size = ColorBatch::rgb_size;
+constexpr std::uint32_t rgb_channels = 7, alpha_channel = 8;
 
 // Produit de deux fractions sur 8 bits, arrondi. Tout tient sur 16 bits, ce qui double le
 // nombre de composantes calculées à la fois.
@@ -43,19 +44,7 @@ void apply_fraction(std::uint8_t* output, std::uint8_t shift, Function&& functio
 } // namespace
 
 void ColorCombiner::configure(const GpuRegisters& registers) noexcept {
-    used_ = 0;
     const auto updates = registers[reg::combiner_buffer] >> 8U;
-    const auto mark = [this](const Half& half) {
-        for (std::uint32_t number = 0; number < operand_count(half.mode); ++number) used_ |= 1U << half.operands[number].source;
-    };
-    const auto alike = [](const Half& rgb, const Half& alpha) {
-        if (rgb.mode != alpha.mode || rgb.shift != alpha.shift || rgb.mode == Mode::dot3_rgb || rgb.mode == Mode::dot3_rgba) return false;
-        for (std::uint32_t number = 0; number < operand_count(rgb.mode); ++number) {
-            const auto &color = rgb.operands[number], &single = alpha.operands[number];
-            if (color.source != single.source || color.inverted != single.inverted || color.channel != 4 || single.channel != 3) return false;
-        }
-        return true;
-    };
     for (std::uint32_t number = 0; number < stage_count; ++number) {
         auto& stage = stages_[number];
         const auto* config = &registers[reg::combiner(number)];
@@ -71,15 +60,45 @@ void ColorCombiner::configure(const GpuRegisters& registers) noexcept {
                 return value > texture_3 && value < buffer ? std::uint8_t{constant} : value;
             };
             const auto rgb = config[1] >> (4U * place) & 15U;
-            constexpr std::array<std::uint8_t, 8> rgb_channels{4, 3, 0, 4, 1, 4, 2, 4};
-            stage.rgb.operands[place] = {source(0), rgb_channels[rgb >> 1U], (rgb & 1U) != 0};
+            constexpr std::array<std::uint8_t, 8> read_by_rgb{4, 3, 0, 4, 1, 4, 2, 4};
+            stage.rgb.operands[place] = {source(0), read_by_rgb[rgb >> 1U], (rgb & 1U) != 0};
             const auto alpha = config[1] >> (12U + 4U * place) & 7U;
-            constexpr std::array<std::uint8_t, 4> alpha_channels{3, 0, 1, 2};
-            stage.alpha.operands[place] = {source(16), alpha_channels[alpha >> 1U], (alpha & 1U) != 0};
+            constexpr std::array<std::uint8_t, 4> read_by_alpha{3, 0, 1, 2};
+            stage.alpha.operands[place] = {source(16), read_by_alpha[alpha >> 1U], (alpha & 1U) != 0};
         }
         stage.constant.fill(color_of(config[3]));
         stage.keeps_rgb = number < 4 && (updates >> number & 1U) != 0;
         stage.keeps_alpha = number < 4 && (updates >> (4U + number) & 1U) != 0;
+    }
+    reserve_.fill(color_of(registers[reg::combiner_buffer_color]));
+    drop_unread();
+    find_grays();
+}
+
+std::uint32_t ColorCombiner::reads(const Half& half, std::uint8_t source, std::uint32_t own) noexcept {
+    const bool scalar_product = half.mode == Mode::dot3_rgb || half.mode == Mode::dot3_rgba;
+    std::uint32_t channels = 0;
+    for (std::uint32_t number = 0; number < operand_count(half.mode); ++number)
+        if (const auto& operand = half.operands[number]; operand.source == source)
+            channels |= operand.channel < 4 ? 1U << operand.channel : scalar_product ? rgb_channels : own;
+    return channels;
+}
+
+// Un jeu laisse souvent en place des étages d'un tracé précédent, dont plus rien ne lit le
+// résultat : ils ne font plus que passer, et leurs textures ne se lisent pas. La recherche
+// part de la couleur finale et remonte.
+void ColorCombiner::drop_unread() noexcept {
+    used_ = 0;
+    std::uint32_t wanted = rgb_channels | alpha_channel;  // ce que la suite lit du résultat d'un étage
+    std::uint32_t reserved = 0;                           // et de la réserve
+    for (auto place = stages_.rbegin(); place != stages_.rend(); ++place) {
+        auto& stage = *place;
+        if (stage.keeps_rgb) wanted |= reserved & rgb_channels;
+        if (stage.keeps_alpha) wanted |= reserved & alpha_channel;
+        // Ce produit scalaire donne aussi l'alpha.
+        if (stage.rgb.mode == Mode::dot3_rgba && (wanted & alpha_channel) != 0) wanted |= rgb_channels;
+        if ((wanted & rgb_channels) == 0) stage.rgb = {.operands = {{{.source = previous}}}};
+        if ((wanted & alpha_channel) == 0) stage.alpha = {.operands = {{{.source = previous, .channel = 3}}}};
         const auto unchanged = [](const Half& half, std::uint8_t channel) {
             const auto& operand = half.operands[0];
             return half.mode == Mode::replace && half.shift == 0 && operand.source == previous && operand.channel == channel &&
@@ -88,14 +107,29 @@ void ColorCombiner::configure(const GpuRegisters& registers) noexcept {
         stage.passes = unchanged(stage.rgb, 4) && unchanged(stage.alpha, 3);
         stage.whole = alike(stage.rgb, stage.alpha);
         if (stage.passes) continue;
-        mark(stage.rgb);
-        mark(stage.alpha);
+        std::uint32_t next = 0;
+        const auto follow = [&](const Half& half, std::uint32_t own) {
+            if (own == 0) return;
+            for (std::uint32_t number = 0; number < operand_count(half.mode); ++number) used_ |= 1U << half.operands[number].source;
+            next |= reads(half, previous, own);
+            reserved |= reads(half, buffer, own);
+        };
+        follow(stage.rgb, wanted & rgb_channels);
+        follow(stage.alpha, wanted & alpha_channel);
+        wanted = next;
     }
-    // Le premier étage n'a pas de précédent : il voit la couleur du sommet, qui
-    // traverse aussi des étages sans effet.
-    if (used_ == 0 || uses(previous)) used_ |= 1U << primary;
-    reserve_.fill(color_of(registers[reg::combiner_buffer_color]));
-    find_grays();
+    // Le premier étage n'a pas de précédent : il voit la couleur du sommet.
+    if (wanted != 0) used_ |= 1U << primary;
+}
+
+// Une seule règle pour les quatre composantes.
+bool ColorCombiner::alike(const Half& rgb, const Half& alpha) noexcept {
+    if (rgb.mode != alpha.mode || rgb.shift != alpha.shift || rgb.mode == Mode::dot3_rgb || rgb.mode == Mode::dot3_rgba) return false;
+    for (std::uint32_t number = 0; number < operand_count(rgb.mode); ++number) {
+        const auto &color = rgb.operands[number], &single = alpha.operands[number];
+        if (color.source != single.source || color.inverted != single.inverted || color.channel != 4 || single.channel != 3) return false;
+    }
+    return true;
 }
 
 // Contours, ombres et masques se calculent en gris, sur une seule composante étendue aux
