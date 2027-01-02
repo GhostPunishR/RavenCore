@@ -55,6 +55,9 @@ void dot(const Directions& a, const Directions& b, PerFragment<float>& output) n
 void multiply(PerFragment<float>& values, const PerFragment<float>& factors) noexcept {
     each([&](std::size_t i) { values[i] *= factors[i]; });
 }
+void add(PerFragment<float>& values, const PerFragment<float>& others) noexcept {
+    each([&](std::size_t i) { values[i] += others[i]; });
+}
 void store(const PerFragment<float>& values, std::uint8_t* output) noexcept {
     each([&](std::size_t i) { output[i] = static_cast<std::uint8_t>(static_cast<std::int32_t>(std::min(std::max(values[i], 0.0F), 1.0F) * 255.0F + 0.5F)); });
 }
@@ -159,58 +162,79 @@ void FragmentLighting::read(const Table& table, const Reading& reading, const La
 
 // --- Calcul d'un lot ---
 
-FragmentLighting::Surface FragmentLighting::surface(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures) const noexcept {
-    // Le quaternion du sommet mène du repère de la surface, où la normale est z et la
-    // tangente x, à celui de l'œil.
-    Directions axis{batch.values[semantic::normal_frame], batch.values[semantic::normal_frame + 1U], batch.values[semantic::normal_frame + 2U]};
-    Lane real = batch.values[semantic::normal_frame + 3U];
-    each([&](std::size_t i) {
-        const auto square = axis.x[i] * axis.x[i] + axis.y[i] * axis.y[i] + axis.z[i] * axis.z[i] + real[i] * real[i];
-        const auto inverse = 1.0F / std::sqrt(std::max(square, 1.0e-30F));
-        axis.x[i] *= inverse;
-        axis.y[i] *= inverse;
-        axis.z[i] *= inverse;
-        real[i] *= inverse;
-    });
-    const auto turn = [&](Directions& v) {
+// Vecteurs du lot dans le repère de l'œil, calculés à la demande. Le quaternion du sommet
+// y mène depuis le repère de la surface, où la normale est z et la tangente x.
+class FragmentLighting::Surface {
+public:
+    Surface(const FragmentLighting& lighting, const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures) noexcept
+        : lighting_(lighting), batch_(batch), textures_(textures),
+          axis_{batch.values[semantic::normal_frame], batch.values[semantic::normal_frame + 1U], batch.values[semantic::normal_frame + 2U]},
+          real_(batch.values[semantic::normal_frame + 3U]) {
         each([&](std::size_t i) {
-            const auto a = axis.x[i], b = axis.y[i], c = axis.z[i], w = real[i];
-            const auto x = b * v.z[i] - c * v.y[i] + w * v.x[i];
-            const auto y = c * v.x[i] - a * v.z[i] + w * v.y[i];
-            const auto z = a * v.y[i] - b * v.x[i] + w * v.z[i];
-            v.x[i] += 2.0F * (b * z - c * y);
-            v.y[i] += 2.0F * (c * x - a * z);
-            v.z[i] += 2.0F * (a * y - b * x);
+            const auto square = axis_.x[i] * axis_.x[i] + axis_.y[i] * axis_.y[i] + axis_.z[i] * axis_.z[i] + real_[i] * real_[i];
+            const auto inverse = 1.0F / std::sqrt(std::max(square, 1.0e-30F));
+            axis_.x[i] *= inverse;
+            axis_.y[i] *= inverse;
+            axis_.z[i] *= inverse;
+            real_[i] *= inverse;
         });
-    };
-    Surface result;
-    result.normal.x.fill(0.0F);
-    result.normal.y.fill(0.0F);
-    result.normal.z.fill(1.0F);
-    result.tangent = {result.normal.z, result.normal.x, result.normal.y};
-    if (bump_unit_ < texture_count) {
-        // La texture donne le vecteur, de -1 à 1 dans chaque couleur.
-        const auto& texture = textures[bump_unit_];
-        auto& vector = bump_is_tangent_ ? result.tangent : result.normal;
-        const auto component = [](std::uint8_t value) { return static_cast<float>(value) * (2.0F / 255.0F) - 1.0F; };
+        orient(2, !lighting.bump_is_tangent_, normal_);
+    }
+
+    [[nodiscard]] const Directions& normal() const noexcept { return normal_; }
+    [[nodiscard]] const Directions& tangent() noexcept {
+        if (!std::exchange(tangent_known_, true)) orient(0, lighting_.bump_is_tangent_, tangent_);
+        return tangent_;
+    }
+    [[nodiscard]] const Directions& view() noexcept {
+        if (std::exchange(view_known_, true)) return view_;
+        view_ = {batch_.values[semantic::view], batch_.values[semantic::view + 1U], batch_.values[semantic::view + 2U]};
+        normalize(view_);
+        return view_;
+    }
+
+private:
+    // L'axe `number` de la surface, ou le relief que donne la texture à sa place.
+    void orient(unsigned number, bool bumped, Directions& vector) const noexcept {
+        if (bumped && lighting_.bump_unit_ < texture_count) {
+            // La texture donne le vecteur, de -1 à 1 dans chaque couleur.
+            const auto& texture = textures_[lighting_.bump_unit_];
+            const auto component = [](std::uint8_t value) { return static_cast<float>(value) * (2.0F / 255.0F) - 1.0F; };
+            each([&](std::size_t i) {
+                vector.x[i] = component(texture.channel(0)[i]);
+                vector.y[i] = component(texture.channel(1)[i]);
+                vector.z[i] = lighting_.bump_keeps_z_ ? component(texture.channel(2)[i])
+                                                      : std::sqrt(std::max(0.0F, 1.0F - vector.x[i] * vector.x[i] - vector.y[i] * vector.y[i]));
+            });
+        } else {
+            vector.x.fill(number == 0 ? 1.0F : 0.0F);
+            vector.y.fill(0.0F);
+            vector.z.fill(number == 2 ? 1.0F : 0.0F);
+        }
         each([&](std::size_t i) {
-            vector.x[i] = component(texture.channel(0)[i]);
-            vector.y[i] = component(texture.channel(1)[i]);
-            vector.z[i] = bump_keeps_z_ ? component(texture.channel(2)[i])
-                                        : std::sqrt(std::max(0.0F, 1.0F - vector.x[i] * vector.x[i] - vector.y[i] * vector.y[i]));
+            const auto a = axis_.x[i], b = axis_.y[i], c = axis_.z[i], w = real_[i];
+            const auto x = b * vector.z[i] - c * vector.y[i] + w * vector.x[i];
+            const auto y = c * vector.x[i] - a * vector.z[i] + w * vector.y[i];
+            const auto z = a * vector.y[i] - b * vector.x[i] + w * vector.z[i];
+            vector.x[i] += 2.0F * (b * z - c * y);
+            vector.y[i] += 2.0F * (c * x - a * z);
+            vector.z[i] += 2.0F * (a * y - b * x);
         });
     }
-    turn(result.normal);
-    turn(result.tangent);
-    result.view = {batch.values[semantic::view], batch.values[semantic::view + 1U], batch.values[semantic::view + 2U]};
-    normalize(result.view);
-    return result;
-}
 
-// Une lumière sur les pixels du lot : les angles ne sont calculés qu'à la demande.
+    const FragmentLighting& lighting_;
+    const FragmentBatch& batch_;
+    std::span<const ColorBatch, texture_count> textures_;
+    Directions axis_;
+    Lane real_;
+    Directions normal_, tangent_, view_;
+    bool tangent_known_{}, view_known_{};
+};
+
+// Une lumière sur les pixels du lot : distance et angles ne sont calculés qu'à la demande.
 class FragmentLighting::Incidence {
 public:
-    Incidence(const Surface& surface, const Light& light, const FragmentBatch& batch) noexcept : surface_(surface), light_(light) {
+    Incidence(Surface& surface, const Light& light, const FragmentBatch& batch) noexcept : surface_(surface), light_(light) {
         // Le vecteur de vue va du pixel à l'œil, à l'origine : il est l'opposé de sa position.
         const float follows = light.directional ? 0.0F : 1.0F;
         const auto toward = [&](std::size_t axis, Lane& output) {
@@ -220,38 +244,34 @@ public:
         toward(0, light_direction_.x);
         toward(1, light_direction_.y);
         toward(2, light_direction_.z);
-        dot(light_direction_, light_direction_, distance_);
-        each([&](std::size_t i) { distance_[i] = std::sqrt(distance_[i]); });
+        if (light.attenuated) {
+            dot(light_direction_, light_direction_, distance_);
+            each([&](std::size_t i) { distance_[i] = std::sqrt(distance_[i]); });
+        }
         normalize(light_direction_);
         auto& facing = angles_[static_cast<std::size_t>(Angle::light_normal)];
-        dot(surface.normal, light_direction_, facing);
+        dot(surface.normal(), light_direction_, facing);
         known_ = 1U << static_cast<unsigned>(Angle::light_normal);
         if (light.two_sided) each([&](std::size_t i) { diffuse_[i] = std::fabs(facing[i]); });
         else each([&](std::size_t i) { diffuse_[i] = std::max(facing[i], 0.0F); });
-        each([&](std::size_t i) {
-            half_.x[i] = light_direction_.x[i] + surface.view.x[i];
-            half_.y[i] = light_direction_.y[i] + surface.view.y[i];
-            half_.z[i] = light_direction_.z[i] + surface.view.z[i];
-        });
-        if (light.geometric_0 || light.geometric_1) {
-            dot(half_, half_, geometric_);
-            each([&](std::size_t i) { geometric_[i] = std::min(diffuse_[i] / std::max(geometric_[i], 1.0e-6F), 1.0F); });
-        }
-        normalize(half_);
     }
 
+    // Seulement pour une lumière qui faiblit avec elle.
     [[nodiscard]] const Lane& distance() const noexcept { return distance_; }
     [[nodiscard]] const Lane& diffuse() const noexcept { return diffuse_; }
-    [[nodiscard]] const Lane& geometric() const noexcept { return geometric_; }
+    void geometric(Lane& output) noexcept {
+        static_cast<void>(half());
+        each([&](std::size_t i) { output[i] = std::min(diffuse_[i] / std::max(half_square_[i], 1.0e-6F), 1.0F); });
+    }
     [[nodiscard]] const Lane& cosine(Angle angle) noexcept {
         const auto number = static_cast<unsigned>(angle);
         auto& output = angles_[number];
         if ((known_ >> number & 1U) != 0) return output;
         known_ |= 1U << number;
         switch (angle) {
-        case Angle::normal_half: dot(surface_.normal, half_, output); break;
-        case Angle::view_half: dot(surface_.view, half_, output); break;
-        case Angle::normal_view: dot(surface_.normal, surface_.view, output); break;
+        case Angle::normal_half: dot(surface_.normal(), half(), output); break;
+        case Angle::view_half: dot(surface_.view(), half(), output); break;
+        case Angle::normal_view: dot(surface_.normal(), surface_.view(), output); break;
         case Angle::spot_light:
             each([&](std::size_t i) {
                 output[i] = light_direction_.x[i] * light_.spot[0] + light_direction_.y[i] * light_.spot[1] + light_direction_.z[i] * light_.spot[2];
@@ -260,14 +280,15 @@ public:
         case Angle::tangent_half: {
             // Le demi-vecteur, ramené dans le plan de la surface.
             const auto& across = cosine(Angle::normal_half);
+            const auto& normal = surface_.normal();
             Directions flat;
             each([&](std::size_t i) {
-                flat.x[i] = half_.x[i] - surface_.normal.x[i] * across[i];
-                flat.y[i] = half_.y[i] - surface_.normal.y[i] * across[i];
-                flat.z[i] = half_.z[i] - surface_.normal.z[i] * across[i];
+                flat.x[i] = half_.x[i] - normal.x[i] * across[i];
+                flat.y[i] = half_.y[i] - normal.y[i] * across[i];
+                flat.z[i] = half_.z[i] - normal.z[i] * across[i];
             });
             normalize(flat);
-            dot(surface_.tangent, flat, output);
+            dot(surface_.tangent(), flat, output);
             break;
         }
         default: break;
@@ -276,17 +297,32 @@ public:
     }
 
 private:
-    const Surface& surface_;
+    // Direction à mi-chemin entre la lumière et l'œil.
+    [[nodiscard]] const Directions& half() noexcept {
+        if (std::exchange(half_known_, true)) return half_;
+        const auto& view = surface_.view();
+        each([&](std::size_t i) {
+            half_.x[i] = light_direction_.x[i] + view.x[i];
+            half_.y[i] = light_direction_.y[i] + view.y[i];
+            half_.z[i] = light_direction_.z[i] + view.z[i];
+        });
+        dot(half_, half_, half_square_);
+        normalize(half_);
+        return half_;
+    }
+
+    Surface& surface_;
     const Light& light_;
     Directions light_direction_, half_;
-    Lane distance_, diffuse_, geometric_;
+    Lane distance_, diffuse_, half_square_;
     std::array<Lane, static_cast<std::size_t>(Angle::count)> angles_;
     std::uint32_t known_{};
+    bool half_known_{};
 };
 
-void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch& primary,
-                             ColorBatch& secondary) const noexcept {
-    const auto vectors = surface(batch, textures);
+void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch* primary,
+                             ColorBatch* secondary) const noexcept {
+    Surface surface{*this, batch, textures};
     std::array<Lane, 4> diffuse_sum, specular_sum;
     for (std::size_t channel = 0; channel < 3; ++channel) {
         diffuse_sum[channel].fill(ambient_[channel]);
@@ -305,7 +341,7 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
 
     for (std::size_t place = 0; place < light_count_; ++place) {
         const auto& light = lights_[place];
-        Incidence incidence{vectors, light, batch};
+        Incidence incidence{surface, light, batch};
         const auto factor = [&](Factor name, std::size_t table, Lane& output) {
             const auto& reading = readings_[name];
             read((*tables_)[table], reading, incidence.cosine(reading.angle), output);
@@ -323,41 +359,45 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
             multiply(strength, faded);
         }
 
-        // Reflets : deux termes, chacun avec sa répartition.
-        Lane first = strength, second = strength;
-        if (readings_[distribution_0].used) {
-            factor(distribution_0, distribution_0, value);
-            multiply(first, value);
-        }
-        if (light.geometric_0) multiply(first, incidence.geometric());
-        if (readings_[distribution_1].used) {
-            factor(distribution_1, distribution_1, value);
-            multiply(second, value);
-        }
-        if (light.geometric_1) multiply(second, incidence.geometric());
-        if (clamps_highlights_)
-            each([&](std::size_t i) {
-                const auto lit = incidence.diffuse()[i] > 0.0F ? 1.0F : 0.0F;
-                first[i] *= lit;
-                second[i] *= lit;
-            });
-
         const bool shadowed = light.shadowed && shadow_unit_ < texture_count;
-        for (std::size_t channel = 0; channel < 3; ++channel) {
-            Lane soft, sharp;
-            each([&](std::size_t i) { soft[i] = strength[i] * (light.ambient[channel] + light.diffuse[channel] * incidence.diffuse()[i]); });
-            // Sans table pour le vert ou le bleu, celle du rouge sert aux trois.
-            const auto own = static_cast<Factor>(red - channel);
-            const auto reflection = readings_[own].used ? own : red;
-            if (readings_[reflection].used) factor(reflection, reflection, value);
-            else value.fill(1.0F);
-            each([&](std::size_t i) { sharp[i] = light.specular_0[channel] * first[i] + light.specular_1[channel] * second[i] * value[i]; });
-            if (shadowed && shadows_primary_) multiply(soft, shadow[channel]);
-            if (shadowed && shadows_secondary_) multiply(sharp, shadow[channel]);
-            each([&](std::size_t i) {
-                diffuse_sum[channel][i] += soft[i];
-                specular_sum[channel][i] += sharp[i];
-            });
+        if (primary != nullptr)
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                Lane soft;
+                each([&](std::size_t i) { soft[i] = strength[i] * (light.ambient[channel] + light.diffuse[channel] * incidence.diffuse()[i]); });
+                if (shadowed && shadows_primary_) multiply(soft, shadow[channel]);
+                add(diffuse_sum[channel], soft);
+            }
+        if (secondary != nullptr) {
+            // Reflets : deux termes, chacun avec sa répartition.
+            Lane first = strength, second = strength;
+            const auto shape = [&](Lane& term, Factor distribution, bool geometric) {
+                if (readings_[distribution].used) {
+                    factor(distribution, distribution, value);
+                    multiply(term, value);
+                }
+                if (!geometric) return;
+                incidence.geometric(value);
+                multiply(term, value);
+            };
+            shape(first, distribution_0, light.geometric_0);
+            shape(second, distribution_1, light.geometric_1);
+            if (clamps_highlights_)
+                each([&](std::size_t i) {
+                    const auto lit = incidence.diffuse()[i] > 0.0F ? 1.0F : 0.0F;
+                    first[i] *= lit;
+                    second[i] *= lit;
+                });
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                // Sans table pour le vert ou le bleu, celle du rouge sert aux trois.
+                const auto own = static_cast<Factor>(red - channel);
+                const auto reflection = readings_[own].used ? own : red;
+                if (readings_[reflection].used) factor(reflection, reflection, value);
+                else value.fill(1.0F);
+                Lane sharp;
+                each([&](std::size_t i) { sharp[i] = light.specular_0[channel] * first[i] + light.specular_1[channel] * second[i] * value[i]; });
+                if (shadowed && shadows_secondary_) multiply(sharp, shadow[channel]);
+                add(specular_sum[channel], sharp);
+            }
         }
         // L'alpha ne se cumule pas : celui de la dernière lumière reste.
         if (place + 1U == light_count_ && (fresnel_primary_ || fresnel_secondary_)) {
@@ -371,8 +411,8 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
         }
     }
     for (std::size_t channel = 0; channel < 4; ++channel) {
-        store(diffuse_sum[channel], primary.channel(channel));
-        store(specular_sum[channel], secondary.channel(channel));
+        if (primary != nullptr) store(diffuse_sum[channel], primary->channel(channel));
+        if (secondary != nullptr) store(specular_sum[channel], secondary->channel(channel));
     }
 }
 

@@ -61,9 +61,11 @@ void Painter::paint_batch(std::int64_t row, std::int64_t first, std::uint32_t co
     if (settings.alpha_tests || frame.writes_color()) {
         interpolate_values(row, first);
         sample_textures(alive);
-        if (settings.lights)
+        if (settings.lights) {
+            const auto wanted = [&](ColorCombiner::Source light) { return settings.combiner.uses(light) ? &inputs_[light] : nullptr; };
             settings.lighting.shade(batch_, std::span{inputs_}.subspan<ColorCombiner::texture_0, DrawingSettings::texture_count>(),
-                                    inputs_[ColorCombiner::light_primary], inputs_[ColorCombiner::light_secondary]);
+                                    wanted(ColorCombiner::light_primary), wanted(ColorCombiner::light_secondary));
+        }
         settings.combiner.combine(inputs_, output_);
         if (settings.alpha_tests) alive &= test_alpha();
         if (settings.fog.enabled()) settings.fog.apply(batch_, output_);

@@ -24,8 +24,9 @@ public:
     // L'éclairage lit la texture de cette unité : relief ou ombre.
     [[nodiscard]] bool uses_texture(std::size_t unit) const noexcept { return enabled_ && (bump_unit_ == unit || shadow_unit_ == unit); }
 
-    // `primary` reçoit la lumière diffuse et ambiante, `secondary` les reflets.
-    void shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch& primary, ColorBatch& secondary) const noexcept;
+    // `primary` reçoit la lumière diffuse et ambiante, `secondary` les reflets ; l'un des
+    // deux peut manquer si rien ne le lit.
+    void shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch* primary, ColorBatch* secondary) const noexcept;
 
     // Le reste se relit dans les registres.
     template <class Archive>
@@ -69,13 +70,9 @@ private:
         bool spotted{}, attenuated{}, shadowed{};
         float distance_bias{}, distance_scale{};
     };
-    // Vecteurs d'un lot, dans le repère de l'œil.
-    struct Surface {
-        Directions normal, tangent, view;
-    };
-    class Incidence;  // une lumière sur le lot
+    class Surface;    // l'orientation des pixels du lot
+    class Incidence;  // une lumière sur eux
 
-    [[nodiscard]] Surface surface(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures) const noexcept;
     void read(const Table& table, const Reading& reading, const Lane& input, Lane& output) const noexcept;
     void read(const Table& table, const Lane& input, Lane& output) const noexcept;  // entrée de 0 à 1
 
