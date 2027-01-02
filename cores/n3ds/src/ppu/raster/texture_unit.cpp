@@ -135,6 +135,20 @@ public:
         find(x, y);
         return (*tile_)[place(x, y)];
     }
+    // Les texels d'un lot entier, si un seul pavé les contient tous ; sinon, rien.
+    [[nodiscard]] const TexelTile* whole(const Positions& s, const Positions& t, PerFragment<std::uint32_t>& places) {
+        std::uint32_t spread = 0;
+        const auto first_x = static_cast<std::uint32_t>(s[0]), first_y = static_cast<std::uint32_t>(last_row_ - t[0]);
+        for (std::size_t index = 0; index < batch_size; ++index) {
+            const auto x = static_cast<std::uint32_t>(s[index]), y = static_cast<std::uint32_t>(last_row_ - t[index]);
+            places[index] = place(x, y);
+            // Une place hors de l'image est négative et s'écarte aussi.
+            spread |= (x ^ first_x) | (y ^ first_y) | (static_cast<std::uint32_t>(s[index] | t[index]) >> 31U << 31U);
+        }
+        if (spread >= 8U) return nullptr;
+        find(first_x, first_y);
+        return tile_;
+    }
     // Les quatre voisins, d'un seul coup s'ils sont dans le même pavé.
     [[nodiscard]] std::array<Color, 4> around(std::int32_t s, std::int32_t next_s, std::int32_t t, std::int32_t next_t) {
         const auto x = static_cast<std::uint32_t>(s), next_x = static_cast<std::uint32_t>(next_s);
@@ -174,6 +188,12 @@ void TextureUnit::read(TextureCache& cache, const Choice& choice, const PerFragm
             for (auto& position : *positions) position >>= 8;
         wrap(s, image.width, wrap_s_);
         wrap(t, image.height, wrap_t_);
+        if (PerFragment<std::uint32_t> places; mask == whole_batch) {
+            if (const auto* tile = reader.whole(s, t, places); tile != nullptr) {
+                for (std::size_t index = 0; index < batch_size; ++index) output[index] = meaning(index, (*tile)[places[index]]);
+                return;
+            }
+        }
         for (; mask != 0; mask &= mask - 1U) {
             const auto index = static_cast<std::size_t>(std::countr_zero(mask));
             output[index] = meaning(index, reader.at(s[index], t[index]));
