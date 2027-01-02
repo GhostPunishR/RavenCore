@@ -116,13 +116,13 @@ Pour la 3D, sur les exemples publics de devkitPro, en images par seconde :
 
 | Exemple | Un fil | Quatre fils |
 | --- | ---: | ---: |
-| Un triangle | 1 050 | 1 430 |
-| Cube texturé | 477 | 981 |
-| Théière éclairée, à contours | 118 | 311 |
-| Relief par pixel | 93 | 298 |
-| Formes 2D | 126 | 337 |
-| Particules | 39 | 124 |
-| 384 images 2D qui se recouvrent, plein écran | 12 | 38 |
+| Un triangle | 1 650 | 1 610 |
+| Cube texturé | 1 030 | 1 190 |
+| Théière éclairée, à contours | 256 | 503 |
+| Relief par pixel | 225 | 476 |
+| Formes 2D | 205 | 389 |
+| Particules | 99 | 225 |
+| 384 images 2D qui se recouvrent, plein écran | 29 | 64 |
 
 Le nombre de fils suit l'hôte : la moitié de ses processeurs en plus de celui de la machine, trois au plus.
 
@@ -130,7 +130,26 @@ Le dernier exemple est le pire cas mesuré : chaque pixel y est redessiné de no
 
 Pour le processeur interprété, cela fait environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur et l'image, et un téléphone est plus lent que cette machine. Le son compte peu : 0,2 à 0,5 ms par image pour vingt-quatre voix, selon leur format et leurs filtres.
 
-Dans le jeu du commerce essayé, sur la même machine et avec deux fils d'aide, une image prend de 13 ms (un menu) à 36 ms (le village), contre 16,7 à tenir, dont plus de 80 % pour le tracé 3D. La lecture des textures en fait à elle seule un tiers, et les combineurs un sixième : ce sont les deux premiers points à alléger. Aucun téléphone n'a été mesuré.
+Dans le jeu du commerce essayé, sur la même machine, avec deux fils d'aide et les processeurs interprétés, une image entière prend, avant et après l'allègement du tracé :
+
+| Scène | Avant | Après |
+| --- | ---: | ---: |
+| Saisie du nom | 15 ms | 6,5 ms |
+| Ciel, vu du village | 14 ms | 7,7 ms |
+| Intérieur d'une maison | 27 ms | 13 ms |
+| Village | 45 ms | 20 ms |
+| Dialogue dans le village | 50 ms | 22 ms |
+
+Les deux dernières dépassent encore les 16,7 ms à tenir. Aucun téléphone n'a été mesuré.
+
+L'allègement vient de quatre idées, sans rien changer aux images :
+
+- **Seize à la fois.** Les sommets passent dans leur programme par seize, et les pixels se peignent par blocs de 4 × 4, l'ordre même de la mémoire de la console. Le compilateur en fait des calculs vectoriels, sur 16 bits autant que possible.
+- **Rien d'inutile.** Un étage de combineur que rien ne lit, une lumière ou une composante dont le résultat ne sert pas, une couleur constante ou grise, un pavé de texture uni : chacun se reconnaît aux réglages et ne se calcule pas, ou une seule fois.
+- **Même point de départ.** L'interpolation part toujours du même pixel de chaque ligne, pour que l'arrondi ne dépende pas du découpage.
+- **Pas d'attente.** Les triangles déjà prêts partent vers les fils qui peignent dès que ceux-ci n'ont plus rien à faire.
+
+Sur le fil de la machine, dans le village, les programmes de sommets prennent maintenant 40 % du temps, les pixels un quart et le processeur interprété un sixième. La suite serait de ne plus attendre la fin du tracé à chaque liste de commandes, ce qui demande de suivre ce que le programme relit entre-temps.
 
 ## L'essayer
 
@@ -191,7 +210,7 @@ De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée 
 ## Limites connues
 
 - **Un seul jeu du commerce essayé**, sur ses quatre premières minutes et sur ordinateur. D'autres s'arrêteraient sans doute au démarrage, sur une commande ou une réponse que les sources publiques ne décrivent pas.
-- **Vitesse** : trop lente dans ce jeu. Voir plus haut ce que coûte une image.
+- **Vitesse** : encore trop lente dans les scènes les plus chargées de ce jeu. Voir plus haut ce que coûte une image.
 - **Mises à jour et contenus additionnels** : un jeu qui en cherche n'en trouve pas.
 - **Modules de code** (« ldr:ro ») : chargés, liés et retirés d'après 3dbrew, puis par un jeu du commerce. La signature et les empreintes que la console vérifie sont acceptées sans contrôle. La console rend au jeu la fin d'un module qui ne sert plus ; ce cœur la garde. Plusieurs codes d'erreur sont déduits, faute de source.
 - **3D** : le gaz (fumée, flammes) manque ; il est noté au journal et rien n'est dessiné à sa place. Ses calculs sont publics : le brevet [WO2008015780](https://patents.google.com/patent/WO2008015780A1/en) de DMP, le fabricant du PICA200, décrit les deux densités gardées par pixel, l'atténuation contre un objet solide, l'éclairage et la transparence, et ses réglages correspondent aux registres que nomment 3dbrew et citro3d. Il manque trois réponses, qu'un petit programme sur une vraie console donnerait :
@@ -253,10 +272,11 @@ De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée 
 | `n3ds_raven_display` | Formats des tampons, sens de l'image, remplissages |
 | `n3ds_raven_transfer` | Copies et conversions d'image, réductions, pavés |
 | `n3ds_raven_shader` | Instructions des programmes de sommets, sauts, boucles, constantes |
+| `n3ds_raven_shader_batch` | Programmes de sommets par seize : au hasard, comparés au calcul sommet par sommet |
 | `n3ds_raven_geometry` | Lecture des sommets, assemblage, découpe, programmes de géométrie |
 | `n3ds_raven_drawing` | Tracé partagé : scènes au hasard où images, textures et sommets se recouvrent, peintes par un à quatre fils comme tracé par tracé ; longues listes ; travail compté de même |
-| `n3ds_raven_raster` | Couverture, profondeur, pochoir, mélange, combineurs, brouillard en table et en droite |
-| `n3ds_raven_texture` | Formats, répétitions, filtres, niveaux, cube, projection |
+| `n3ds_raven_raster` | Couverture, blocs coupés par un bord, image retournée, profondeur, pochoir, mélange, combineurs et étages que rien ne lit, brouillard en table et en droite |
+| `n3ds_raven_texture` | Formats, pavés unis, répétitions, filtres, niveaux, cube, projection |
 | `n3ds_raven_shadows` | Ombres portées : carte dessinée (obstacles, bords, pénombre), carte relue à plat et en cube (marge, filtre, bord), obstacle et son ombre d'un bout à l'autre |
 | `n3ds_raven_lighting` | Lumières, tables, projecteur, distance, relief, reflets, ombre lue dans une texture |
 | `n3ds_raven_procedural` | Répétitions, formes, couleurs, niveaux et bruit de la texture procédurale |
@@ -272,6 +292,7 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 - **Processeur** comparé à `qemu-arm` sur des programmes tirés au hasard : 180 000 instructions entières et 245 000 flottantes, sans différence.
 - **Recompilation**, sous `qemu-aarch64` : 400 000 programmes au hasard, sans différence avec l'interpréteur. Quarante-sept programmes amateurs, texte, 3D, son et services, donnent les mêmes images et le même son, au bit près, sur dix images chacun.
 - **Tracé partagé** : les quarante-sept mêmes programmes donnent la même image et le même son, au bit près, avec un, deux et quatre fils, et qu'avant le partage. Mille deux cents listes graphiques au hasard laissent la même mémoire. ThreadSanitizer ne signale rien sur les scènes du test ni sur des listes au hasard.
+- **Allègement du tracé** : 800 scènes au hasard, 300 listes graphiques au hasard, les quarante-sept programmes et cinq scènes du jeu donnent les mêmes images qu'avant, au bit près, avec ou sans fils d'aide. 400 de ces scènes sont refaites en ARM64 sous `qemu-aarch64`. Un seul écart, sur une scène lourde parmi 240 : un programme de sommets absurde donnait au pixel une place infinie, et une lumière sans position en sortait noire. Elle éclaire maintenant comme les autres.
 - **États instantanés** : les quarante-sept mêmes programmes donnent la même image, le même son et la même mémoire avec ou sans passage par un état toutes les sept images ; changer le nombre de fils du tracé en route n'y change rien, ni, sous `qemu-aarch64`, passer du recompilateur à l'interpréteur. Plus de 9 600 états abîmés exprès, relus sous ASan et UBSan : la moitié sont refusés, les autres se jouent, et aucun ne fait tomber l'hôte.
 - **Codes de triche** : les 11 649 codes publics de la base Sharkive passent par le moteur, dont 11 624 acceptés, et le plus long prend moins de 0,2 ms. Ils ne sont pas comparés à une vraie console, et aucun n'a été essayé sur son jeu. 26 000 codes au hasard, dont 6 000 sous ASan et UBSan avec tous les codes publics, ne font rien tomber.
 - **Mémoire du jeu** : lue par `rc_libretro`, le code de rcheevos qui relie un cœur Libretro aux succès, avec le numéro de la 3DS. Une condition de succès d'essai s'y déclenche, et l'adresse reste bonne après un redémarrage ou un état relu. Les quarante-sept programmes amateurs donnent la même image et le même son avec ou sans changement de console en route.
