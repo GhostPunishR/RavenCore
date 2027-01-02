@@ -15,6 +15,7 @@ Ce sont les cœurs maison de [RavenEmu](https://github.com/GhostPunishR/RavenEmu
 | **RavenGBA** | Game Boy Advance | Avancé |
 | **RavenNDS** | Nintendo DS | Aperçu, hors des releases |
 | **RavenN64** | Nintendo 64 | Aperçu, hors des releases |
+| **Raven3DS** | Nintendo 3DS | Aperçu, hors des releases |
 
 Comme la console, le cœur Game Boy Color lit aussi les jeux Game Boy : un seul moteur, qui choisit pour chaque jeu la console qu'il émule.
 
@@ -22,7 +23,7 @@ Le cœur Nintendo DS (`cores/nds/`) est en cours d'écriture. Son cœur Libretro
 
 Le cœur Nintendo 64 (`cores/n64/`) est en construction, avec image, son, sauvegardes, accessoires et disques 64DD, mais un seul jeu du commerce y a été essayé, sur ses premières minutes ([plan](docs/n64_plan.md)). Son cœur Libretro, RavenN64, se télécharge aussi en aperçu depuis la CI (artefacts `ravenemu-n64-preview-*`) ; il n'a pas encore d'API C ou C++.
 
-Un cœur Nintendo 3DS (`cores/n3ds/`) commence : de petits programmes amateurs y tournent, en texte, en 3D et avec du son. Il ne lit aucun jeu chiffré. Son cœur Libretro, Raven3DS, sert à l'essayer et n'est pas publié ([plan](docs/3ds_plan.md)).
+Un cœur Nintendo 3DS (`cores/n3ds/`) commence : de petits programmes amateurs y tournent, en texte, en 3D et avec du son, et un seul jeu du commerce y a été essayé ([plan](docs/3ds_plan.md)). Il ne lit aucun jeu chiffré. Son cœur Libretro, Raven3DS, se télécharge aussi en aperçu depuis la CI (artefacts `ravenemu-n3ds-preview-*`) ; il n'a pas encore d'API C ou C++.
 
 **Sommaire :** [Compiler](#compiler) · [RetroArch](#utiliser-avec-retroarch) · [Nintendo DS](#nintendo-ds-aperçu) · [Intégrer](#intégrer-dans-un-projet) · [Tests](#tests) · [Limites](#état-et-limites) · [Versions](#versions) · [Contribuer](#contribuer) · [Licence](#licence)
 
@@ -211,7 +212,7 @@ Pas encore : le micro, la communication sans fil et l'infrarouge des cartouches,
 Après `cmake --install`, utilisez le paquet CMake :
 
 ```cmake
-find_package(RavenCore 0.19 REQUIRED)
+find_package(RavenCore 0.20 REQUIRED)
 target_link_libraries(mon_app PRIVATE RavenCore::ravenemu_c_api)  # ou RavenCore::ravencore en C++
 ```
 
@@ -268,7 +269,7 @@ ctest --test-dir build --output-on-failure
 
 ## Versions
 
-Version actuelle : **0.19.0**. Chaque version est publiée sur la page des [releases](https://github.com/GhostPunishR/RavenCore/releases) avec les cœurs Libretro pour Linux, Windows, macOS et Android. Ses évolutions sont détaillées dans le [journal des modifications](CHANGELOG.md).
+Version actuelle : **0.20.0**. Chaque version est publiée sur la page des [releases](https://github.com/GhostPunishR/RavenCore/releases) avec les cœurs Libretro pour Linux, Windows, macOS et Android. Ses évolutions sont détaillées dans le [journal des modifications](CHANGELOG.md).
 
 Avant la 1.0, une version peut changer l'API ou le format des états ; le journal le signale à chaque fois.
 

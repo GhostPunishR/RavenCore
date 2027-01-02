@@ -4,6 +4,10 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 
 ## Non publié
 
+## 0.20.0 - 2027-01-02
+
+Cette version ajoute **Raven3DS**, le cœur Nintendo 3DS de RavenCore, écrit d'après la documentation publique, en aperçu. Raven3DS, RavenN64 et RavenNDS n'entrent pas encore dans les archives de la release : leurs cœurs Libretro restent les artefacts `ravenemu-n3ds-preview-*`, `ravenemu-n64-preview-*` et `ravenemu-nds-preview-*` de la CI. L'API C et C++ ne change pas, ni les formats d'état GB/GBC, GBA, NDS et Nintendo 64.
+
 ### Ajouté
 
 - **Cœur Nintendo 3DS, premières étapes** (`cores/n3ds/`, [plan](docs/3ds_plan.md)) : écrit pour RavenCore, sans code ni donnée d'un autre émulateur, sans clé de console et sans fichier système de Nintendo. De petits programmes amateurs y tournent, en texte, en 3D et avec du son ; un seul jeu du commerce a été essayé, et plusieurs services manquent. Il n'a pas d'API C.
@@ -33,6 +37,11 @@ Ce fichier recense les évolutions notables de RavenCore. Son format suit [Keep 
 ### Corrigé
 
 - **Nintendo 64, calcul flottant** : deux cas rares, près du plus grand nombre représentable. En arrondi vers zéro ou vers l'intérieur, un résultat à peine trop grand signalait un débordement à tort ; et une somme voisine de cette limite pouvait être fausse d'une unité dans les arrondis dirigés. Test : `n64_raven_float`.
+
+### Compatibilité des états instantanés
+
+- **Nintendo 3DS** : premier format publié.
+- **GB/GBC, GBA, NDS et Nintendo 64** : formats inchangés depuis la 0.19.0.
 
 ## 0.19.0 - 2026-12-27
 
