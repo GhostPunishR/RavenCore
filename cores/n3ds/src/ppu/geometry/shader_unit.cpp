@@ -139,10 +139,8 @@ void ShaderUnit::calculate(const ShaderInstruction& instruction) noexcept {
 
 void ShaderUnit::move_address(const ShaderInstruction& instruction) noexcept {
     const auto value = read(instruction.sources[0]);
-    // Les constantes tiennent sur sept bits : au-delà, l'accès sort de toute façon.
     for (unsigned component = 0; component < 2; ++component)
-        if ((instruction.mask >> component & 1U) != 0)
-            offsets_[1U + component] = value[component] == value[component] ? static_cast<std::int32_t>(std::clamp(value[component], -512.0F, 512.0F)) : 0;
+        if ((instruction.mask >> component & 1U) != 0) offsets_[1U + component] = offset_of(value[component]);
 }
 
 void ShaderUnit::compare(const ShaderInstruction& instruction) noexcept {

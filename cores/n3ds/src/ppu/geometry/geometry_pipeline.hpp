@@ -2,6 +2,7 @@
 
 #include "memory/physical_memory.hpp"
 #include "ppu/geometry/primitive_assembler.hpp"
+#include "ppu/geometry/shader_batch.hpp"
 #include "ppu/geometry/shader_port.hpp"
 #include "ppu/geometry/vertex.hpp"
 #include "ppu/geometry/vertex_loader.hpp"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <span>
 #include <tuple>
 
 // Des sommets en mémoire aux triangles : lecture, programme de sommets, programme de
@@ -46,6 +48,10 @@ private:
 
     void write_fixed_attribute(std::uint32_t value);
     void draw(bool indexed);
+    // Dessine les positions à partir de `position`, un sommet après l'autre.
+    void draw_each(const VertexLoader& loader, std::uint32_t position, std::uint32_t count);
+    // Lit les sommets d'avance et les calcule par lots, avec le même résultat.
+    void draw_ahead(const VertexLoader& loader, std::uint32_t count);
     void draw_variable_primitives(const VertexLoader& loader, std::uint32_t count);
     void prepare_outputs();
     void restart();
@@ -53,11 +59,16 @@ private:
     void run(ShaderPort& port, std::uint32_t registers, EmissionTarget* target);
     // Passe un sommet dans le programme de sommets.
     void shade(const VertexLoader::Attributes& attributes, std::uint32_t count);
+    // Les sommets du lot qui vient d'être calculé.
+    void collect(std::span<Vertex> vertices) noexcept;
     void submit();
     void run_geometry_program();
     void emit(const ShaderOutputs& outputs, Emission emission) override;
 
     [[nodiscard]] bool has_geometry_program() const noexcept { return (registers_[gpu_register::geometry_config] & 3U) == 2; }
+    [[nodiscard]] Primitive primitive() const noexcept {
+        return static_cast<Primitive>(registers_[gpu_register::primitive_config] >> 8U & 3U);
+    }
     [[nodiscard]] Vertex to_vertex(const Outputs& outputs) const noexcept;
     static std::uint32_t pack(const ShaderOutputs& outputs, std::uint32_t mask, Outputs& packed) noexcept;
 
@@ -93,6 +104,7 @@ private:
     std::array<Mapping, 28> mappings_{};
     std::uint32_t mapping_count_{};
     std::array<Cached, 64> cache_{};
+    ShaderBatch batch_{vertex_port_.unit};
     MemoryUses reads_;  // zones que lit le tracé en cours
 };
 

@@ -14,6 +14,8 @@ public:
     virtual ~TriangleTarget() = default;
     // Un tracé commence, dont les sommets viennent de ces zones de mémoire.
     virtual void begin(const MemoryUses& vertices) = 0;
+    // Le tracé commencé ne change pas ses propres sommets : ils peuvent se lire d'avance.
+    [[nodiscard]] virtual bool keeps_vertices() = 0;
     virtual void triangle(const Vertex& a, const Vertex& b, const Vertex& c) = 0;
 };
 

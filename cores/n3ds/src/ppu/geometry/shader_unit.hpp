@@ -62,6 +62,8 @@ public:
     std::uint32_t booleans{};
 
 private:
+    friend class ShaderBatch;  // le même programme, pour plusieurs sommets à la fois
+
     struct Decoded {
         ShaderInstruction instruction;
         std::uint32_t generation{};
@@ -73,6 +75,11 @@ private:
     [[nodiscard]] bool condition(const ShaderInstruction& instruction) const noexcept;
     void calculate(const ShaderInstruction& instruction) noexcept;
     void move_address(const ShaderInstruction& instruction) noexcept;
+    // Décalage que donne une composante : les constantes tiennent sur sept bits, et
+    // au-delà l'accès sort de toute façon.
+    [[nodiscard]] static std::int32_t offset_of(float value) noexcept {
+        return value == value ? static_cast<std::int32_t>(std::clamp(value, -512.0F, 512.0F)) : 0;
+    }
     void compare(const ShaderInstruction& instruction) noexcept;
     // Condition d'une instruction de déroulement ; vraie pour celles qui n'en ont pas.
     [[nodiscard]] bool taken(const ShaderInstruction& instruction) const noexcept;
