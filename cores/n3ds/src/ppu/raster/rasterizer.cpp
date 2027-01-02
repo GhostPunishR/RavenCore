@@ -186,7 +186,7 @@ void Rasterizer::paint(std::uint64_t work) {
     if (!listed_) batch.add(settings_);
     listed_ = true;
     batch.add(prepared_, triangle_work + work);
-    if (batch.full()) next_batch();
+    if (batch.full() || threads_.ready()) next_batch();
 }
 
 } // namespace ravenemu::n3ds

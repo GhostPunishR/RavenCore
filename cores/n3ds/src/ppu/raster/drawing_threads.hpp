@@ -33,6 +33,8 @@ public:
 
     // Lot que la machine remplit.
     [[nodiscard]] DrawingBatch& batch() noexcept { return batches_[filled_]; }
+    // Les fils n'ont plus rien à peindre et le lot en cours vaut la peine de leur être donné.
+    [[nodiscard]] bool ready() const noexcept;
     // Donne ce lot à peindre et en ouvre un autre. Il commence une fois le précédent fini.
     void submit();
     // Attend que tout soit peint.
@@ -55,6 +57,7 @@ private:
     std::vector<std::thread> threads_;
 
     std::atomic<std::int64_t> next_band_{};
+    std::atomic<std::int64_t> unpainted_{};  // bandes du lot donné qui ne sont pas finies
     // Sous `mutex_`
     const DrawingBatch* open_{};  // lot que les fils peuvent rejoindre
     std::uint64_t number_{};      // son numéro
