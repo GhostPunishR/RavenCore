@@ -53,6 +53,7 @@ add_library(n3ds_raven_core STATIC
     src/ppu/display.cpp
     src/ppu/geometry/clipper.cpp
     src/ppu/geometry/geometry_pipeline.cpp
+    src/ppu/geometry/shader_flow.cpp
     src/ppu/geometry/shader_instruction.cpp
     src/ppu/geometry/shader_port.cpp
     src/ppu/geometry/shader_unit.cpp

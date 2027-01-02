@@ -156,68 +156,22 @@ bool ShaderUnit::condition(const ShaderInstruction& instruction) const noexcept 
     }
 }
 
-std::uint32_t ShaderUnit::close_blocks(std::uint32_t next, std::uint32_t target) noexcept {
-    if (calls_.end() != next && conditions_.end() != next && loops_.end() != next) return target;
-    // Chaque pile se compare à l'adresse d'origine ; la boucle l'emporte sur la
-    // condition, elle-même sur l'appel, et tous sur un saut.
-    auto result = target;
-    for (auto address = next; calls_.end() == address; calls_.pop()) result = address = calls_.top().resume;
-    if (conditions_.end() == next) {
-        result = conditions_.top().resume;
-        conditions_.pop();
-    }
-    if (loops_.end() == next) {
-        auto& loop = loops_.top();
-        offsets_[3] += loop.step;
-        if (loop.remaining-- == 0) loops_.pop();
-        else result = loop.resume;
-    }
-    return result;
-}
-
-std::uint32_t ShaderUnit::branch(const ShaderInstruction& instruction, std::uint32_t next) noexcept {
+bool ShaderUnit::taken(const ShaderInstruction& instruction) const noexcept {
     const auto uniform = (booleans >> instruction.uniform & 1U) != 0;
-    const std::uint32_t target = instruction.target;
-    const auto call = [&](bool taken) {
-        if (!taken) return close_blocks(next, next);
-        calls_.push({.end = target + instruction.length, .resume = next});
-        return target;
-    };
-    const auto choose = [&](bool taken) {
-        if (!taken) return target;
-        conditions_.push({.end = target, .resume = target + instruction.length});
-        return next;
-    };
-    const auto leave = [&](bool taken) {
-        if (!taken || loops_.count == 0) return close_blocks(next, next);
-        const auto end = loops_.end();
-        loops_.pop();
-        return end;
-    };
     switch (instruction.operation) {
-    case Operation::call: return call(true);
-    case Operation::call_condition: return call(condition(instruction));
-    case Operation::call_uniform: return call(uniform);
-    case Operation::if_uniform: return choose(uniform);
-    case Operation::if_condition: return choose(condition(instruction));
-    case Operation::loop: {
-        const auto& [count, first, step] = integers[instruction.uniform & 3U];
-        offsets_[3] = first;
-        loops_.push({.end = target + 1U, .resume = next, .remaining = count, .step = step});
-        return next;
-    }
-    case Operation::break_loop: return leave(true);
-    case Operation::break_condition: return leave(condition(instruction));
-    case Operation::jump_condition: return close_blocks(next, condition(instruction) ? target : next);
-    case Operation::jump_uniform: return close_blocks(next, uniform != ((instruction.length & 1U) != 0) ? target : next);
-    default: return close_blocks(next, next);
+    case Operation::call_uniform:
+    case Operation::if_uniform: return uniform;
+    case Operation::jump_uniform: return uniform != ((instruction.length & 1U) != 0);
+    case Operation::call_condition:
+    case Operation::if_condition:
+    case Operation::break_condition:
+    case Operation::jump_condition: return condition(instruction);
+    default: return true;
     }
 }
 
 std::uint32_t ShaderUnit::run(std::uint32_t entry, std::uint32_t limit, EmissionTarget* target) {
-    calls_ = {};
-    conditions_ = {};
-    loops_ = {};
+    flow_.restart();
     Emission emission;
     auto address = entry;
     for (std::uint32_t done = 0; done < limit; ++done) {
@@ -240,10 +194,10 @@ std::uint32_t ShaderUnit::run(std::uint32_t entry, std::uint32_t limit, Emission
                 calculate(instruction);
                 break;
             }
-            address = branch(instruction, next);
+            address = flow_.branch(instruction, next, taken(instruction), integers, offsets_[3]);
             continue;
         }
-        address = close_blocks(next, next);
+        address = flow_.close_blocks(next, next, offsets_[3]);
     }
     return limit;
 }
