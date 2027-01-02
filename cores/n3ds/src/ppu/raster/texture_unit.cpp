@@ -7,6 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 
 namespace ravenemu::n3ds {
 
@@ -128,45 +129,43 @@ public:
         : cache_(cache), format_(texture.format_), address_(base + image.address), columns_(image.width / 8U),
           last_row_(static_cast<std::int32_t>(image.height) - 1), border_(texture.border_) {}
 
-    [[nodiscard]] Color at(std::int32_t s, std::int32_t t) {
-        if (s < 0 || t < 0) return border_;
-        // La première ligne en mémoire est celle du haut.
-        const auto x = static_cast<std::uint32_t>(s), y = static_cast<std::uint32_t>(last_row_ - t);
-        find(x, y);
-        return (*tile_)[place(x, y)];
+    // La première ligne en mémoire est celle du haut. Une place hors de l'image reste négative.
+    void to_rows(Positions& positions) const noexcept {
+        for (auto& position : positions) position = position < 0 ? position : last_row_ - position;
     }
-    // Les texels d'un lot entier, si un seul pavé les contient tous ; sinon, rien.
-    [[nodiscard]] const TexelTile* whole(const Positions& s, const Positions& t, PerFragment<std::uint32_t>& places) {
-        std::uint32_t spread = 0;
-        const auto first_x = static_cast<std::uint32_t>(s[0]), first_y = static_cast<std::uint32_t>(last_row_ - t[0]);
-        for (std::size_t index = 0; index < batch_size; ++index) {
-            const auto x = static_cast<std::uint32_t>(s[index]), y = static_cast<std::uint32_t>(last_row_ - t[index]);
-            places[index] = place(x, y);
-            // Une place hors de l'image est négative et s'écarte aussi.
-            spread |= (x ^ first_x) | (y ^ first_y) | (static_cast<std::uint32_t>(s[index] | t[index]) >> 31U << 31U);
-        }
-        if (spread >= 8U) return nullptr;
-        find(first_x, first_y);
-        return tile_;
+    [[nodiscard]] Color at(std::int32_t column, std::int32_t row) {
+        if (column < 0 || row < 0) return border_;
+        return find(column, row).texels[place(column, row)];
     }
-    // Les quatre voisins, d'un seul coup s'ils sont dans le même pavé.
-    [[nodiscard]] std::array<Color, 4> around(std::int32_t s, std::int32_t next_s, std::int32_t t, std::int32_t next_t) {
-        const auto x = static_cast<std::uint32_t>(s), next_x = static_cast<std::uint32_t>(next_s);
-        const auto y = static_cast<std::uint32_t>(last_row_ - t), next_y = static_cast<std::uint32_t>(last_row_ - next_t);
-        if ((s | next_s | t | next_t) < 0 || ((x ^ next_x) | (y ^ next_y)) >= 8U) return {at(s, t), at(next_s, t), at(s, next_t), at(next_s, next_t)};
-        find(x, y);
-        const auto& tile = *tile_;
-        return {tile[place(x, y)], tile[place(next_x, y)], tile[place(x, next_y)], tile[place(next_x, next_y)]};
+    // Le pavé qui contient toutes les places du masque, s'il n'y en a qu'un ; sinon, rien.
+    [[nodiscard]] const TexelTile* only_tile(FragmentMask mask, std::initializer_list<const Positions*> columns, std::initializer_list<const Positions*> rows) {
+        const auto first = static_cast<std::size_t>(std::countr_zero(mask));
+        const auto column = (**columns.begin())[first], row = (**rows.begin())[first];
+        if (column < 0 || row < 0 || spread(mask, columns, column) >= 8U || spread(mask, rows, row) >= 8U) return nullptr;
+        return &find(column, row).texels;
     }
+    [[nodiscard]] static std::uint32_t place(std::int32_t column, std::int32_t row) noexcept { return static_cast<std::uint32_t>((row & 7) * 8 + (column & 7)); }
 
 private:
-    [[nodiscard]] static std::uint32_t place(std::uint32_t x, std::uint32_t y) noexcept { return (y % 8U) * 8U + x % 8U; }
-    void find(std::uint32_t x, std::uint32_t y) {
-        const auto number = (y / 8U) * columns_ + x / 8U;
-        if (tile_ != nullptr && number == number_) return;
+    // Bits qui distinguent les places du masque de `first` ; une place négative s'en distingue.
+    [[nodiscard]] static std::uint32_t spread(FragmentMask mask, std::initializer_list<const Positions*> lists, std::int32_t first) noexcept {
+        std::int32_t bits = 0;
+        for (const auto* positions : lists)
+            for (std::size_t index = 0; index < batch_size; ++index) bits |= (mask & lane_bits[index]) != 0 ? (*positions)[index] ^ first : 0;
+        return static_cast<std::uint32_t>(bits);
+    }
+    const TextureCache::Tile& find(std::int32_t column, std::int32_t row) {
+        const auto number = (static_cast<std::uint32_t>(row) / 8U) * columns_ + static_cast<std::uint32_t>(column) / 8U;
+        if (tile_ != nullptr && number == number_) return *tile_;
         number_ = number;
         tile_ = &cache_.tile(address_ + number * tile_bytes(format_), format_);
+        return *tile_;
     }
+    static constexpr auto lane_bits = [] {
+        PerFragment<FragmentMask> bits{};
+        for (std::size_t index = 0; index < batch_size; ++index) bits[index] = FragmentMask{1} << index;
+        return bits;
+    }();
 
     TextureCache& cache_;
     TextureFormat format_;
@@ -174,13 +173,17 @@ private:
     std::int32_t last_row_;
     Color border_;
     std::uint32_t number_{};
-    const TexelTile* tile_{};
+    const TextureCache::Tile* tile_{};
 };
 
 template <class Meaning>
 void TextureUnit::read(TextureCache& cache, const Choice& choice, const PerFragment<float>& u, const PerFragment<float>& v, FragmentMask mask,
                        Colors& output, Meaning&& meaning) const {
     const auto& image = level(choice.level);
+    // Un jeu peint ses aplats avec une image unie d'un seul pavé.
+    if (image.width == 8 && image.height == 8 && wrap_s_ != Wrap::border && wrap_t_ != Wrap::border)
+        if (const auto& tile = cache.tile(addresses_[choice.face] + image.address, format_); tile.uniform)
+            return each_fragment(mask, [&](std::size_t index) { output[index] = meaning(index, tile.texels[0]); });
     TexelReader reader{cache, *this, image, addresses_[choice.face]};
     auto s = fixed_positions(u, image.width), t = fixed_positions(v, image.height);
     if (!choice.linear) {
@@ -188,16 +191,11 @@ void TextureUnit::read(TextureCache& cache, const Choice& choice, const PerFragm
             for (auto& position : *positions) position >>= 8;
         wrap(s, image.width, wrap_s_);
         wrap(t, image.height, wrap_t_);
-        if (PerFragment<std::uint32_t> places; mask == whole_batch) {
-            if (const auto* tile = reader.whole(s, t, places); tile != nullptr) {
-                for (std::size_t index = 0; index < batch_size; ++index) output[index] = meaning(index, (*tile)[places[index]]);
-                return;
-            }
-        }
-        for (; mask != 0; mask &= mask - 1U) {
-            const auto index = static_cast<std::size_t>(std::countr_zero(mask));
-            output[index] = meaning(index, reader.at(s[index], t[index]));
-        }
+        reader.to_rows(t);
+        if (const auto* tile = reader.only_tile(mask, {&s}, {&t}); tile != nullptr)
+            each_fragment(mask, [&](std::size_t index) { output[index] = meaning(index, (*tile)[reader.place(s[index], t[index])]); });
+        else
+            each_fragment(mask, [&](std::size_t index) { output[index] = meaning(index, reader.at(s[index], t[index])); });
         return;
     }
     Positions next_s, next_t, part_s, part_t;
@@ -215,19 +213,25 @@ void TextureUnit::read(TextureCache& cache, const Choice& choice, const PerFragm
     wrap(next_s, image.width, wrap_s_);
     wrap(t, image.height, wrap_t_);
     wrap(next_t, image.height, wrap_t_);
+    reader.to_rows(t);
+    reader.to_rows(next_t);
+    // Les quatre voisins de chaque pixel.
     std::array<Colors, 4> corners{};
-    for (auto rest = mask; rest != 0; rest &= rest - 1U) {
-        const auto index = static_cast<std::size_t>(std::countr_zero(rest));
-        const auto texels = reader.around(s[index], next_s[index], t[index], next_t[index]);
-        for (std::size_t corner = 0; corner < corners.size(); ++corner) corners[corner][index] = meaning(index, texels[corner]);
-    }
+    const auto gather = [&](auto&& texel) {
+        each_fragment(mask, [&](std::size_t index) {
+            corners[0][index] = meaning(index, texel(s[index], t[index]));
+            corners[1][index] = meaning(index, texel(next_s[index], t[index]));
+            corners[2][index] = meaning(index, texel(s[index], next_t[index]));
+            corners[3][index] = meaning(index, texel(next_s[index], next_t[index]));
+        });
+    };
+    if (const auto* tile = reader.only_tile(mask, {&s, &next_s}, {&t, &next_t}); tile != nullptr)
+        gather([&](std::int32_t column, std::int32_t row) { return (*tile)[reader.place(column, row)]; });
+    else gather([&](std::int32_t column, std::int32_t row) { return reader.at(column, row); });
     mix(corners[0], corners[1], part_s, corners[0]);
     mix(corners[2], corners[3], part_s, corners[2]);
     mix(corners[0], corners[2], part_t, corners[0]);
-    for (; mask != 0; mask &= mask - 1U) {
-        const auto index = static_cast<std::size_t>(std::countr_zero(mask));
-        output[index] = corners[0][index];
-    }
+    each_fragment(mask, [&](std::size_t index) { output[index] = corners[0][index]; });
 }
 
 template <class Meaning>
@@ -289,11 +293,11 @@ void TextureUnit::sample(TextureCache& cache, const FragmentBatch& batch, const 
         }
         if (needs_footprint()) sample_levels(cache, choices, u, v, footprint, mask, colors);
         else {
-            for (auto& choice : choices) {
-                choice.level = static_cast<std::uint8_t>(first_level_ < last_level_ ? first_level_ : 0U);
-                choice.linear = magnified_;
-            }
-            read_each(cache, choices, u, v, mask, colors, [](std::size_t, Color texel) { return texel; });
+            const auto same = [](std::size_t, Color texel) { return texel; };
+            const Choice common{0, static_cast<std::uint8_t>(first_level_ < last_level_ ? first_level_ : 0U), magnified_};
+            for (auto& choice : choices) choice = {choice.face, common.level, common.linear};
+            if (type_ == Type::cube) read_each(cache, choices, u, v, mask, colors, same);
+            else read(cache, common, u, v, mask, colors, same);
         }
     }
     for (std::size_t index = 0; index < batch_size; ++index) output.set(index, colors[index]);
