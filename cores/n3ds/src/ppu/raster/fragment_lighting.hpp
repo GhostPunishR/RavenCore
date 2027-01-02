@@ -74,7 +74,12 @@ private:
     };
     class Surface;    // l'orientation des pixels du lot
     class Incidence;  // une lumière sur eux
+    using Sum = std::array<Lane, 4>;
 
+    void read(Factor factor, std::size_t table, Incidence& incidence, Lane& output) const noexcept;
+    // Part d'une lumière qui atteint chaque pixel : projecteur et distance.
+    [[nodiscard]] Lane strength(const Light& light, Incidence& incidence) const noexcept;
+    void add_reflections(const Light& light, Incidence& incidence, const Lane& strength, const Sum* shadow, Sum& sum) const noexcept;
     void read(const Table& table, const Reading& reading, const Lane& input, Lane& output) const noexcept;
     void read(const Table& table, const Lane& input, Lane& output) const noexcept;  // entrée de 0 à 1
 

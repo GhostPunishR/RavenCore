@@ -9,7 +9,6 @@ namespace ravenemu::n3ds {
 
 namespace {
 
-using Operation = ShaderOperation;
 using Lanes = ShaderBatch::Lanes;
 using LaneMask = ShaderBatch::LaneMask;
 
@@ -169,14 +168,45 @@ void ShaderBatch::store(Lanes& target, const Lanes& values) const noexcept {
             if ((group_.lanes >> lane & 1U) != 0) target[lane] = values[lane];
 }
 
+void ShaderBatch::write(const ShaderInstruction& instruction, const Register& results, bool single) noexcept {
+    auto& target = instruction.destination < ShaderUnit::first_temporary ? outputs_[instruction.destination] : registers_[instruction.destination];
+    for (unsigned component = 0; component < 4; ++component)
+        if ((instruction.mask >> component & 1U) != 0) store(target[component], results[single ? 0U : component]);
+}
+
 // --- Calculs ---
+
+class ShaderBatch::Operands {
+public:
+    Operands(const ShaderBatch& batch, const ShaderInstruction& instruction) noexcept : batch_(batch), instruction_(instruction) {}
+    [[nodiscard]] const Lanes& operator()(unsigned number, unsigned component) noexcept {
+        return batch_.operand(instruction_.sources[number], component, rooms_[number][component]);
+    }
+
+private:
+    const ShaderBatch& batch_;
+    const ShaderInstruction& instruction_;
+    alignas(16) std::array<Register, 3> rooms_;
+};
+
+void ShaderBatch::scalar_product(Operation operation, Operands& read, Lanes& result) noexcept {
+    const auto &x = read(0, 0), &y = read(0, 1), &z = read(0, 2);
+    const auto &a = read(1, 0), &b = read(1, 1), &c = read(1, 2);
+    if (operation == Operation::dot3)
+        return each_product(result, [&](std::size_t i) { return x[i] * a[i] + y[i] * b[i] + z[i] * c[i]; },
+                            [&](std::size_t i) { return product(x[i], a[i]) + product(y[i], b[i]) + product(z[i], c[i]); });
+    const auto& d = read(1, 3);
+    if (operation == Operation::dot_homogeneous)
+        return each_product(result, [&](std::size_t i) { return x[i] * a[i] + y[i] * b[i] + z[i] * c[i] + d[i]; },
+                            [&](std::size_t i) { return product(x[i], a[i]) + product(y[i], b[i]) + product(z[i], c[i]) + d[i]; });
+    const auto& w = read(0, 3);
+    each_product(result, [&](std::size_t i) { return x[i] * a[i] + y[i] * b[i] + z[i] * c[i] + w[i] * d[i]; },
+                 [&](std::size_t i) { return product(x[i], a[i]) + product(y[i], b[i]) + product(z[i], c[i]) + product(w[i], d[i]); });
+}
 
 void ShaderBatch::calculate(const ShaderInstruction& instruction) noexcept {
     alignas(16) std::array<Lanes, 4> results;
-    alignas(16) std::array<Register, 3> rooms;
-    const auto read = [&](unsigned number, unsigned component) -> const Lanes& {
-        return operand(instruction.sources[number], component, rooms[number][component]);
-    };
+    Operands read{*this, instruction};
     // Un résultat par composante écrite, ou un seul pour toutes.
     const auto componentwise = [&](auto&& function) {
         for (unsigned component = 0; component < 4; ++component)
@@ -210,26 +240,10 @@ void ShaderBatch::calculate(const ShaderInstruction& instruction) noexcept {
         break;
     case Operation::dot3:
     case Operation::dot4:
-    case Operation::dot_homogeneous: {
-        const auto &x = read(0, 0), &y = read(0, 1), &z = read(0, 2);
-        const auto &a = read(1, 0), &b = read(1, 1), &c = read(1, 2);
+    case Operation::dot_homogeneous:
+        scalar_product(instruction.operation, read, results[0]);
         single = true;
-        if (instruction.operation == Operation::dot3) {
-            each_product(results[0], [&](std::size_t i) { return x[i] * a[i] + y[i] * b[i] + z[i] * c[i]; },
-                         [&](std::size_t i) { return product(x[i], a[i]) + product(y[i], b[i]) + product(z[i], c[i]); });
-            break;
-        }
-        const auto& d = read(1, 3);
-        if (instruction.operation == Operation::dot_homogeneous) {
-            each_product(results[0], [&](std::size_t i) { return x[i] * a[i] + y[i] * b[i] + z[i] * c[i] + d[i]; },
-                         [&](std::size_t i) { return product(x[i], a[i]) + product(y[i], b[i]) + product(z[i], c[i]) + d[i]; });
-            break;
-        }
-        const auto& w = read(0, 3);
-        each_product(results[0], [&](std::size_t i) { return x[i] * a[i] + y[i] * b[i] + z[i] * c[i] + w[i] * d[i]; },
-                     [&](std::size_t i) { return product(x[i], a[i]) + product(y[i], b[i]) + product(z[i], c[i]) + product(w[i], d[i]); });
         break;
-    }
     case Operation::distance:
         componentwise([&](unsigned component, Lanes& result) {
             if (component == 0) return result.fill(1.0F);
@@ -268,9 +282,7 @@ void ShaderBatch::calculate(const ShaderInstruction& instruction) noexcept {
         break;
     default: return;
     }
-    auto& target = instruction.destination < ShaderUnit::first_temporary ? outputs_[instruction.destination] : registers_[instruction.destination];
-    for (unsigned component = 0; component < 4; ++component)
-        if ((instruction.mask >> component & 1U) != 0) store(target[component], results[single ? 0U : component]);
+    write(instruction, results, single);
 }
 
 void ShaderBatch::move_address(const ShaderInstruction& instruction) noexcept {

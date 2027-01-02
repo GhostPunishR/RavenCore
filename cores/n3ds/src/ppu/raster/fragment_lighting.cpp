@@ -328,18 +328,70 @@ private:
     bool half_known_{};
 };
 
+void FragmentLighting::read(Factor factor, std::size_t table, Incidence& incidence, Lane& output) const noexcept {
+    const auto& reading = readings_[factor];
+    read((*tables_)[table], reading, incidence.cosine(reading.angle), output);
+}
+
+FragmentLighting::Lane FragmentLighting::strength(const Light& light, Incidence& incidence) const noexcept {
+    Lane result, value;
+    result.fill(1.0F);
+    if (light.spotted) {
+        read(spot, spot_tables + light.number, incidence, value);
+        multiply(result, value);
+    }
+    if (light.attenuated) {
+        each([&](std::size_t i) { value[i] = light.distance_bias + light.distance_scale * incidence.distance()[i]; });
+        Lane faded;
+        read((*tables_)[distance_tables + light.number], value, faded);
+        multiply(result, faded);
+    }
+    return result;
+}
+
+// Reflets : deux termes, chacun avec sa répartition.
+void FragmentLighting::add_reflections(const Light& light, Incidence& incidence, const Lane& strength, const Sum* shadow, Sum& sum) const noexcept {
+    Lane first = strength, second = strength, value;
+    const auto shape = [&](Lane& term, Factor distribution, bool geometric) {
+        if (readings_[distribution].used) {
+            read(distribution, distribution, incidence, value);
+            multiply(term, value);
+        }
+        if (!geometric) return;
+        incidence.geometric(value);
+        multiply(term, value);
+    };
+    shape(first, distribution_0, light.geometric_0);
+    shape(second, distribution_1, light.geometric_1);
+    if (clamps_highlights_)
+        each([&](std::size_t i) {
+            const auto lit = incidence.diffuse()[i] > 0.0F ? 1.0F : 0.0F;
+            first[i] *= lit;
+            second[i] *= lit;
+        });
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        // Sans table pour le vert ou le bleu, celle du rouge sert aux trois.
+        const auto own = static_cast<Factor>(red - channel);
+        const auto reflection = readings_[own].used ? own : red;
+        if (readings_[reflection].used) read(reflection, reflection, incidence, value);
+        else value.fill(1.0F);
+        Lane sharp;
+        each([&](std::size_t i) { sharp[i] = light.specular_0[channel] * first[i] + light.specular_1[channel] * second[i] * value[i]; });
+        if (shadow != nullptr) multiply(sharp, (*shadow)[channel]);
+        add(sum[channel], sharp);
+    }
+}
+
 void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBatch, texture_count> textures, ColorBatch* primary,
                              ColorBatch* secondary) const noexcept {
     Surface surface{*this, batch, textures};
-    std::array<Lane, 4> diffuse_sum, specular_sum;
+    Sum diffuse_sum, specular_sum, shadow;
     for (std::size_t channel = 0; channel < 3; ++channel) {
         diffuse_sum[channel].fill(ambient_[channel]);
         specular_sum[channel].fill(0.0F);
     }
     diffuse_sum[3].fill(1.0F);
     specular_sum[3].fill(1.0F);
-
-    std::array<Lane, 4> shadow;
     if (shadow_unit_ < texture_count)
         for (std::size_t channel = 0; channel < 4; ++channel)
             each([&](std::size_t i) {
@@ -350,23 +402,7 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
     for (std::size_t place = 0; place < light_count_; ++place) {
         const auto& light = lights_[place];
         Incidence incidence{surface, light, batch};
-        const auto factor = [&](Factor name, std::size_t table, Lane& output) {
-            const auto& reading = readings_[name];
-            read((*tables_)[table], reading, incidence.cosine(reading.angle), output);
-        };
-        Lane strength, value;
-        strength.fill(1.0F);
-        if (light.spotted) {
-            factor(spot, spot_tables + light.number, value);
-            multiply(strength, value);
-        }
-        if (light.attenuated) {
-            each([&](std::size_t i) { value[i] = light.distance_bias + light.distance_scale * incidence.distance()[i]; });
-            Lane faded;
-            read((*tables_)[distance_tables + light.number], value, faded);
-            multiply(strength, faded);
-        }
-
+        const auto strength = this->strength(light, incidence);
         const bool shadowed = light.shadowed && shadow_unit_ < texture_count;
         if (primary != nullptr)
             for (std::size_t channel = 0; channel < 3; ++channel) {
@@ -375,45 +411,16 @@ void FragmentLighting::shade(const FragmentBatch& batch, std::span<const ColorBa
                 if (shadowed && shadows_primary_) multiply(soft, shadow[channel]);
                 add(diffuse_sum[channel], soft);
             }
-        if (secondary != nullptr) {
-            // Reflets : deux termes, chacun avec sa répartition.
-            Lane first = strength, second = strength;
-            const auto shape = [&](Lane& term, Factor distribution, bool geometric) {
-                if (readings_[distribution].used) {
-                    factor(distribution, distribution, value);
-                    multiply(term, value);
-                }
-                if (!geometric) return;
-                incidence.geometric(value);
-                multiply(term, value);
-            };
-            shape(first, distribution_0, light.geometric_0);
-            shape(second, distribution_1, light.geometric_1);
-            if (clamps_highlights_)
-                each([&](std::size_t i) {
-                    const auto lit = incidence.diffuse()[i] > 0.0F ? 1.0F : 0.0F;
-                    first[i] *= lit;
-                    second[i] *= lit;
-                });
-            for (std::size_t channel = 0; channel < 3; ++channel) {
-                // Sans table pour le vert ou le bleu, celle du rouge sert aux trois.
-                const auto own = static_cast<Factor>(red - channel);
-                const auto reflection = readings_[own].used ? own : red;
-                if (readings_[reflection].used) factor(reflection, reflection, value);
-                else value.fill(1.0F);
-                Lane sharp;
-                each([&](std::size_t i) { sharp[i] = light.specular_0[channel] * first[i] + light.specular_1[channel] * second[i] * value[i]; });
-                if (shadowed && shadows_secondary_) multiply(sharp, shadow[channel]);
-                add(specular_sum[channel], sharp);
-            }
-        }
+        if (secondary != nullptr) add_reflections(light, incidence, strength, shadowed && shadows_secondary_ ? &shadow : nullptr, specular_sum);
         // L'alpha ne se cumule pas : celui de la dernière lumière reste.
-        if (place + 1U == light_count_ && (fresnel_primary_ || fresnel_secondary_)) {
-            factor(fresnel, fresnel, value);
+        if (place + 1U != light_count_) continue;
+        if (fresnel_primary_ || fresnel_secondary_) {
+            Lane value;
+            read(fresnel, fresnel, incidence, value);
             if (fresnel_primary_) diffuse_sum[3] = value;
             if (fresnel_secondary_) specular_sum[3] = value;
         }
-        if (place + 1U == light_count_ && shadowed && shadows_alpha_) {
+        if (shadowed && shadows_alpha_) {
             multiply(diffuse_sum[3], shadow[3]);
             multiply(specular_sum[3], shadow[3]);
         }

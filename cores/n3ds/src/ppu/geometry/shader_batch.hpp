@@ -39,6 +39,7 @@ public:
     [[nodiscard]] const Lanes& output(std::uint32_t number, std::uint32_t component) const noexcept { return outputs_[number][component]; }
 
 private:
+    using Operation = ShaderOperation;
     using Register = std::array<Lanes, 4>;
     // Sommets qui suivent le même chemin.
     struct Group {
@@ -59,6 +60,10 @@ private:
     [[nodiscard]] const Lanes& operand(const ShaderInstruction::Source& source, unsigned component, Lanes& room) const noexcept;
     void read_constant(const ShaderInstruction::Source& source, std::size_t place, Lanes& room) const noexcept;
     void store(Lanes& target, const Lanes& values) const noexcept;
+    // Écrit un résultat par composante, ou le premier dans toutes.
+    void write(const ShaderInstruction& instruction, const Register& results, bool single) noexcept;
+    class Operands;  // ceux d'une instruction
+    static void scalar_product(Operation operation, Operands& read, Lanes& result) noexcept;
 
     ShaderUnit& unit_;
     alignas(16) std::array<Register, ShaderUnit::first_constant> registers_{};  // entrées, puis temporaires
