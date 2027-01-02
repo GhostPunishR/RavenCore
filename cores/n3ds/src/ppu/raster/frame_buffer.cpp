@@ -257,12 +257,22 @@ void FrameBuffer::blend(const ColorBatch& source, const ColorBatch& target, Colo
         alignas(16) std::array<std::uint8_t, batch_size> source_factor, target_factor;
         prepare(factors_[channel < 3 ? 0 : 2], channel, source_factor.data());
         prepare(factors_[channel < 3 ? 1 : 3], channel, target_factor.data());
-        const std::int32_t source_sign = equation == Equation::reverse_subtract ? -1 : 1;
-        const std::int32_t target_sign = equation == Equation::subtract ? -1 : 1;
-        for (std::size_t index = 0; index < batch_size; ++index) {
-            const auto sum = source_sign * a[index] * source_factor[index] + target_sign * b[index] * target_factor[index];
-            result[index] = static_cast<std::uint8_t>(scale_byte(static_cast<std::uint32_t>(std::clamp(sum, 0, 255 * 255))));
-        }
+        // Tout tient sur seize bits : un produit vaut au plus 65 025.
+        const auto mix = [&](auto&& join) {
+            for (std::size_t index = 0; index < batch_size; ++index) {
+                const auto product = [index](const std::uint8_t* values, const auto& factors) { return static_cast<std::uint16_t>(values[index] * factors[index]); };
+                const auto rounded = static_cast<std::uint16_t>(join(product(a, source_factor), product(b, target_factor)) + 128U);
+                result[index] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(rounded + (rounded >> 8U)) >> 8U);
+            }
+        };
+        constexpr std::uint16_t largest = 255 * 255;
+        if (equation == Equation::add)
+            mix([](std::uint16_t x, std::uint16_t y) {
+                const auto room = static_cast<std::uint16_t>(largest - x);
+                return static_cast<std::uint16_t>(x + std::min(room, y));
+            });
+        else if (equation == Equation::subtract) mix([](std::uint16_t x, std::uint16_t y) { return static_cast<std::uint16_t>(x - std::min(x, y)); });
+        else mix([](std::uint16_t x, std::uint16_t y) { return static_cast<std::uint16_t>(y - std::min(x, y)); });
     }
 }
 
