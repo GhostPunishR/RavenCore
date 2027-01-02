@@ -27,11 +27,6 @@ struct Depth24 {
     }
 };
 
-template <class Function>
-void each(FragmentMask mask, Function&& function) noexcept {
-    for (; mask != 0; mask &= mask - 1U) function(static_cast<std::size_t>(std::countr_zero(mask)));
-}
-
 [[nodiscard]] std::uint8_t stencil_result(std::uint8_t operation, std::uint8_t value, std::uint8_t reference) noexcept {
     switch (operation) {
     case 1: return 0;
@@ -73,6 +68,9 @@ bool FrameBuffer::configure(const GpuRegisters& registers) noexcept {
     layout_ = {size & 0x7ffU, (registers[reg::large_blocks] & 1U) != 0};
     height_ = (size >> 12U & 0x3ffU) + 1U;
     upside_down_ = (size >> 24U & 1U) != 0;
+    // Les fils se partagent des bandes comptées depuis le bas de l'image, les blocs se
+    // comptent en mémoire.
+    shares_blocks_ = upside_down_ && height_ % static_cast<std::uint32_t>(block_side) != 0;
     color_format_ = static_cast<ColorFormat>(std::min(registers[reg::color_format] >> 16U & 7U, 4U));
     depth_format_ = static_cast<DepthFormat>(registers[reg::depth_format] & 3U);
 
@@ -153,23 +151,28 @@ void FrameBuffer::list_uses(MemoryUses& uses) const {
 // --- Tests ---
 
 void FrameBuffer::test(const FragmentBatch& batch, Tests& tests) const noexcept {
-    const auto all = (FragmentMask{1} << batch.count) - 1U;
-    tests.stencil = tests.depth = all;
+    tests.stencil = tests.depth = batch.covered;
     if (!depth_tests_ && !depth_writes_ && !stencil_tests_) return;
     with_depth_format([&](auto format) {
         using Format = decltype(format);
-        const auto* bytes = depth_.data();
-        for (std::uint32_t index = 0; index < batch.count; ++index)
-            tests.depths[index] = static_cast<std::uint32_t>(static_cast<double>(batch.depth[index]) * Format::largest);
+        const auto* bytes = depth_.data() + std::size_t{batch.place} * Format::size;
+        for (std::size_t index = 0; index < batch_size; ++index)
+            tests.depths[index] = static_cast<std::int32_t>(static_cast<double>(batch.depth[index]) * Format::largest);
+        // Lire le bloc entier va plus vite, mais un autre fil peut y écrire.
+        const auto wanted = shares_blocks_ ? batch.covered : whole_batch;
         if (stencil_tests_) {
-            for (std::uint32_t index = 0; index < batch.count; ++index) tests.stencils[index] = bytes[batch.place[index] * 4U + 3U];
+            each_fragment(wanted, [&](std::size_t index) { tests.stencils[index] = bytes[index * 4U + 3U]; });
             const auto reference = static_cast<std::uint8_t>(stencil_reference_ & stencil_mask_);
-            tests.stencil = compare_batch(stencil_comparison_, batch.count, [&](std::uint32_t) { return reference; },
-                                          [&](std::uint32_t index) { return static_cast<std::uint8_t>(tests.stencils[index] & stencil_mask_); });
+            tests.stencil &= compare_batch(stencil_comparison_, [&](std::size_t) { return reference; },
+                                           [&](std::size_t index) { return static_cast<std::uint8_t>(tests.stencils[index] & stencil_mask_); });
         }
-        if (depth_tests_)
-            tests.depth = compare_batch(depth_comparison_, batch.count, [&](std::uint32_t index) { return tests.depths[index]; },
-                                        [&](std::uint32_t index) { return Format::read(bytes + batch.place[index] * Format::size); });
+        if (depth_tests_) {
+            PerFragment<std::int32_t> known;
+            if (shares_blocks_) known.fill(0);
+            each_fragment(wanted, [&](std::size_t index) { known[index] = static_cast<std::int32_t>(Format::read(bytes + index * Format::size)); });
+            tests.depth &= compare_batch(depth_comparison_, [&](std::size_t index) { return tests.depths[index]; },
+                                         [&](std::size_t index) { return known[index]; });
+        }
     });
 }
 
@@ -183,12 +186,12 @@ void FrameBuffer::write(const FragmentBatch& batch, const Tests& tests, Fragment
 }
 
 void FrameBuffer::write_stencil(const FragmentBatch& batch, const Tests& tests, FragmentMask alive) const noexcept {
-    each(alive, [&](std::size_t index) {
+    each_fragment(alive, [&](std::size_t index) {
         const auto bit = FragmentMask{1} << index;
         const auto operation = stencil_operations_[(tests.stencil & bit) == 0 ? 0U : (tests.depth & bit) == 0 ? 1U : 2U];
         const auto old = tests.stencils[index];
         const auto value = stencil_result(operation, old, stencil_reference_);
-        depth_[batch.place[index] * 4U + 3U] =
+        depth_[(batch.place + index) * 4U + 3U] =
             static_cast<std::uint8_t>((old & ~stencil_write_mask_) | (value & stencil_write_mask_));
     });
 }
@@ -196,7 +199,8 @@ void FrameBuffer::write_stencil(const FragmentBatch& batch, const Tests& tests, 
 void FrameBuffer::write_depth(const FragmentBatch& batch, const Tests& tests, FragmentMask passed) const noexcept {
     with_depth_format([&](auto format) {
         using Format = decltype(format);
-        each(passed, [&](std::size_t index) { Format::write(depth_.data() + batch.place[index] * Format::size, tests.depths[index]); });
+        auto* bytes = depth_.data() + std::size_t{batch.place} * Format::size;
+        each_fragment(passed, [&](std::size_t index) { Format::write(bytes + index * Format::size, static_cast<std::uint32_t>(tests.depths[index])); });
     });
 }
 
@@ -205,15 +209,18 @@ void FrameBuffer::write_depth(const FragmentBatch& batch, const Tests& tests, Fr
 void FrameBuffer::write_color(const FragmentBatch& batch, FragmentMask passed, const ColorBatch& colors) const noexcept {
     with_color_format([&](auto format) {
         using Format = decltype(format);
-        auto* bytes = color_.data();
-        if (plain_) return each(passed, [&](std::size_t index) { Format::write(bytes + batch.place[index] * Format::size, colors.get(index)); });
+        auto* bytes = color_.data() + std::size_t{batch.place} * Format::size;
+        const auto store = [&](const ColorBatch& values) {
+            each_fragment(passed, [&](std::size_t index) { Format::write(bytes + index * Format::size, values.get(index)); });
+        };
+        if (plain_) return store(colors);
         ColorBatch target, result;
-        each(passed, [&](std::size_t index) { target.set(index, Format::read(bytes + batch.place[index] * Format::size)); });
+        each_fragment(shares_blocks_ ? passed : whole_batch, [&](std::size_t index) { target.set(index, Format::read(bytes + index * Format::size)); });
         if (blends_) blend(colors, target, result);
         else combine_bits(colors, target, result);
         for (std::size_t channel = 0; channel < 4; ++channel)
             if ((color_mask_ >> channel & 1U) == 0) std::copy_n(target.channel(channel), batch_size, result.channel(channel));
-        each(passed, [&](std::size_t index) { Format::write(bytes + batch.place[index] * Format::size, result.get(index)); });
+        store(result);
     });
 }
 

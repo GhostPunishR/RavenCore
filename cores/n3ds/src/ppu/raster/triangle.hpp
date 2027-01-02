@@ -46,12 +46,8 @@ public:
     [[nodiscard]] std::pair<std::int64_t, std::int64_t> rows() const noexcept { return {first_row_, last_row_}; }
     [[nodiscard]] std::pair<std::int64_t, std::int64_t> columns(std::int64_t row) const noexcept;
 
-    // Centre d'un pixel, compté depuis le premier sommet.
-    template <class Real>
-    [[nodiscard]] std::pair<Real, Real> offset(std::int64_t x, std::int64_t y) const noexcept {
-        constexpr auto scale = static_cast<Real>(1.0 / pixel_size);
-        return {static_cast<Real>(x * pixel_size + pixel_size / 2 - x_) * scale, static_cast<Real>(y * pixel_size + pixel_size / 2 - y_) * scale};
-    }
+    // Centre du pixel (0, 0), compté depuis le premier sommet.
+    [[nodiscard]] std::pair<std::int64_t, std::int64_t> origin() const noexcept { return {pixel_size / 2 - x_, pixel_size / 2 - y_}; }
 
 private:
     // Côté : positif ou nul à l'intérieur.

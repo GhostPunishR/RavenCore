@@ -27,17 +27,20 @@ public:
 
     [[nodiscard]] std::uint32_t width() const noexcept { return layout_.width; }
     [[nodiscard]] std::uint32_t height() const noexcept { return height_; }
-    // Rang en mémoire du pixel (x, y), y comptant depuis le bas de l'image.
-    [[nodiscard]] std::uint32_t place(std::uint32_t x, std::uint32_t y) const noexcept {
-        return layout_.index(x, upside_down_ ? height_ - 1U - y : y);
+    // Ligne en mémoire de celle qui est `y` lignes au-dessus du bas de l'image, et l'inverse.
+    [[nodiscard]] std::uint32_t row(std::int64_t y) const noexcept {
+        const auto number = static_cast<std::uint32_t>(y);
+        return upside_down_ ? height_ - 1U - number : number;
     }
+    // Rang en mémoire d'un pixel de cette ligne.
+    [[nodiscard]] std::uint32_t place(std::uint32_t x, std::uint32_t row) const noexcept { return layout_.index(x, row); }
     [[nodiscard]] bool writes_color() const noexcept { return color_mask_ != 0; }
 
     // Résultats des tests pour chaque pixel du lot.
     struct Tests {
         FragmentMask stencil{};
         FragmentMask depth{};
-        PerFragment<std::uint32_t> depths{};    // profondeur du lot, au format du tampon
+        PerFragment<std::int32_t> depths{};     // profondeur du lot, au format du tampon
         PerFragment<std::uint8_t> stencils{};   // stencil lu
         [[nodiscard]] FragmentMask passed() const noexcept { return stencil & depth; }
     };
@@ -71,6 +74,7 @@ private:
     TiledLayout layout_;
     std::uint32_t height_{};
     bool upside_down_{};
+    bool shares_blocks_{};  // deux fils peuvent peindre dans un même bloc
 
     std::span<std::uint8_t> color_, depth_;
     std::uint32_t color_address_{}, depth_address_{};

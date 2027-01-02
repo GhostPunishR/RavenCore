@@ -25,12 +25,19 @@ public:
     void paint(const DrawingSettings& settings, const PreparedTriangle& triangle, std::int64_t begin, std::int64_t end);
 
 private:
-    void paint_columns(std::int64_t row, std::int64_t first, std::int64_t last);
-    void paint_batch(std::int64_t row, std::int64_t first, std::uint32_t count);
+    // Colonnes qu'un triangle couvre sur chaque ligne d'une rangée de blocs, fins exclues.
+    struct Columns {
+        std::array<std::int32_t, block_side> first{}, last{};
+    };
+    void paint_blocks(std::uint32_t row, const Columns& columns);
+    void paint_batch();
 
     // Étapes d'un lot
-    void interpolate_depth(std::int64_t row, std::int64_t first) noexcept;
-    void interpolate_values(std::int64_t row, std::int64_t first) noexcept;
+    void locate(std::int32_t x, std::uint32_t row, const Columns& columns) noexcept;
+    template <class Real>
+    void interpolate(const Plane<Real>& plane, PerFragment<Real>& output) const noexcept;
+    void interpolate_depth() noexcept;
+    void interpolate_values() noexcept;
     void sample_textures(FragmentMask mask);
     // Pas parcourus d'un pixel au suivant dans une texture de cette taille.
     void measure_footprint(std::size_t coordinates, float width, float height, PerFragment<float>& footprint) const noexcept;
@@ -41,6 +48,9 @@ private:
     const DrawingSettings* settings_{};
     const PreparedTriangle* triangle_{};
     FragmentBatch batch_;
+    // Point de départ du calcul de chaque pixel, compté en pixels depuis le premier sommet,
+    // et nombre de pixels qui l'en séparent sur sa ligne.
+    PerFragment<float> start_x_{}, start_y_{}, steps_{};
     FrameBuffer::Tests tests_;
     ColorCombiner::Inputs inputs_{};
     ColorBatch output_;
