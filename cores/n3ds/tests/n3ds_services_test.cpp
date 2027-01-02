@@ -2,9 +2,11 @@
 #include "service_client.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 
 /** Les services du système, interrogés comme le ferait un programme. */
 namespace {
@@ -193,6 +195,11 @@ void settings_test() {
     const auto drawn = client.read(buffer + 4) >> 16U;
     check(client.send(*cfg, 0x1, {4, 0x0009'0002, 4U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == drawn, "tirage au hasard");
     check(client.send(*cfg, 0x1, {0xc0, 0x000c'0000, 0xc0U << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == 0, "aucune restriction");
+    check(client.send(*cfg, 0x1, {0x20, 0x0005'0005, 0x20U << 4U | 0xcU, buffer}) == 0, "réglage du relief");
+    const auto measure = [&](std::uint32_t index) { return std::bit_cast<float>(client.read(buffer + index * 4U)); };
+    check(measure(0) == 62.0F && measure(1) == 289.0F && measure(2) == 76.8F && measure(7) == 21.57F, "mesures de la console");
+    for (const auto& [id, size] : {std::pair{0x0003'0001U, 8U}, {0x0007'0000U, 0x214U}, {0x0007'0002U, 8U}, {0x0016'0000U, 4U}})
+        check(client.send(*cfg, 0x1, {size, id, size << 4U | 0xcU, buffer}) == 0 && client.read(buffer) == 0, "réglage neutre");
     check(result::failed(client.send(*cfg, 0x1, {2, 0x000a'0002, 0, buffer})), "mauvaise taille");
     check(result::failed(client.send(*cfg, 0x1, {1, 0x0123'0000, 0, buffer})), "réglage inconnu");
     check(client.send(*cfg, 0x2) == 0 && client.word(2) == 2, "région");
