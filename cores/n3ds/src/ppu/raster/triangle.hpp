@@ -33,6 +33,7 @@ template <class Real>
 struct Plane {
     Real origin{}, across{}, up{};
     [[nodiscard]] Real at(Real x, Real y) const noexcept { return origin + across * x + up * y; }
+    [[nodiscard]] bool constant() const noexcept { return across == 0 && up == 0; }
 };
 
 // Les sommets d'un triangle tournent dans le sens contraire des aiguilles d'une montre

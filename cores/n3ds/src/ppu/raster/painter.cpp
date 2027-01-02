@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iterator>
 #include <limits>
 #include <span>
@@ -128,7 +129,7 @@ void Painter::locate(std::int32_t x, std::uint32_t row, const Columns& columns) 
 
 template <class Real>
 void Painter::interpolate(const Plane<Real>& plane, PerFragment<Real>& output) const noexcept {
-    if (plane.across == 0 && plane.up == 0) return output.fill(plane.origin);
+    if (plane.constant()) return output.fill(plane.origin);
     std::array<Real, block_side> starts;
     for (std::size_t line = 0; line < starts.size(); ++line) starts[line] = plane.at(static_cast<Real>(start_x_[line]), static_cast<Real>(start_y_[line]));
     for (std::size_t index = 0; index < batch_size; ++index) output[index] = starts[lane_rows[index]] + plane.across * static_cast<Real>(steps_[index]);
@@ -147,17 +148,25 @@ void Painter::interpolate_depth() noexcept {
 }
 
 void Painter::interpolate_values() noexcept {
+    std::array<bool, semantic::count> constant{};
     for (std::size_t place = 0; place < settings_->used_count; ++place) {
         const auto number = settings_->used[place];
+        const auto& plane = triangle_->values[number];
         auto& values = batch_.values[number];
-        interpolate(triangle_->values[number], values);
+        constant[number] = plane.constant() && triangle_->inverse_w.constant();
+        if (constant[number]) {
+            values.fill(plane.origin * batch_.w[0]);
+            continue;
+        }
+        interpolate(plane, values);
         for (std::size_t index = 0; index < batch_size; ++index) values[index] *= batch_.w[index];
     }
     if (!settings_->combiner.uses(ColorCombiner::primary)) return;
     for (std::size_t channel = 0; channel < 4; ++channel) {
         const auto& values = batch_.values[semantic::color + channel];
         auto* output = inputs_[ColorCombiner::primary].channel(channel);
-        for (std::size_t index = 0; index < batch_size; ++index) output[index] = color_byte(values[index]);
+        if (constant[semantic::color + channel]) std::memset(output, color_byte(values[0]), batch_size);
+        else for (std::size_t index = 0; index < batch_size; ++index) output[index] = color_byte(values[index]);
     }
 }
 
