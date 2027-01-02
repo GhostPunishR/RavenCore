@@ -9,10 +9,10 @@ namespace {
 constexpr std::size_t voice_count = 24;
 constexpr std::size_t coefficients_size = 0x20;
 
-// Taille de chaque zone, en octets. libctru réserve seize adresses et n'emploie
-// que les sept premières ; elle ne dit rien des suivantes, laissées à zéro.
-constexpr std::array<std::uint32_t, 16> zone_sizes = [] {
-    std::array<std::uint32_t, 16> sizes{};
+// Taille de chaque zone, en octets. Un jeu n'a de place que pour quinze adresses ;
+// libctru n'emploie que les sept premières. Les suivantes restent à zéro.
+constexpr std::array<std::uint32_t, 15> zone_sizes = [] {
+    std::array<std::uint32_t, 15> sizes{};
     sizes.fill(0x1400);
     sizes[static_cast<std::size_t>(SoundZone::counter)] = 0x20;
     sizes[static_cast<std::size_t>(SoundZone::voices)] = voice_count * voice_field::size;
