@@ -83,12 +83,6 @@ void SystemCalls::unsupported(std::uint32_t number) {
     r[0] = result::make(result::Level::usage, result::Summary::not_supported, result::Module::os, result::not_implemented_value);
 }
 
-std::shared_ptr<Object> SystemCalls::object(Handle handle) const {
-    if (handle == current_thread_handle) return kernel_.current_thread();
-    if (handle == current_process_handle) return std::make_shared<Process>();
-    return kernel_.handles.find(handle);
-}
-
 void SystemCalls::give(std::shared_ptr<Object> object) {
     r[1] = kernel_.handles.add(std::move(object));
     r[0] = r[1] != 0 ? result::success : result::out_of_handles;
@@ -337,7 +331,7 @@ void SystemCalls::wait_many() {
 void SystemCalls::close_handle() { r[0] = kernel_.handles.remove(r[0]) ? result::success : result::invalid_handle; }
 
 void SystemCalls::duplicate_handle() {
-    if (auto found = object(r[1])) give(std::move(found));
+    if (auto found = kernel_.object(r[1])) give(std::move(found));
     else r[0] = result::invalid_handle;
 }
 

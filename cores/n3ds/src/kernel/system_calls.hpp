@@ -64,11 +64,10 @@ private:
     void print();
     void unsupported(std::uint32_t number);
 
-    [[nodiscard]] std::shared_ptr<Object> object(Handle handle) const;
     // Objet du type voulu ; sinon, l'erreur « poignée invalide » est posée.
     template <class T>
     [[nodiscard]] std::shared_ptr<T> object_of(Handle handle) {
-        auto found = std::dynamic_pointer_cast<T>(object(handle));
+        auto found = std::dynamic_pointer_cast<T>(kernel_.object(handle));
         if (!found) r[0] = result::invalid_handle;
         return found;
     }

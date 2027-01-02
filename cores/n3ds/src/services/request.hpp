@@ -29,7 +29,7 @@ public:
     [[nodiscard]] std::string name(unsigned index) const;
     template <class T>
     [[nodiscard]] std::shared_ptr<T> object(unsigned index) const {
-        return std::dynamic_pointer_cast<T>(kernel_.handles.find(word(index)));
+        return std::dynamic_pointer_cast<T>(kernel_.object(word(index)));
     }
 
     // Réponse : en-tête et code de retour. `normal` compte ce code et les mots
