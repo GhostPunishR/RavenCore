@@ -26,7 +26,7 @@ Le code est écrit pour RavenCore, comme les autres cœurs ([CONTRIBUTING.md](..
 | Fichier | État |
 | --- | --- |
 | `.3dsx` (programmes amateurs), avec leur RomFS | Lu |
-| `.3ds`, `.cci`, `.cxi` **déjà déchiffrés** | Lu : programme, code compressé, RomFS. Aucun vrai jeu n'a été essayé |
+| `.3ds`, `.cci`, `.cxi` **déjà déchiffrés** | Lu : programme, code compressé, RomFS. Un jeu du commerce démarre, se joue et sauvegarde |
 | Les mêmes, chiffrés | Refusés : « Jeu 3DS chiffré » |
 | `.cia` | Refusé : format inconnu |
 
@@ -130,6 +130,8 @@ Le dernier exemple est le pire cas mesuré : chaque pixel y est redessiné de no
 
 Pour le processeur interprété, cela fait environ 7,6 ns par instruction. Un vrai jeu attend une partie du temps, mais il ajoute le second processeur et l'image, et un téléphone est plus lent que cette machine. Le son compte peu : 0,2 à 0,5 ms par image pour vingt-quatre voix, selon leur format et leurs filtres.
 
+Dans le jeu du commerce essayé, sur la même machine et avec deux fils d'aide, une image prend de 13 ms (un menu) à 36 ms (le village), contre 16,7 à tenir, dont plus de 80 % pour le tracé 3D. La lecture des textures en fait à elle seule un tiers, et les combineurs un sixième : ce sont les deux premiers points à alléger. Aucun téléphone n'a été mesuré.
+
 ## L'essayer
 
 Raven3DS (`ravenemu_n3ds_libretro`) est le cœur Libretro d'essai. Il n'entre pas dans les archives publiées : chaque exécution de la [CI](https://github.com/GhostPunishR/RavenCore/actions/workflows/ci.yml) le range dans les artefacts `ravenemu-n3ds-preview-*` (Linux, Windows, macOS, Android 64 et 32 bits). Son code est dans `libretro/src/n3ds/`.
@@ -188,14 +190,16 @@ De son côté, Raven3DS est prêt. Il donne à RetroArch la mémoire réservée 
 
 ## Limites connues
 
-- **Aucun jeu du commerce n'a été essayé** : certains s'arrêteraient sans doute au démarrage, sur une commande ou une réponse que les sources publiques ne décrivent pas.
-- **Modules de code** (« ldr:ro ») : chargés, liés et retirés d'après 3dbrew, mais seulement essayés sur des modules écrits pour les tests. La signature et les empreintes que la console vérifie sont acceptées sans contrôle. La console rend au jeu la fin d'un module qui ne sert plus ; ce cœur la garde. Plusieurs codes d'erreur sont déduits, faute de source.
+- **Un seul jeu du commerce essayé**, sur ses quatre premières minutes et sur ordinateur. D'autres s'arrêteraient sans doute au démarrage, sur une commande ou une réponse que les sources publiques ne décrivent pas.
+- **Vitesse** : trop lente dans ce jeu. Voir plus haut ce que coûte une image.
+- **Mises à jour et contenus additionnels** : un jeu qui en cherche n'en trouve pas.
+- **Modules de code** (« ldr:ro ») : chargés, liés et retirés d'après 3dbrew, puis par un jeu du commerce. La signature et les empreintes que la console vérifie sont acceptées sans contrôle. La console rend au jeu la fin d'un module qui ne sert plus ; ce cœur la garde. Plusieurs codes d'erreur sont déduits, faute de source.
 - **3D** : le gaz (fumée, flammes) manque ; il est noté au journal et rien n'est dessiné à sa place. Ses calculs sont publics : le brevet [WO2008015780](https://patents.google.com/patent/WO2008015780A1/en) de DMP, le fabricant du PICA200, décrit les deux densités gardées par pixel, l'atténuation contre un objet solide, l'éclairage et la transparence, et ses réglages correspondent aux registres que nomment 3dbrew et citro3d. Il manque trois réponses, qu'un petit programme sur une vraie console donnerait :
   - quelle composante du pixel dessiné porte la densité ;
   - quelle composante porte la lumière du plan de l'écran, dans la seconde passe ;
   - dans quelle unité se compte l'écart de profondeur que règle `GPUREG_GAS_DELTAZ_DEPTH`.
 - **Ombres portées** : le dessin de la carte suit la note de fincs. Sa lecture est en partie déduite, sans mesure sur console : la marge est retirée de la profondeur du pixel ; au-delà de l'obstacle la lumière est nulle, sinon c'est celle que garde la carte ; elle remplit les quatre composantes ; le filtre compare les quatre voisins, puis les mêle ; hors de la carte, la couleur du bord se lit comme un point de la carte.
-- **Son** : les effets (écho, réverbération) et les envois vers eux manquent. Le son « surround » se joue en stéréo, les voies arrière avec celles de devant. L'interpolation la plus fine et la saturation douce de la console ne sont pas documentées : une courbe par quatre points et une borne franche les remplacent. Le nombre de zones de la mémoire partagée vient de libctru et reste à vérifier.
+- **Son** : les effets (écho, réverbération) et les envois vers eux manquent. Le son « surround » se joue en stéréo, les voies arrière avec celles de devant. L'interpolation la plus fine et la saturation douce de la console ne sont pas documentées : une courbe par quatre points et une borne franche les remplacent. Le processeur sonore annonce quinze zones de mémoire : un jeu n'a de place que pour autant, et seules les sept premières ont un sens connu.
 - **Bruit de la texture procédurale** : le tirage de la console n'est pas documenté. Le motif suit l'amplitude et la fréquence demandées, mais son dessin diffère.
 - **Petits programmes du système** : ceux que le cœur n'a pas (boutique, appareil photo, navigateur, réglage du Circle Pad Pro…) rendent la main aussitôt, sans rien changer. Le clavier ne propose ni japonais, ni mots suggérés. Le choix de Mii n'offre que celui du propriétaire, « Raven », au visage neutre ; ses numéros d'identité restent à vérifier. Avec l'option qui ne montre que l'écran du haut, ces programmes sont invisibles.
 - **Ancien service sonore** (« csnd:SND ») : libctru et GBATEK ne sont pas d'accord sur le côté gauche et le côté droit d'un volume ; le cœur suit libctru. La commande qui joue un son en une seule demande n'est pas documentée : elle manque.
@@ -271,6 +275,7 @@ Les instructions ARMv6K sont vérifiées avec le CPU ARM commun (`ravenemu_arm_v
 - **États instantanés** : les quarante-sept mêmes programmes donnent la même image, le même son et la même mémoire avec ou sans passage par un état toutes les sept images ; changer le nombre de fils du tracé en route n'y change rien, ni, sous `qemu-aarch64`, passer du recompilateur à l'interpréteur. Plus de 9 600 états abîmés exprès, relus sous ASan et UBSan : la moitié sont refusés, les autres se jouent, et aucun ne fait tomber l'hôte.
 - **Codes de triche** : les 11 649 codes publics de la base Sharkive passent par le moteur, dont 11 624 acceptés, et le plus long prend moins de 0,2 ms. Ils ne sont pas comparés à une vraie console, et aucun n'a été essayé sur son jeu. 26 000 codes au hasard, dont 6 000 sous ASan et UBSan avec tous les codes publics, ne font rien tomber.
 - **Mémoire du jeu** : lue par `rc_libretro`, le code de rcheevos qui relie un cœur Libretro aux succès, avec le numéro de la 3DS. Une condition de succès d'essai s'y déclenche, et l'adresse reste bonne après un redémarrage ou un état relu. Les quarante-sept programmes amateurs donnent la même image et le même son avec ou sans changement de console en route.
+- **Un jeu du commerce**, fichier local du propriétaire : titre, scènes en 3D, dialogues, saisie du nom au stylet, déplacements, menu et sauvegarde, retrouvée par une console neuve. Près de 14 000 images sans arrêt. Le son, mesuré sur 25 secondes, n'a ni coupure ni saturation. Le code recompilé pour ARM64, essayé sous qemu au démarrage et dans une scène en 3D, donne la même image et le même son que l'interpréteur, au bit près. L'image est jugée à l'œil : aucune console n'a servi de comparaison.
 - **Treize exemples publics de devkitPro**, compilés sur place avec libctru : texte sur les deux écrans, en couleur et en 800 colonnes, boutons, stick, stylet, fils, événements, heure, langue, lecture d'un RomFS, image en 24 bits. Tous s'affichent comme prévu.
 - **Services au hasard** : plus de 2,4 millions de messages aux petits services, avec des tampons et des poignées quelconques, sous ASan et UBSan. Aucun ne fait tomber l'hôte.
 - **Programmes au hasard** : plus de 4 000 suites d'appels système et de messages aux arguments quelconques, dont 1 200 sous ASan et UBSan. Aucune ne fait tomber l'hôte ni ne le bloque.
