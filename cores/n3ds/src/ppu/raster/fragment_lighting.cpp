@@ -129,6 +129,15 @@ void FragmentLighting::configure(const GpuRegisters& registers) noexcept {
     shadows_secondary_ = bit(config, 17);
     inverts_shadow_ = bit(config, 18);
     shadows_alpha_ = bit(config, 19);
+
+    const auto lights = std::span{lights_}.first(light_count_);
+    const auto sees = [&](Factor factor) {
+        const auto angle = readings_[factor].angle;
+        return readings_[factor].used && angle != Angle::light_normal && angle != Angle::spot_light;
+    };
+    uses_view_ = std::ranges::any_of(lights, [&](const Light& light) {
+        return !light.directional || light.geometric_0 || light.geometric_1 || (light.spotted && sees(spot));
+    }) || std::ranges::any_of(std::array{distribution_0, distribution_1, fresnel, blue, green, red}, sees);
 }
 
 // --- Lecture des tables ---
@@ -236,10 +245,9 @@ class FragmentLighting::Incidence {
 public:
     Incidence(Surface& surface, const Light& light, const FragmentBatch& batch) noexcept : surface_(surface), light_(light) {
         // Le vecteur de vue va du pixel à l'œil, à l'origine : il est l'opposé de sa position.
-        const float follows = light.directional ? 0.0F : 1.0F;
         const auto toward = [&](std::size_t axis, Lane& output) {
-            const auto& view = batch.values[semantic::view + axis];
-            each([&](std::size_t i) { output[i] = light.position[axis] + follows * view[i]; });
+            output.fill(light.position[axis]);
+            if (!light.directional) add(output, batch.values[semantic::view + axis]);
         };
         toward(0, light_direction_.x);
         toward(1, light_direction_.y);

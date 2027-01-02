@@ -117,25 +117,21 @@ void Painter::locate(std::int32_t x, std::uint32_t row, const Columns& columns) 
     constexpr auto pixel = static_cast<std::int32_t>(pixel_size);
     const auto [origin_x, origin_y] = triangle_->shape.origin();
     std::array<std::int32_t, block_side> starts;
-    std::array<float, block_side> across, up;
     for (std::size_t line = 0; line < starts.size(); ++line) {
         starts[line] = std::max(columns.first[line], x & -group);
         const auto y = settings_->frame.row(row + static_cast<std::uint32_t>(line));
-        across[line] = static_cast<float>(starts[line] * pixel + static_cast<std::int32_t>(origin_x)) / static_cast<float>(pixel_size);
-        up[line] = static_cast<float>(static_cast<std::int32_t>(y) * pixel + static_cast<std::int32_t>(origin_y)) / static_cast<float>(pixel_size);
+        start_x_[line] = static_cast<float>(starts[line] * pixel + static_cast<std::int32_t>(origin_x)) / static_cast<float>(pixel_size);
+        start_y_[line] = static_cast<float>(static_cast<std::int32_t>(y) * pixel + static_cast<std::int32_t>(origin_y)) / static_cast<float>(pixel_size);
     }
-    for (std::size_t index = 0; index < batch_size; ++index) {
-        const auto line = lane_rows[index];
-        start_x_[index] = across[line];
-        start_y_[index] = up[line];
-        steps_[index] = static_cast<float>(x + lane_columns[index] - starts[line]);
-    }
+    for (std::size_t index = 0; index < batch_size; ++index) steps_[index] = static_cast<float>(x + lane_columns[index] - starts[lane_rows[index]]);
 }
 
 template <class Real>
 void Painter::interpolate(const Plane<Real>& plane, PerFragment<Real>& output) const noexcept {
-    for (std::size_t index = 0; index < batch_size; ++index)
-        output[index] = plane.at(static_cast<Real>(start_x_[index]), static_cast<Real>(start_y_[index])) + plane.across * static_cast<Real>(steps_[index]);
+    if (plane.across == 0 && plane.up == 0) return output.fill(plane.origin);
+    std::array<Real, block_side> starts;
+    for (std::size_t line = 0; line < starts.size(); ++line) starts[line] = plane.at(static_cast<Real>(start_x_[line]), static_cast<Real>(start_y_[line]));
+    for (std::size_t index = 0; index < batch_size; ++index) output[index] = starts[lane_rows[index]] + plane.across * static_cast<Real>(steps_[index]);
 }
 
 void Painter::interpolate_depth() noexcept {

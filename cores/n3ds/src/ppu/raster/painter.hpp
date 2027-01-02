@@ -48,9 +48,10 @@ private:
     const DrawingSettings* settings_{};
     const PreparedTriangle* triangle_{};
     FragmentBatch batch_;
-    // Point de départ du calcul de chaque pixel, compté en pixels depuis le premier sommet,
-    // et nombre de pixels qui l'en séparent sur sa ligne.
-    PerFragment<float> start_x_{}, start_y_{}, steps_{};
+    // Point de départ du calcul de chaque ligne du bloc, compté en pixels depuis le premier
+    // sommet, et nombre de pixels qui en séparent chaque pixel.
+    std::array<float, block_side> start_x_{}, start_y_{};
+    PerFragment<float> steps_{};
     FrameBuffer::Tests tests_;
     ColorCombiner::Inputs inputs_{};
     ColorBatch output_;

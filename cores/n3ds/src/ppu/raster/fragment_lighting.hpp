@@ -23,6 +23,8 @@ public:
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
     // L'éclairage lit la texture de cette unité : relief ou ombre.
     [[nodiscard]] bool uses_texture(std::size_t unit) const noexcept { return enabled_ && (bump_unit_ == unit || shadow_unit_ == unit); }
+    // Un calcul dépend de la place du pixel devant l'œil.
+    [[nodiscard]] bool uses_view() const noexcept { return uses_view_; }
 
     // `primary` reçoit la lumière diffuse et ambiante, `secondary` les reflets ; l'un des
     // deux peut manquer si rien ne le lit.
@@ -84,6 +86,7 @@ private:
     Light3 ambient_{};
     std::size_t bump_unit_{texture_count}, shadow_unit_{texture_count};  // `texture_count` : aucune
     bool bump_is_tangent_{}, bump_keeps_z_{};
+    bool uses_view_{};
     bool clamps_highlights_{};
     bool fresnel_primary_{}, fresnel_secondary_{};
     bool shadows_primary_{}, shadows_secondary_{}, shadows_alpha_{}, inverts_shadow_{};
