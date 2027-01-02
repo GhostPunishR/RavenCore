@@ -51,6 +51,13 @@ template <class Function>
 
 ShaderUnit::ShaderUnit() : decoded_(code_size) {}
 
+void ShaderUnit::clear_registers() noexcept {
+    std::fill_n(registers_.begin(), first_constant, Vector4{});
+    outputs_ = {};
+    offsets_ = {};
+    flags_ = {};
+}
+
 void ShaderUnit::write_code(std::uint32_t index, std::uint32_t word) noexcept {
     index %= code_size;
     if (code_[index] == word) return;

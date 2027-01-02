@@ -160,6 +160,10 @@ std::uint32_t GeometryPipeline::pack(const ShaderOutputs& outputs, std::uint32_t
 }
 
 void GeometryPipeline::shade(const VertexLoader::Attributes& attributes, std::uint32_t count) {
+    // La console répartit les sommets entre quatre processeurs : aucun programme ne peut
+    // compter sur ce que le précédent a laissé. Ici, il part toujours de zéro.
+    vertex_port_.unit.clear_registers();
+    shaded_ = {};
     for (std::uint32_t input = 0; input < count; ++input)
         vertex_port_.unit.input(input_register(registers_, reg::vertex_program, input)) = attributes[input];
     run(vertex_port_, reg::vertex_program, nullptr);

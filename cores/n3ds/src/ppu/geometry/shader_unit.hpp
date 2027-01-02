@@ -38,6 +38,8 @@ public:
 
     ShaderUnit();
 
+    // Remet à zéro tout ce qu'un programme peut lire, sauf les constantes.
+    void clear_registers() noexcept;
     void write_code(std::uint32_t index, std::uint32_t word) noexcept;
     void write_descriptor(std::uint32_t index, std::uint32_t word) noexcept;
     [[nodiscard]] Vector4& input(std::uint32_t index) noexcept { return registers_[index & 15U]; }

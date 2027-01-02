@@ -138,6 +138,17 @@ void fixed_attribute_test() {
     check(immediate.count(green) == 64 * 64, "sommets écrits dans la liste");
 }
 
+void fresh_register_test() {
+    // o1 = v1 + r1, puis r1 = v1 : rien ne passe d'un sommet au suivant.
+    const std::array<std::uint32_t, 4> code{shader::operation(shader::move, 0, 0), shader::operation(shader::add, 1, shader::temporary + 1U, 1),
+                                            shader::operation(shader::move, shader::temporary + 1U, 1), shader::end};
+    Drawing drawing;
+    CommandList list;
+    Drawing::vertex_program(list, code, std::array{shader::descriptor()});
+    drawing.fill({0.2F, 0, 0, 1}, -0.5F, std::move(list));
+    check(drawing.count({51, 0, 0, 255}) == 64 * 64, "registres à zéro au départ de chaque sommet");
+}
+
 void clipping_test() {
     // Un sommet derrière l'œil : la partie visible reste exacte.
     const std::array<PlainVertex, 3> behind{PlainVertex{{-4, -4, -0.5F, 1}, red_values}, PlainVertex{{4, -4, -0.5F, 1}, red_values},
@@ -285,6 +296,7 @@ int main() {
     index_test();
     attribute_format_test();
     fixed_attribute_test();
+    fresh_register_test();
     clipping_test();
     point_program_test();
     fixed_program_test();
